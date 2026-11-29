@@ -4139,3 +4139,189 @@ test('v2.1.35-beta: Desk clear buttons, zero sticky Deadpool fallback in Photo L
     });
     assert.ok(dirtyConceptHtml.includes('clear-concept-desk'), 'Dirty Concept desk shows Clear Desk button');
 });
+
+test('v1.0.0-beta.2: Native SillyTavern Image Generation (SD) Variant 1A — auto-fallback, SillyImages priority, zero-engine graceful state & quiet /imagine flags', async () => {
+    const aMod = await import('../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2');
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2');
+    const tinyPngDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    try {
+        // 1. Settings normalization keeps explicit st_sd while still migrating legacy slay_image_gen -> auto
+        const normSd = tMod.normalizeAndMigrateSettings({ imageSource: 'st_sd' });
+        assert.equal(normSd.settings.imageSource, 'st_sd', 'Explicit st_sd must be preserved');
+        const normLegacy = tMod.normalizeAndMigrateSettings({ imageSource: 'slay_image_gen' });
+        assert.equal(normLegacy.settings.imageSource, 'auto', 'Legacy slay_image_gen still migrates cleanly to auto');
+
+        // 2. Neither engine available OR stock fresh Tavern defaults (extras / empty model) -> graceful zero-engine state
+        aMod.setTestTavernContext({ extensionSettings: {} });
+        const emptyExt = aMod.detectImageExtensions();
+        assert.equal(emptyExt.hasAny, false);
+        assert.equal(emptyExt.hasIig, false);
+        assert.equal(emptyExt.hasStSd, false);
+        assert.equal(aMod.resolveAutoImageSourceSummary('auto').mode, 'none');
+
+        // 2B. Fresh Tavern default SD (source: 'extras', model: '') and unconfigured A1111/OpenAI (model: '') must NOT falsely appear ready!
+        aMod.setTestTavernContext({
+            extensionSettings: { sd: { source: 'extras', model: '' } },
+            SlashCommandParser: { commands: { imagine: { callback: async () => tinyPngDataUrl } } },
+        });
+        assert.equal(aMod.detectNativeStSd().ready, false, 'Fresh Tavern stock extras default must not report ready');
+        assert.equal(aMod.detectImageExtensions().hasAny, false);
+
+        aMod.setTestTavernContext({
+            extensionSettings: { sd: { source: 'auto', auto_url: 'http://localhost:7860', model: '' } },
+            SlashCommandParser: { commands: { imagine: { callback: async () => tinyPngDataUrl } } },
+        });
+        assert.equal(aMod.detectNativeStSd().ready, false, 'Stock auto_url with empty model must not report ready');
+        assert.equal(aMod.detectImageExtensions().hasAny, false);
+
+        aMod.setTestTavernContext({
+            extensionSettings: { sd: { source: 'openai', model: '' } },
+            SlashCommandParser: { commands: { imagine: { callback: async () => tinyPngDataUrl } } },
+        });
+        assert.equal(aMod.detectNativeStSd().ready, false, 'Cloud SD source without selected model must not report ready');
+        assert.equal(aMod.detectImageExtensions().hasAny, false);
+
+        // 3. Only native ST SD configured (ComfyUI missing URL -> not ready; Pollinations -> ready & auto-picked)
+        const sdCalls = [];
+        aMod.setTestTavernContext({
+            extensionSettings: {
+                sd: { source: 'comfy', comfy_type: 'standard', comfy_url: '' },
+            },
+            SlashCommandParser: {
+                commands: {
+                    imagine: {
+                        callback: async (args, prompt) => {
+                            sdCalls.push({ args, prompt });
+                            return tinyPngDataUrl;
+                        },
+                    },
+                },
+            },
+        });
+        assert.equal(aMod.detectNativeStSd().ready, false, 'ComfyUI without URL must report not ready');
+        assert.equal(aMod.detectImageExtensions().hasAny, false);
+
+        aMod.setTestTavernContext({
+            extensionSettings: {
+                sd: { source: 'pollinations', width: 832, height: 1216, model: 'flux' },
+            },
+            SlashCommandParser: {
+                commands: {
+                    imagine: {
+                        callback: async (args, prompt) => {
+                            sdCalls.push({ args, prompt });
+                            return tinyPngDataUrl;
+                        },
+                    },
+                },
+            },
+        });
+        const sdOnlyExt = aMod.detectImageExtensions();
+        assert.equal(sdOnlyExt.hasAny, true);
+        assert.equal(sdOnlyExt.hasIig, false);
+        assert.equal(sdOnlyExt.hasStSd, true);
+        assert.equal(aMod.isNativeStSdActive('auto'), true);
+        assert.equal(aMod.resolveAutoImageSourceSummary('auto').mode, 'st_sd');
+        assert.equal(aMod.getActiveImageModelReferenceInfo('auto').supportsImageRefs, false);
+        assert.equal(aMod.getActiveImageModelReferenceInfo('auto').maxRefs, 0);
+        const sdAspect = aMod.getSupportedAspectRatiosForImageConfig('auto');
+        assert.equal(sdAspect.apiType, 'st_sd');
+        assert.equal(sdAspect.inheritedSummaryRu, '832x1216');
+
+        // 4. Real portrait call via native SD passes quiet=true, gallery=false, extend=false, edit=false, width/height & negative
+        const outImg = await aMod.generateCharacterPortrait('silver-haired alchemist in rain', {
+            imageSource: 'auto',
+            aspectRatio: '2:3',
+            imageCustomNegative: 'watermark, text',
+        });
+        assert.equal(outImg, tinyPngDataUrl);
+        assert.equal(sdCalls.length, 1);
+        assert.equal(sdCalls[0].args.quiet, 'true');
+        assert.equal(sdCalls[0].args.gallery, 'false');
+        assert.equal(sdCalls[0].args.extend, 'false');
+        assert.equal(sdCalls[0].args.edit, 'false');
+        assert.equal(sdCalls[0].args.width, '832');
+        assert.equal(sdCalls[0].args.height, '1216');
+        assert.equal(sdCalls[0].args.negative, 'watermark, text');
+        assert.equal(sdCalls[0].prompt, 'silver-haired alchemist in rain');
+
+        // 5. Native ratio ('native') omits width/height so Tavern keeps user panel dimensions untouched
+        await aMod.generateCharacterPortrait('portrait in library', {
+            imageSource: 'st_sd',
+            aspectRatio: 'native',
+        });
+        assert.equal(sdCalls.length, 2);
+        assert.equal(sdCalls[1].args.width, undefined);
+        assert.equal(sdCalls[1].args.height, undefined);
+        assert.equal(sdCalls[1].prompt, 'portrait in library');
+
+        // 5B. Isolated manual style & prompt order (Style -> Character vs Character -> Style) strictly for Native SD
+        await aMod.generateCharacterPortrait('silver-haired alchemist in rain', {
+            imageSource: 'st_sd',
+            aspectRatio: 'native',
+            stSdCustomStyle: 'masterpiece, oil painting',
+            stSdPromptOrder: 'style_first',
+        });
+        assert.equal(sdCalls[2].prompt, 'masterpiece, oil painting, silver-haired alchemist in rain');
+
+        await aMod.generateCharacterPortrait('silver-haired alchemist in rain,', {
+            imageSource: 'st_sd',
+            aspectRatio: 'native',
+            stSdCustomStyle: 'masterpiece, oil painting',
+            stSdPromptOrder: 'character_first',
+        });
+        assert.equal(sdCalls[3].prompt, 'silver-haired alchemist in rain, masterpiece, oil painting');
+
+        // 5C. Settings migration preserves stSdCustomStyle & stSdPromptOrder cleanly
+        const normStyle = tMod.normalizeAndMigrateSettings({
+            imageSource: 'st_sd',
+            stSdCustomStyle: 'soft cel shading',
+            stSdPromptOrder: 'character_first',
+        });
+        assert.equal(normStyle.settings.stSdCustomStyle, 'soft cel shading');
+        assert.equal(normStyle.settings.stSdPromptOrder, 'character_first');
+        assert.equal(tMod.normalizeAndMigrateSettings({}).settings.stSdPromptOrder, 'style_first');
+
+        // 6. When BOTH SillyImages and native SD exist: Auto prefers SillyImages, explicit st_sd uses native SD
+        aMod.setTestTavernContext({
+            extensionSettings: {
+                inline_image_gen: {
+                    enabled: true,
+                    apiType: 'openai',
+                    endpoint: 'https://api.openai.com/v1',
+                    apiKey: 'sk-test-123',
+                    model: 'gpt-image-1',
+                    activeConnectionProfileId: 'p1',
+                    connectionProfiles: [{ id: 'p1', name: 'OpenAI', apiType: 'openai', endpoint: 'https://api.openai.com/v1', apiKey: 'sk-test-123', model: 'gpt-image-1' }],
+                },
+                sd: { source: 'pollinations', model: 'flux', width: 832, height: 1216 },
+            },
+            SlashCommandParser: {
+                commands: { imagine: { callback: async () => tinyPngDataUrl } },
+            },
+        });
+        const bothExt = aMod.detectImageExtensions();
+        assert.equal(bothExt.hasIig, true);
+        assert.equal(bothExt.hasStSd, true);
+        assert.equal(aMod.isNativeStSdActive('auto'), false, 'Auto must prefer ready SillyImages over native SD');
+        assert.equal(aMod.resolveAutoImageSourceSummary('auto').mode, 'inline_image_gen');
+        assert.equal(aMod.isNativeStSdActive('st_sd'), true, 'Explicit st_sd must activate native SD even when SillyImages is present');
+        assert.equal(aMod.resolveAutoImageSourceSummary('st_sd').mode, 'st_sd');
+
+        // 7. Disabled stable-diffusion extension in Tavern must not be reported as enabled/ready
+        aMod.setTestTavernContext({
+            extensionSettings: {
+                disabledExtensions: ['stable-diffusion'],
+                sd: { source: 'pollinations' },
+            },
+            SlashCommandParser: {
+                commands: { imagine: { callback: async () => tinyPngDataUrl } },
+            },
+        });
+        assert.equal(aMod.detectNativeStSd().enabled, false);
+        assert.equal(aMod.detectImageExtensions().hasStSd, false);
+    } finally {
+        aMod.setTestTavernContext(null);
+    }
+});

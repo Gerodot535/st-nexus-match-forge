@@ -579,8 +579,8 @@ export const HELP_TOPICS_EN = Object.freeze({
         body: '• Swipes use the Story Questionnaire, while Gacha uses its own isolated Gacha Wishes sheet.\n• Blitz lets you deepen a chosen hero from Swipes or Gacha (or build from scratch) without mixing anti-tags.\n• Create / AU is cleanly isolated, and "Via Tavern Preset" automatically strips open chat macros ({{description}}, {{personality}}, {{scenario}}, World Info).',
     },
     art_mechanism: {
-        title: 'Flexible Art Director, Style & Negatives',
-        body: 'Image prompts follow SCENE -> CHARACTERS -> FIGURE / INTERACTION / OBJECT with zero hardcoded art style tags, supporting solo heroes, 2-3 character duos, Worlds, and Artifacts.\n\nYour SillyImages style and negative prompt presets attach cleanly from the Optional Art Spoiler at the bottom of the Home Screen.',
+        title: 'Flexible Art Engine: SillyImages & Native Tavern SD',
+        body: 'Supports two image engines: the SillyImages extension (with profiles, styles, and reference photos) and SillyTavern built-in Image Generation (SD — A1111, ComfyUI, NovelAI, OpenAI, Pollinations, and more).\n\nIn Auto mode, SillyImages is used first and built-in Tavern SD is picked up automatically as fallback in quiet mode (no chat spam or gallery clutter). Without either engine, text card creation and manual uploads continue working normally.',
     },
     vault_slots: {
         title: '5 Draft Slots & Cross-Session Vault',

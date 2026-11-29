@@ -44,16 +44,17 @@
 
 ---
 
-## LLM Modes & Art Studio (`SillyImages`)
+## LLM Modes & Art Studio (`SillyImages` & Native Tavern `SD`)
 
 ### Dual LLM Transport Modes
-- **Full Active Preset (`Prefill` Mode):** For **Chat Completion** (supporting all **27 SillyTavern 1.19+ sources**: `OpenAI / GPT`, `xAI Grok`, `Claude`, `DeepSeek`, `Google Gemini`, `OpenRouter`, `Chutes`, `NanoGPT`, `Electron Hub`, `SiliconFlow`, `Z.ai`, `MiniMax`, `Custom`, etc.), assembles your active preset around the task slot with active-chat macro scrubbing, `assistant_prefill` preservation, `<think>` / reasoning extraction, and an editable **Correction Override Prompt**. For **Text Completion**, delegates cleanly to SillyTavern's active Context / Instruct templates.
+- **Roleplay Preset Engine (`Prefill + User Message`):** Reuses your active SillyTavern Chat Completion preset, system prompt, and sampler parameters (automatically scrubbing active-chat leakage macros).
 - **Strict JSON Schema (`Core JSON Schema`):** Passes strict `jsonSchema` definitions into SillyTavern Core's `generateRawData()` for token-lean structured output.
 
-### Art Studio & SillyImages (`0xl0cal/sillyimages` v3.0+) Integration
-Image generation is completely optional: without an image generator, `NexusMatch Forge` applies a clean monogram cover, stores an English `image_prompt` for later use, and lets you upload custom artwork anytime. When `SillyImages` is enabled, `NexusMatch Forge` reads its profiles without copying API keys:
-- **Dynamic Aspect Ratio Inheritance & Provider Parity:** Inherits profile aspect ratios/sizes from `SillyImages` across `OpenAI / GPT Image / DALL-E`, `OpenRouter` (10/14 ratios), `xAI Grok Imagine` (13 ratios + `auto`), `Gemini / Nano Banana 2` (up to 14 ratios), `Electron Hub`, `Naistera`, `NovelAI` (V4.5 / V5 with Opus Anlas protection), `Pollinations`, and `AUTOMATIC1111 / Forge`.
-- **Reference & Canon-Shield Controls:** Supports `SillyImages` style and negative presets, up to 14 visual references with thumbnails from `SillyImages` libraries or custom uploaded photos, and an optional visual-only fandom prompt shield for strict image providers.
+### Art Studio: `SillyImages` (`0xl0cal/sillyimages` v3.0+) & Native SillyTavern `Image Generation (SD)`
+Image generation is completely optional: without any configured image generator (or models), `NexusMatch Forge` runs cleanly in text-only mode, applies a monogram cover, stores an English `image_prompt` for later use, and lets you upload custom artwork anytime. Both engines are supported out of the box and kept completely isolated from each other:
+- **SillyImages (`0xl0cal/sillyimages` v3.0+):** Reads your `SillyImages` profiles without copying API keys — inherits dynamic aspect ratios/sizes across `OpenAI / GPT Image / DALL-E`, `OpenRouter` (10/14 ratios), `xAI Grok Imagine` (13 ratios + `auto`), `Gemini / Nano Banana 2` (up to 14 ratios), `Electron Hub`, `Naistera`, `NovelAI` (V4.5 / V5 with Opus Anlas protection), `Pollinations`, and `AUTOMATIC1111 / Forge`, with style/negative presets and up to 14 visual photo references.
+- **Native SillyTavern `Image Generation (SD)` (No Extra Extensions Needed):** Works directly with SillyTavern's built-in Image Generation module across all 24 native sources (`A1111 / Forge`, `ComfyUI`, `NovelAI`, `OpenAI`, `Pollinations`, `Google`, `OpenRouter`, `xAI`, `Electron Hub`, `NanoGPT`, `BFL`, `Fal.ai`, `Stability`, `Horde`, etc.) in quiet mode (`quiet=true`, `gallery=false`, `extend=false`, `edit=false`) without cluttering your chat or character gallery. Includes its own isolated **Custom Art Style** field, **Prompt Assembly Order** switch (`Style -> Character` / `Character -> Style`), temporary aspect ratio sizing, and extra negative tags *(text-to-image only; photo references remain exclusive to `SillyImages`)*.
+- **Canon-Safe Prompt Shield:** Optional visual-only fandom prompt toggle keeps canonical names in card text while sending pure visual descriptions to strict image providers.
 
 ---
 

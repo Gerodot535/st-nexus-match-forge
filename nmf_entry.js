@@ -174,6 +174,7 @@ import {
     detectPocketCodex,
     openPocketCodexForge,
     detectImageExtensions,
+    detectNativeStSd,
     listImageExtensionBuckets,
     listSillyImagesReferenceCatalog,
     getActiveImageModelReferenceInfo,
@@ -1055,6 +1056,14 @@ export function buildProceduralCoverDataUrl(entity = {}, { accentHex = '#e62e45'
 }
 
 function humanizeImageSourceLabel(autoSummary) {
+    if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');
+    if (autoSummary?.mode === 'none') return tx('Не найден (SillyImages / SD Таверны)', 'Not found (SillyImages / Tavern SD)');
+    if (autoSummary?.mode === 'st_sd') {
+        const src = String(autoSummary.sourceLabel || autoSummary.source || '').trim();
+        return src
+            ? `${tx('SD Таверны', 'Tavern SD')} · ${src}`
+            : tx('SD Таверны', 'Tavern SD');
+    }
     const raw = String(autoSummary?.label || '').trim();
     if (!raw) return tx('SillyImages', 'SillyImages');
     return raw
@@ -1071,6 +1080,9 @@ function renderArtSyncTogglesBlock(sess, cfg, { context = 'studio' } = {}) {
     const isGachaCtx = context === 'gacha';
     const syncAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
     const syncInherited = isEn() ? syncAspectInfo.inheritedSummaryEn : syncAspectInfo.inheritedSummaryRu;
+    const nativeSrcTag = autoSummary.mode === 'st_sd'
+        ? tx('из SD Таверны', 'Tavern SD')
+        : tx('из SillyImages', 'SillyImages');
     const effectiveStudioAr = coerceAspectToSupported(cfg.imageAspectRatio || 'native', syncAspectInfo.supportedIds);
     const effectiveGachaAr = (sess?.gacha?.aspectRatio && sess.gacha.aspectRatio !== 'sillyimages_default')
         ? coerceAspectToSupported(sess.gacha.aspectRatio, syncAspectInfo.supportedIds)
@@ -1078,9 +1090,9 @@ function renderArtSyncTogglesBlock(sess, cfg, { context = 'studio' } = {}) {
     const aspectLabel = isGachaCtx
         ? ((effectiveGachaAr && effectiveGachaAr !== 'sillyimages_default' && effectiveGachaAr !== 'native')
             ? effectiveGachaAr
-            : `${tx('из SillyImages', 'SillyImages')} (${syncInherited})`)
+            : `${nativeSrcTag} (${syncInherited})`)
         : (effectiveStudioAr === 'native'
-            ? `${tx('из SillyImages', 'SillyImages')} (${syncInherited})`
+            ? `${nativeSrcTag} (${syncInherited})`
             : effectiveStudioAr);
     const isInArtStudio = context === 'studio';
 
@@ -1124,12 +1136,20 @@ function renderArtSyncTogglesBlock(sess, cfg, { context = 'studio' } = {}) {
 
 function renderOptionalArtSettingsBody(sess, cfg) {
     const buckets = listImageExtensionBuckets();
-    const activeBucket = (cfg.imageSource && cfg.imageSource !== "auto" && cfg.imageSource !== "iig") ? (buckets.find((b) => b.key === cfg.imageSource) || null) : (buckets.find((b) => b.enabled && b.ready) || buckets.find((b) => b.enabled) || null);
+    const stSd = detectNativeStSd();
+    const imgCaps = detectImageExtensions();
     const autoSummary = resolveAutoImageSourceSummary(cfg.imageSource, cfg.imageProfileId);
+    const isUsingStSd = autoSummary.mode === 'st_sd';
+    const activeBucket = isUsingStSd
+        ? null
+        : ((cfg.imageSource && cfg.imageSource !== 'auto' && cfg.imageSource !== 'iig' && cfg.imageSource !== 'st_sd')
+            ? (buckets.find((b) => b.key === cfg.imageSource) || null)
+            : (buckets.find((b) => b.enabled && b.ready) || buckets.find((b) => b.enabled) || null));
     const cleanAutoLabel = humanizeImageSourceLabel(autoSummary);
+    const hasGen = cfg.imageSource !== 'off' && imgCaps.hasAny;
     const modelRefInfo = getActiveImageModelReferenceInfo(cfg.imageSource, cfg.imageProfileId);
     const maxSelectableRefs = modelRefInfo.supportsImageRefs ? Math.max(1, modelRefInfo.maxRefs) : 4;
-    const refCatalog = (activeBucket && activeBucket.enabled)
+    const refCatalog = (!isUsingStSd && activeBucket && activeBucket.enabled)
         ? listSillyImagesReferenceCatalog(cfg.imageSource, { includeDisabled: true })
         : [];
     const validCatalogUidSet = new Set(refCatalog.map((r) => r.uid));
@@ -1170,11 +1190,60 @@ function renderOptionalArtSettingsBody(sess, cfg) {
                 <select class="nmf-select" data-cfg="imageSource">
                     <option value="auto" ${(cfg.imageSource === 'auto' || cfg.imageSource === 'iig') ? 'selected' : ''}>${esc(tx('Автоматически', 'Auto'))} (${esc(cleanAutoLabel)})</option>
                     ${buckets.map((b) => `<option value="${esc(b.key)}" ${cfg.imageSource === b.key ? 'selected' : ''} ${!b.enabled ? 'disabled' : ''}>SillyImages (${esc(b.key)}) — ${esc(!b.enabled ? tx('выключено в Таверне', 'disabled in ST') : (b.ready ? (b.activeProfileName || b.model || tx('готов', 'ready')) : tx('не настроен профиль', 'profile not ready')))}</option>`).join('')}
+                    <option value="st_sd" ${cfg.imageSource === 'st_sd' ? 'selected' : ''} ${!stSd.enabled ? 'disabled' : ''}>${esc(tx('Родной SD Таверны (Image Generation)', 'Native Tavern SD (Image Generation)'))} — ${esc(!stSd.enabled ? tx('выключено в Таверне', 'disabled in ST') : (stSd.ready ? (stSd.sourceLabel || stSd.source || tx('готов', 'ready')) : tx('не настроен в Таверне', 'not configured in ST')))}</option>
                     <option value="off" ${cfg.imageSource === 'off' ? 'selected' : ''}>${esc(tx('Выключено (только свои картинки с устройства)', 'Off (Manual image uploads only)'))}</option>
                 </select>
             </div>
 
-            ${(activeBucket && activeBucket.enabled && cfg.imageSource !== 'off') ? `
+            ${(isUsingStSd && cfg.imageSource !== 'off') ? `
+            <div class="nmf-panel-sub" style="display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                    <span style="font-size:12px;font-weight:700;color:var(--nmf-text)">
+                        ${esc(tx('Родной Image Generation (SD) Таверны', 'Native Tavern Image Generation (SD)'))}${stSd.sourceLabel ? ` · ${esc(stSd.sourceLabel)}` : ''}
+                    </span>
+                    <button type="button" class="nmf-chip" data-act="refresh-sillyimages-sync">
+                        ${NMF_ICONS.rework} ${esc(tx('Обновить статус', 'Refresh Status'))}
+                    </button>
+                </div>
+                <div style="font-size:11.5px;color:var(--nmf-text-muted);line-height:1.4">
+                    ${stSd.ready
+                        ? esc(tx(
+                            `Работает напрямую через встроенную панель Image Generation (тихий режим без засорения чата и галереи).${stSd.model ? ` Модель: ${stSd.model}.` : ''}${stSd.width && stSd.height ? ` Размер по умолчанию: ${stSd.width}x${stSd.height}.` : ''} Фото-референсы родной SD не принимает — кадр строится чисто по текстовому описанию.`,
+                            `Runs directly through SillyTavern's built-in Image Generation panel (quiet mode, no chat or gallery clutter).${stSd.model ? ` Model: ${stSd.model}.` : ''}${stSd.width && stSd.height ? ` Default size: ${stSd.width}x${stSd.height}.` : ''} Reference photos are not supported by native SD — illustrations use pure text prompts.`,
+                        ))
+                        : esc(stSd.reason || tx('Настройте источник и ключ/URL в панели Image Generation (SD) Таверны.', 'Configure a source and API key/URL in SillyTavern Image Generation (SD) settings.'))}
+                </div>
+
+                <div class="nmf-field" style="margin:0">
+                    <label class="nmf-label">${esc(tx('Свой стиль рисовки (только для родного SD Таверны)', 'Custom Art Style (Native Tavern SD only)'))}</label>
+                    <textarea rows="2" class="nmf-input" style="min-height:54px;resize:vertical" data-cfg-live="stSdCustomStyle" placeholder="${esc(tx('Например: masterpiece, anime cel shading, soft painterly lighting... (пусто — без доп. стиля)', 'e.g., masterpiece, anime cel shading, soft painterly lighting... (leave empty for none)'))}">${esc(cfg.stSdCustomStyle || '')}</textarea>
+                </div>
+
+                <div class="nmf-field" style="margin:0">
+                    <label class="nmf-label">${esc(tx('Порядок склейки промпта (Стиль / Персонаж)', 'Prompt Assembly Order (Style / Character)'))}</label>
+                    <select class="nmf-select" data-cfg="stSdPromptOrder">
+                        <option value="style_first" ${(cfg.stSdPromptOrder || 'style_first') === 'style_first' ? 'selected' : ''}>${esc(tx('Сначала стиль, затем персонаж (Стиль -> Персонаж)', 'Style first, then character (Style -> Character)'))}</option>
+                        <option value="character_first" ${cfg.stSdPromptOrder === 'character_first' ? 'selected' : ''}>${esc(tx('Сначала персонаж, затем стиль (Персонаж -> Стиль)', 'Character first, then style (Character -> Style)'))}</option>
+                    </select>
+                </div>
+
+                <div style="font-size:11px;color:var(--nmf-text-muted);line-height:1.35">
+                    ${esc(tx(
+                        'Эти два поля действуют строго для родного SD Таверны и полностью изолированы от настроек SillyImages.',
+                        'These two fields apply strictly to Native Tavern SD and stay completely isolated from SillyImages settings.',
+                    ))}
+                </div>
+            </div>` : ''}
+
+            ${(!hasGen && !isUsingStSd && !activeBucket && cfg.imageSource !== 'off') ? `
+            <div class="nmf-panel-sub" style="font-size:11.5px;color:var(--nmf-text-muted);line-height:1.4">
+                ${esc(tx(
+                    'Ни SillyImages, ни встроенный Image Generation (SD) сейчас не активны. Вы можете спокойно создавать текстовые карточки и загружать свои изображения вручную, либо включить любой из двух движков в настройках SillyTavern.',
+                    'Neither SillyImages nor built-in Image Generation (SD) is active right now. Text card creation and manual image uploads work normally, or you can enable either engine in SillyTavern.',
+                ))}
+            </div>` : ''}
+
+            ${(!isUsingStSd && activeBucket && activeBucket.enabled && cfg.imageSource !== 'off') ? `
             <div class="nmf-field">
                 <label class="nmf-label">${esc(tx('Профиль подключения в SillyImages', 'SillyImages Connection Profile'))}</label>
                 <select class="nmf-select" data-cfg="imageProfileId">
@@ -1235,7 +1304,7 @@ function renderOptionalArtSettingsBody(sess, cfg) {
             </div>
         </div>
 
-        ${(activeBucket && activeBucket.enabled) ? `
+        ${(!isUsingStSd && activeBucket && activeBucket.enabled) ? `
         <!-- STEP 3: APPEARANCE REFERENCES -->
         <div class="nmf-sub-group">
             <div class="nmf-sub-group-title">
@@ -1334,12 +1403,16 @@ function renderOptionalArtSettingsBody(sess, cfg) {
                 </div>
                 <input type="text" class="nmf-input" data-artref-desc="1" value="${esc(sess.artRefCustom?.description || '')}" placeholder="${esc(tx('Короткая подсказка к фото (черты лица, причёска)...', 'Short note about this reference photo...'))}"/>
             </div>` : ''}
-        </div>
+        </div>` : ''}
 
+        ${((!isUsingStSd && activeBucket && activeBucket.enabled) || (isUsingStSd && stSd.enabled)) ? `
         <!-- QUIET ADVANCED SPOILER -->
         <details class="nmf-spoiler">
-            <summary><span>${esc(tx('Дополнительно: негативный промпт и тонкая подача стиля', 'Advanced: Negative Prompt & Style Wrapping'))}</span>${NMF_ICONS.chevronDown}</summary>
+            <summary><span>${esc(isUsingStSd
+                ? tx('Дополнительно: негативный промпт и формат Гачи', 'Advanced: Negative Prompt & Gacha Ratio')
+                : tx('Дополнительно: негативный промпт и тонкая подача стиля', 'Advanced: Negative Prompt & Style Wrapping'))}</span>${NMF_ICONS.chevronDown}</summary>
             <div class="nmf-spoiler-body">
+                ${(!isUsingStSd && activeBucket) ? `
                 <div class="nmf-field">
                     <label class="nmf-label">${esc(tx('Негативный пресет из SillyImages', 'Negative Preset from SillyImages'))}</label>
                     <select class="nmf-select" data-cfg="imageNegativeId">
@@ -1347,17 +1420,18 @@ function renderOptionalArtSettingsBody(sess, cfg) {
                         <option value="__none__" ${cfg.imageNegativeId === '__none__' ? 'selected' : ''}>${esc(tx('Без пресета негатива', 'Disable Preset'))}</option>
                         ${(activeBucket.negativePrompts || []).map((np) => `<option value="${esc(np.id)}" ${cfg.imageNegativeId === np.id ? 'selected' : ''}>${esc(np.name)}</option>`).join('')}
                     </select>
-                </div>
+                </div>` : ''}
                 <div class="nmf-field">
                     <label class="nmf-label">${esc(tx('Свой дополнительный негатив (через запятую)', 'Extra Negative Tags (comma-separated)'))}</label>
                     <input type="text" class="nmf-input" data-cfg-live="imageCustomNegative" value="${esc(cfg.imageCustomNegative || '')}" placeholder="text, watermark, blurry, extra fingers..."/>
                 </div>
+                ${(!isUsingStSd && activeBucket) ? `
                 <div class="nmf-field">
                     <label class="nmf-label">${esc(tx('Как прикреплять стиль к описанию кадра', 'How to Attach Style to Scene Prompt'))}</label>
                     <select class="nmf-select" data-cfg="styleWrapMode">
                         ${STYLE_WRAP_OPTIONS.map((sw) => `<option value="${sw.id}" ${(cfg.styleWrapMode || 'plain_prefix') === sw.id ? 'selected' : ''}>${esc(localizeOptionLabel('styleWrap', sw.id, sw.label))}</option>`).join('')}
                     </select>
-                </div>
+                </div>` : ''}
                 <div class="nmf-field">
                     <label class="nmf-label">${esc(tx('Формат артов для Гачи в этой сессии', 'Gacha Art Aspect Ratio (This Session)'))}</label>
                     <select class="nmf-select" data-gacha="aspectRatio" ${sess.frozen ? 'disabled' : ''}>
@@ -3144,8 +3218,8 @@ const HELP_TOPICS = {
         body: '• У Тиндера — своя «Анкета предпочтений», а у Гачи — своя отдельная «Пожелания Гачи» (по умолчанию призывает новых OC строго по «+» тегам и блокирует повтор уже выпавших героев).\n• В «Блице» вы выбираете конкретного героя из Тиндера или Гачи (либо создаёте с нуля) без подмеса анти-тегов.\n• Вкладка «Создать» (Генератор и AU) на 100% изолирована от Тиндера и Гачи.\n• При отправке через ваш пресет расширение автоматически вырезает макросы открытого чата ({{description}}, {{personality}}, {{scenario}}, World Info).',
     },
     art_mechanism: {
-        title: 'Гибкий Арт-Механизм, Стиль и Негативы',
-        body: 'ИИ строит промпт аватарки по режиссёрской схеме SCENE -> CHARACTERS -> FIGURE / INTERACTION / OBJECT без привязки к стилю рисования (поддерживаются 1 герой, 2–3 героя в кадре, пустой Мир/пейзаж или Предмет/артефакт).\n\nВаш выбранный Стиль из SillyImages и Негативный промпт подключаются отдельно в окне Настроек, поэтому рисовка получается такой же чистой и точной, как в чате.',
+        title: 'Гибкий Арт-Механизм: SillyImages и родной SD Таверны',
+        body: 'Поддерживаются сразу два движка: расширение SillyImages (с профилями, стилями и фото-референсами) и встроенный в саму SillyTavern модуль Image Generation (SD — A1111, ComfyUI, NovelAI, OpenAI, Pollinations и др.).\n\nВ режиме «Авто» расширение сначала ищет SillyImages, а если его нет — само подхватывает настроенный родной SD Таверны в тихом режиме (без отправки артов в чат и без засорения галереи). Без обоих движков расширение спокойно работает в текстовом режиме с ручной загрузкой картинок.',
     },
     vault_slots: {
         title: 'Слоты сессии и Хранилище',
@@ -6689,6 +6763,8 @@ async function generateImmediateArtForEntity(cand, {
             styleWrapMode: cfg.styleWrapMode || 'plain_prefix',
             imageNegativeId: cfg.imageNegativeId || '',
             imageCustomNegative: cfg.imageCustomNegative || '',
+            stSdCustomStyle: cfg.stSdCustomStyle || '',
+            stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
             aspectRatio: effectiveAspect,
             safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
             ...refOpts,
@@ -6799,6 +6875,8 @@ async function triggerCandidateArtInBackground(cand, isManual = false, explicitF
             styleWrapMode: cfg.styleWrapMode || 'plain_prefix',
             imageNegativeId: cfg.imageNegativeId || '',
             imageCustomNegative: cfg.imageCustomNegative || '',
+            stSdCustomStyle: cfg.stSdCustomStyle || '',
+            stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
             aspectRatio: effectiveAspect,
             safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
             ...refOpts,
@@ -8245,12 +8323,15 @@ function bindWindowDelegation(win) {
         }
         if (act === 'refresh-sillyimages-sync') {
             const nextAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+            const nextSummary = resolveAutoImageSourceSummary(cfg.imageSource, cfg.imageProfileId);
             cfg.imageAspectRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', nextAspectInfo.supportedIds);
             if (sess?.gacha?.aspectRatio && sess.gacha.aspectRatio !== 'sillyimages_default') {
                 sess.gacha.aspectRatio = coerceAspectToSupported(sess.gacha.aspectRatio, nextAspectInfo.supportedIds);
             }
             saveSettings();
-            notifySuccessToast(tx('Профили, стили, пропорции модели и референсы перечитаны из Inline Image Generation!', 'Profiles, styles, model aspect ratios, and references reloaded from Inline Image Generation!'));
+            notifySuccessToast(nextSummary.mode === 'st_sd'
+                ? tx('Статус, провайдер и размеры перечитаны из родного Image Generation (SD) Таверны!', 'Status, provider, and dimensions reloaded from native Tavern Image Generation (SD)!')
+                : tx('Профили, стили, пропорции модели и референсы перечитаны из SillyImages!', 'Profiles, styles, model aspect ratios, and references reloaded from SillyImages!'));
             return renderWindow();
         }
         if (act === 'toggle-pick-silly-ref') {
@@ -10981,6 +11062,8 @@ function bindWindowDelegation(win) {
                         styleWrapMode: cfg.styleWrapMode,
                         imageNegativeId: cfg.imageNegativeId,
                         imageCustomNegative: cfg.imageCustomNegative,
+                        stSdCustomStyle: cfg.stSdCustomStyle || '',
+                        stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
                         aspectRatio: aspect,
                         refMode: anchorUrl ? 'explicit' : 'off',
                         customRefDataUrls: anchorUrl ? [anchorUrl] : [],
@@ -11050,6 +11133,8 @@ function bindWindowDelegation(win) {
                             styleWrapMode: cfg.styleWrapMode,
                             imageNegativeId: cfg.imageNegativeId,
                             imageCustomNegative: cfg.imageCustomNegative,
+                        stSdCustomStyle: cfg.stSdCustomStyle || '',
+                        stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
                             aspectRatio: fr.aspectRatio || aspect,
                             refMode: useAnchor ? 'explicit' : 'off',
                             customRefDataUrls: useAnchor ? [anchorUrl] : [],
@@ -11196,6 +11281,8 @@ function bindWindowDelegation(win) {
                     styleWrapMode: cfg.styleWrapMode,
                     imageNegativeId: cfg.imageNegativeId,
                     imageCustomNegative: cfg.imageCustomNegative,
+                    stSdCustomStyle: cfg.stSdCustomStyle || '',
+                    stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
                     aspectRatio: aspect,
                     safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
                     signal,
@@ -11335,6 +11422,8 @@ function bindWindowDelegation(win) {
                         styleWrapMode: cfg.styleWrapMode,
                         imageNegativeId: cfg.imageNegativeId,
                         imageCustomNegative: cfg.imageCustomNegative,
+                        stSdCustomStyle: cfg.stSdCustomStyle || '',
+                        stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
                         aspectRatio: aspect,
                         refMode: anchorUrl ? 'explicit' : 'off',
                         customRefDataUrls: anchorUrl ? [anchorUrl] : [],
@@ -11369,6 +11458,8 @@ function bindWindowDelegation(win) {
                     styleWrapMode: cfg.styleWrapMode,
                     imageNegativeId: cfg.imageNegativeId,
                     imageCustomNegative: cfg.imageCustomNegative,
+                    stSdCustomStyle: cfg.stSdCustomStyle || '',
+                    stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
                     aspectRatio: aspect,
                     refMode: anchorUrl ? 'explicit' : 'off',
                     customRefDataUrls: anchorUrl ? [anchorUrl] : [],
@@ -11436,6 +11527,8 @@ function bindWindowDelegation(win) {
                             styleWrapMode: cfg.styleWrapMode,
                             imageNegativeId: cfg.imageNegativeId,
                             imageCustomNegative: cfg.imageCustomNegative,
+                        stSdCustomStyle: cfg.stSdCustomStyle || '',
+                        stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
                             aspectRatio: fr.aspectRatio || aspect,
                             refMode: useAnchor ? 'explicit' : 'off',
                             customRefDataUrls: useAnchor ? [anchorUrl] : [],
@@ -11480,6 +11573,8 @@ function bindWindowDelegation(win) {
                     styleWrapMode: cfg.styleWrapMode,
                     imageNegativeId: cfg.imageNegativeId,
                     imageCustomNegative: cfg.imageCustomNegative,
+                    stSdCustomStyle: cfg.stSdCustomStyle || '',
+                    stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
                     aspectRatio: aspect,
                     refMode: useAnchor ? 'explicit' : 'off',
                     customRefDataUrls: useAnchor ? [anchorUrl] : [],
@@ -12496,6 +12591,8 @@ function bindWindowDelegation(win) {
                     styleWrapMode: cfg.styleWrapMode || 'plain_prefix',
                     imageNegativeId: cfg.imageNegativeId || '',
                     imageCustomNegative: cfg.imageCustomNegative || '',
+            stSdCustomStyle: cfg.stSdCustomStyle || '',
+            stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
                     aspectRatio: coerceAspectToSupported(
                         cfg.imageAspectRatio || 'native',
                         getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId).supportedIds,

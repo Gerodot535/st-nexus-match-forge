@@ -2769,6 +2769,8 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
             imageProfileId: '',
             imageStyleId: '',
             styleWrapMode: 'plain_prefix',
+            stSdCustomStyle: '',
+            stSdPromptOrder: 'style_first',
             imageNegativeId: '',
             imageCustomNegative: '',
             imageAspectRatio: '1:1',
@@ -2856,7 +2858,7 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
     const validLuckModes = new Set(GACHA_LUCK_OPTIONS.map((x) => x.id));
 
     const rawImgSource = typeof rawCfg.imageSource === 'string' && rawCfg.imageSource.trim() ? rawCfg.imageSource.trim() : 'auto';
-    const migratedImgSource = (rawImgSource === 'st_sd' || rawImgSource === 'slay_image_gen') ? 'auto' : rawImgSource;
+    const migratedImgSource = (rawImgSource === 'slay_image_gen') ? 'auto' : rawImgSource;
     if (migratedImgSource !== rawImgSource) {
         migrated = true;
     }
@@ -2880,6 +2882,8 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
         styleWrapMode: ['plain_prefix', 'sillyimages_tag', 'suffix'].includes(rawCfg.styleWrapMode)
             ? rawCfg.styleWrapMode
             : 'plain_prefix',
+        stSdCustomStyle: typeof rawCfg.stSdCustomStyle === 'string' ? rawCfg.stSdCustomStyle : '',
+        stSdPromptOrder: rawCfg.stSdPromptOrder === 'character_first' ? 'character_first' : 'style_first',
         imageNegativeId: typeof rawCfg.imageNegativeId === 'string' ? rawCfg.imageNegativeId : '',
         imageCustomNegative: typeof rawCfg.imageCustomNegative === 'string' ? rawCfg.imageCustomNegative : '',
         imageAspectRatio: typeof rawCfg.imageAspectRatio === 'string' && rawCfg.imageAspectRatio.trim()

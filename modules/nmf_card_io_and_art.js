@@ -2834,6 +2834,18 @@ export function getActiveImageModelReferenceInfo(sourcePref = 'auto', requestedP
         if (sourcePref === 'off') {
             return { maxRefs: 0, supportsImageRefs: false, model: '', apiType: sourcePref, profileName: '', hasUnsavedProfileDiff: false };
         }
+        if (isNativeStSdActive(sourcePref)) {
+            const stSd = detectNativeStSd();
+            return {
+                maxRefs: 0,
+                supportsImageRefs: false,
+                model: stSd.model || stSd.sourceLabel || 'Native SD',
+                apiType: 'st_sd',
+                profileName: stSd.sourceLabel || 'Native ST SD',
+                hasUnsavedProfileDiff: false,
+                isNativeStSd: true,
+            };
+        }
         const picked = pickEffectiveBucket(sourcePref);
         if (!picked?.cfg) {
             return { maxRefs: 0, supportsImageRefs: false, model: '', apiType: '', profileName: '', hasUnsavedProfileDiff: false };
@@ -3148,6 +3160,27 @@ export function getSupportedAspectRatiosForImageConfig(sourcePref = 'auto', requ
                 noteEn: 'Image generator is off — all frame ratios are available for manual uploads.',
             };
         }
+        if (isNativeStSdActive(sourcePref)) {
+            const stSd = detectNativeStSd();
+            const sdAspectIds = [...ST_SD_SUPPORTED_ASPECT_IDS];
+            const dimLabel = (stSd.width > 0 && stSd.height > 0) ? `${stSd.width}x${stSd.height}` : '';
+            const inhRu = dimLabel || 'настройки SD';
+            const inhEn = dimLabel || 'Tavern SD';
+            const srcTag = stSd.sourceLabel || stSd.source || 'SD';
+            return {
+                apiType: 'st_sd',
+                model: stSd.model || srcTag,
+                profileName: srcTag,
+                supportedIds: sdAspectIds,
+                options: buildAspectOptionList(sdAspectIds),
+                inheritedSummaryRu: inhRu,
+                inheritedSummaryEn: inhEn,
+                studioNativeLabelRu: `Как в SD Таверны (${dimLabel ? `сейчас: ${dimLabel}` : 'по настройкам панели SD'})`,
+                studioNativeLabelEn: `Inherit from Tavern SD (${dimLabel ? `current: ${dimLabel}` : 'use SD panel settings'})`,
+                noteRu: `Родной SD Таверны (${srcTag}): при выборе формата размеры временно передаются на один кадр и сразу возвращаются обратно.`,
+                noteEn: `Native Tavern SD (${srcTag}): selected ratio temporarily sets width/height for one frame and restores your SD settings afterwards.`,
+            };
+        }
         const picked = pickEffectiveBucket(sourcePref);
         if (!picked?.cfg) {
             return {
@@ -3158,10 +3191,10 @@ export function getSupportedAspectRatiosForImageConfig(sourcePref = 'auto', requ
                 options: buildAspectOptionList(STANDARD_TEN_ASPECT_IDS),
                 inheritedSummaryRu: '1:1',
                 inheritedSummaryEn: '1:1',
-                studioNativeLabelRu: 'Как в SillyImages (наследовать из профиля · без обрезки)',
-                studioNativeLabelEn: 'Inherit from SillyImages (keep native size)',
-                noteRu: 'Профиль SillyImages ещё не выбран.',
-                noteEn: 'SillyImages profile is not configured yet.',
+                studioNativeLabelRu: 'Авто — По настройкам генератора',
+                studioNativeLabelEn: 'Auto — Inherit from Generator',
+                noteRu: 'Источник артов не найден — установите SillyImages или настройте встроенный Image Generation (SD) в Таверне.',
+                noteEn: 'No image generator detected — install SillyImages or configure built-in Image Generation (SD) in SillyTavern.',
             };
         }
         const imgCfg = resolveIsolatedImageConfig(picked.cfg, requestedProfileId);
@@ -3533,41 +3566,317 @@ export function listImageExtensionBuckets() {
     return out;
 }
 
-export function resolveAutoImageSourceSummary(sourcePref = 'auto', profileId = '') {
-    const normPref = (sourcePref === 'st_sd' || sourcePref === 'slay_image_gen') ? 'auto' : sourcePref;
-    const buckets = listImageExtensionBuckets();
-    if (normPref === 'off') {
-        return { mode: 'off', label: 'Выключено' };
-    }
-    const enabledBuckets = buckets.filter((b) => b.enabled);
-    const chosen = (normPref !== 'auto' && normPref !== 'iig')
-        ? buckets.find((b) => b.key === normPref)
-        : (enabledBuckets.find((b) => b.ready) || enabledBuckets[0] || null);
+const ST_SD_SOURCE_LABELS = Object.freeze({
+    extras: 'Extras',
+    horde: 'AI Horde',
+    auto: 'A1111 / Forge',
+    sdcpp: 'SD.cpp',
+    novel: 'NovelAI',
+    vlad: 'SD.Next',
+    openai: 'OpenAI',
+    aimlapi: 'AI/ML API',
+    comfy: 'ComfyUI',
+    togetherai: 'Together AI',
+    drawthings: 'Draw Things',
+    pollinations: 'Pollinations',
+    stability: 'Stability AI',
+    huggingface: 'HuggingFace',
+    chutes: 'Chutes',
+    electronhub: 'Electron Hub',
+    nanogpt: 'NanoGPT',
+    bfl: 'Black Forest Labs',
+    falai: 'Fal.ai',
+    xai: 'xAI Grok',
+    google: 'Google Imagen / Gemini',
+    zai: 'Z.AI',
+    openrouter: 'OpenRouter',
+    workersai: 'Workers AI',
+});
 
-    if (!chosen) {
-        return { mode: 'none', label: 'Активный источник SillyImages не обнаружен' };
+const ST_SD_SUPPORTED_ASPECT_IDS = Object.freeze(['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9']);
+
+const ST_SD_ASPECT_DIMENSIONS = Object.freeze({
+    '1:1': { w: 1024, h: 1024 },
+    '2:3': { w: 832, h: 1216 },
+    '3:2': { w: 1216, h: 832 },
+    '3:4': { w: 896, h: 1152 },
+    '4:3': { w: 1152, h: 896 },
+    '9:16': { w: 768, h: 1344 },
+    '16:9': { w: 1344, h: 768 },
+});
+
+const ST_SD_RESERVED_TRIGGERS = new Set([
+    'you', 'me', 'face', 'background', 'bg', 'scenario', 'last', 'raw_last', 'char', 'user', 'scene',
+]);
+
+export function detectNativeStSd() {
+    const ctx = getTavernContext();
+    const all = ctx?.extensionSettings || {};
+    const disabledList = Array.isArray(all.disabledExtensions) ? all.disabledExtensions : [];
+    const isDisabled = disabledList.some((d) => {
+        const low = String(d || '').toLowerCase().trim();
+        return low === 'sd'
+            || low === 'stable-diffusion'
+            || low.endsWith('/stable-diffusion')
+            || low.endsWith('/sd');
+    });
+
+    const sdCfg = (all.sd && typeof all.sd === 'object' && !Array.isArray(all.sd)) ? all.sd : null;
+    const slashCmds = ctx?.SlashCommandParser?.commands || {};
+    const imagineCmd = slashCmds.imagine || slashCmds.sd || null;
+    const hasSlashRunner = typeof imagineCmd?.callback === 'function'
+        || typeof ctx?.executeSlashCommandsWithOptions === 'function';
+
+    const source = String(sdCfg?.source || '').trim();
+    const sourceLabel = ST_SD_SOURCE_LABELS[source] || (source ? source.toUpperCase() : '');
+    const width = Number(sdCfg?.width) > 0 ? Math.round(Number(sdCfg.width)) : 0;
+    const height = Number(sdCfg?.height) > 0 ? Math.round(Number(sdCfg.height)) : 0;
+    const model = String(
+        sdCfg?.model
+        || (source ? sdCfg?.[`${source}_model`] : '')
+        || '',
+    ).trim();
+
+    if (isDisabled) {
+        return {
+            installed: true,
+            enabled: false,
+            ready: false,
+            source,
+            sourceLabel,
+            width,
+            height,
+            model,
+            reason: 'Встроенный Image Generation (SD) отключён в SillyTavern.',
+        };
     }
-    const prof = profileId
-        ? chosen.profiles.find((p) => p.id === profileId)
-        : null;
-    const profName = prof?.name || chosen.activeProfileName || 'Default';
-    const apiLabel = prof?.apiType || chosen.apiType || 'api';
+
+    if (!sdCfg && !imagineCmd) {
+        return {
+            installed: false,
+            enabled: false,
+            ready: false,
+            source: '',
+            sourceLabel: '',
+            width: 0,
+            height: 0,
+            model: '',
+            reason: 'Встроенный модуль Image Generation (SD) не найден в SillyTavern.',
+        };
+    }
+
+    if (!hasSlashRunner) {
+        return {
+            installed: Boolean(sdCfg),
+            enabled: false,
+            ready: false,
+            source,
+            sourceLabel,
+            width,
+            height,
+            model,
+            reason: 'Команда /imagine (SD) не зарегистрирована в Таверне.',
+        };
+    }
+
+    if (!source) {
+        return {
+            installed: true,
+            enabled: true,
+            ready: false,
+            source: '',
+            sourceLabel: '',
+            width,
+            height,
+            model,
+            reason: 'В панели Image Generation (SD) Таверны не выбран источник.',
+        };
+    }
+
+    if (source === 'extras') {
+        const modulesList = Array.isArray(ctx?.modules) ? ctx.modules : [];
+        if (!modulesList.includes('sd')) {
+            return {
+                installed: true,
+                enabled: true,
+                ready: false,
+                source,
+                sourceLabel,
+                width,
+                height,
+                model,
+                reason: 'В панели SD Таверны стоит заводской источник Extras (не подключён). Выберите другой источник и модель.',
+            };
+        }
+    }
+
+    const urlChecks = {
+        auto: () => Boolean(String(sdCfg?.auto_url || '').trim()),
+        sdcpp: () => Boolean(String(sdCfg?.sdcpp_url || '').trim()),
+        drawthings: () => Boolean(String(sdCfg?.drawthings_url || '').trim()),
+        vlad: () => Boolean(String(sdCfg?.vlad_url || '').trim()),
+        comfy: () => (sdCfg?.comfy_type === 'runpod_serverless'
+            ? Boolean(String(sdCfg?.comfy_runpod_url || '').trim())
+            : Boolean(String(sdCfg?.comfy_url || '').trim())),
+    };
+    if (Object.prototype.hasOwnProperty.call(urlChecks, source) && !urlChecks[source]()) {
+        return {
+            installed: true,
+            enabled: true,
+            ready: false,
+            source,
+            sourceLabel,
+            width,
+            height,
+            model,
+            reason: `Не указан URL сервера для ${sourceLabel} в панели SD Таверны.`,
+        };
+    }
+
+    const modelOptionalSources = new Set(['comfy', 'sdcpp', 'extras']);
+    const domSelectedModel = (typeof document !== 'undefined')
+        ? String(document.querySelector('#sd_model')?.value || '').trim()
+        : '';
+    const effectiveModel = (model && model !== 'N/A' && model !== 'None')
+        ? model
+        : ((domSelectedModel && domSelectedModel !== 'N/A' && domSelectedModel !== 'None') ? domSelectedModel : '');
+
+    if (!modelOptionalSources.has(source) && !effectiveModel) {
+        return {
+            installed: true,
+            enabled: true,
+            ready: false,
+            source,
+            sourceLabel,
+            width,
+            height,
+            model: '',
+            reason: `В панели SD Таверны (${sourceLabel}) не выбрана модель — укажите ключ/URL и выберите модель.`,
+        };
+    }
+
+    if (source === 'comfy' && !String(sdCfg?.comfy_workflow || '').trim()) {
+        return {
+            installed: true,
+            enabled: true,
+            ready: false,
+            source,
+            sourceLabel,
+            width,
+            height,
+            model: effectiveModel,
+            reason: 'Для ComfyUI в панели SD Таверны не выбран workflow.',
+        };
+    }
+
     return {
-        mode: chosen.key,
-        key: chosen.key,
-        ready: prof ? prof.ready : chosen.ready,
-        reason: prof ? prof.reason : chosen.reason,
-        label: `${chosen.key} -> Профиль «${profName}» (${apiLabel})`,
+        installed: true,
+        enabled: true,
+        ready: true,
+        source,
+        sourceLabel,
+        width,
+        height,
+        model: effectiveModel,
+        reason: '',
     };
 }
 
+export function isNativeStSdActive(sourcePref = 'auto') {
+    const normPref = (sourcePref === 'slay_image_gen') ? 'auto' : sourcePref;
+    if (normPref === 'off') return false;
+    if (normPref === 'st_sd') return true;
+    if (normPref !== 'auto' && normPref !== 'iig') return false;
+
+    const buckets = listImageExtensionBuckets();
+    const hasReadyIig = buckets.some((b) => b.enabled && b.ready);
+    if (hasReadyIig) return false;
+    const stSd = detectNativeStSd();
+    return Boolean(stSd.enabled && stSd.ready);
+}
+
+export function resolveAutoImageSourceSummary(sourcePref = 'auto', profileId = '') {
+    const normPref = (sourcePref === 'slay_image_gen') ? 'auto' : sourcePref;
+    if (normPref === 'off') {
+        return { mode: 'off', label: 'Выключено' };
+    }
+
+    const stSd = detectNativeStSd();
+    if (normPref === 'st_sd') {
+        const tag = stSd.sourceLabel || stSd.source || 'SD';
+        return {
+            mode: 'st_sd',
+            key: 'st_sd',
+            ready: Boolean(stSd.enabled && stSd.ready),
+            reason: stSd.reason || '',
+            source: stSd.source || '',
+            sourceLabel: stSd.sourceLabel || '',
+            label: stSd.ready ? `ST SD -> ${tag}` : `ST SD (${stSd.reason || 'не настроен'})`,
+        };
+    }
+
+    const buckets = listImageExtensionBuckets();
+    const enabledBuckets = buckets.filter((b) => b.enabled);
+    const readyBucket = enabledBuckets.find((b) => b.ready) || null;
+    const chosen = (normPref !== 'auto' && normPref !== 'iig')
+        ? buckets.find((b) => b.key === normPref)
+        : readyBucket;
+
+    if (chosen) {
+        const prof = profileId
+            ? chosen.profiles.find((p) => p.id === profileId)
+            : null;
+        const profName = prof?.name || chosen.activeProfileName || 'Default';
+        const apiLabel = prof?.apiType || chosen.apiType || 'api';
+        return {
+            mode: chosen.key,
+            key: chosen.key,
+            ready: prof ? prof.ready : chosen.ready,
+            reason: prof ? prof.reason : chosen.reason,
+            label: `${chosen.key} -> Профиль «${profName}» (${apiLabel})`,
+        };
+    }
+
+    if ((normPref === 'auto' || normPref === 'iig') && stSd.enabled && stSd.ready) {
+        const tag = stSd.sourceLabel || stSd.source || 'SD';
+        return {
+            mode: 'st_sd',
+            key: 'st_sd',
+            ready: true,
+            reason: '',
+            source: stSd.source || '',
+            sourceLabel: stSd.sourceLabel || '',
+            label: `ST SD -> ${tag}`,
+        };
+    }
+
+    const fallbackBucket = enabledBuckets[0] || null;
+    if (fallbackBucket) {
+        const prof = profileId
+            ? fallbackBucket.profiles.find((p) => p.id === profileId)
+            : null;
+        const profName = prof?.name || fallbackBucket.activeProfileName || 'Default';
+        const apiLabel = prof?.apiType || fallbackBucket.apiType || 'api';
+        return {
+            mode: fallbackBucket.key,
+            key: fallbackBucket.key,
+            ready: prof ? prof.ready : fallbackBucket.ready,
+            reason: prof ? prof.reason : fallbackBucket.reason,
+            label: `${fallbackBucket.key} -> Профиль «${profName}» (${apiLabel})`,
+        };
+    }
+
+    return { mode: 'none', label: 'Источник артов не найден (SillyImages / ST SD)' };
+}
+
 function pickEffectiveBucket(sourcePref = 'auto') {
-    const normPref = (sourcePref === 'st_sd' || sourcePref === 'slay_image_gen') ? 'auto' : sourcePref;
+    const normPref = (sourcePref === 'slay_image_gen') ? 'auto' : sourcePref;
+    if (normPref === 'st_sd' || normPref === 'off') return null;
     const ctx = getTavernContext();
     const all = ctx?.extensionSettings || {};
     const buckets = listImageExtensionBuckets();
 
-    if (normPref && normPref !== 'auto' && normPref !== 'iig' && normPref !== 'off') {
+    if (normPref && normPref !== 'auto' && normPref !== 'iig') {
         const explicitBucket = buckets.find((b) => b.key === normPref);
         if (explicitBucket && !explicitBucket.enabled) {
             throw new Error(`Источник изображений «${normPref}» отключён в настройках SillyTavern.`);
@@ -3589,11 +3898,14 @@ function pickEffectiveBucket(sourcePref = 'auto') {
 export function detectImageExtensions() {
     const buckets = listImageExtensionBuckets();
     const hasIig = buckets.some((b) => b.enabled && b.ready);
+    const stSd = detectNativeStSd();
+    const hasStSd = Boolean(stSd.enabled && stSd.ready);
 
     return {
-        hasAny: hasIig,
+        hasAny: hasIig || hasStSd,
         hasIig,
-        hasStSd: false,
+        hasStSd,
+        stSd,
         buckets,
     };
 }
@@ -4101,6 +4413,176 @@ async function resolveActiveReferencePayloadList({
     return out;
 }
 
+async function generateViaNativeStSd({
+    cleanPrompt,
+    rawAspect = 'native',
+    customNegativePrompt = '',
+    stSdCustomStyle = '',
+    stSdPromptOrder = 'style_first',
+    signal = null,
+    timeoutMs = DEFAULT_IMAGE_REQUEST_TIMEOUT_MS,
+    emit = () => {},
+}) {
+    const stSd = detectNativeStSd();
+    if (!stSd.enabled || !stSd.ready) {
+        throw new Error(stSd.reason || 'Встроенный Image Generation (SD) не настроен в SillyTavern.');
+    }
+
+    const ctx = getTavernContext();
+    const slashCmds = ctx?.SlashCommandParser?.commands || {};
+    const imagineCmd = slashCmds.imagine || slashCmds.sd || null;
+    const providerLabel = `ST SD · ${stSd.sourceLabel || stSd.source || 'Image Generation'}`;
+
+    const normAspect = String(rawAspect || '').trim().toLowerCase();
+    const isInheritedAspect = !normAspect
+        || normAspect === 'native'
+        || normAspect === 'auto'
+        || normAspect === 'sillyimages_default';
+    const dims = (!isInheritedAspect && ST_SD_ASPECT_DIMENSIONS[normAspect])
+        ? ST_SD_ASPECT_DIMENSIONS[normAspect]
+        : null;
+    const effectiveDisplayAspect = dims
+        ? `${normAspect} (${dims.w}x${dims.h})`
+        : ((stSd.width > 0 && stSd.height > 0) ? `${stSd.width}x${stSd.height} (SD Таверны)` : 'Настройки SD Таверны');
+
+    const safePrompt = ST_SD_RESERVED_TRIGGERS.has(cleanPrompt.toLowerCase())
+        ? `${cleanPrompt}, detailed portrait`
+        : cleanPrompt;
+    const cleanStyle = String(stSdCustomStyle || '').trim();
+    const promptOrder = stSdPromptOrder === 'character_first' ? 'character_first' : 'style_first';
+    let finalPrompt = safePrompt;
+    if (cleanStyle) {
+        if (promptOrder === 'character_first') {
+            finalPrompt = `${safePrompt.replace(/[,\s]+$/, '')}, ${cleanStyle}`;
+        } else {
+            finalPrompt = `${cleanStyle.replace(/[,\s]+$/, '')}, ${safePrompt}`;
+        }
+    }
+    const negativePrompt = String(customNegativePrompt || '').trim();
+
+    const sdArgs = {
+        quiet: 'true',
+        gallery: 'false',
+        extend: 'false',
+        edit: 'false',
+    };
+    if (negativePrompt) sdArgs.negative = negativePrompt;
+    if (dims) {
+        sdArgs.width = String(dims.w);
+        sdArgs.height = String(dims.h);
+    }
+    if (signal) {
+        sdArgs._abortController = signal;
+    }
+
+    lastRequestDiagnostics.art = {
+        kind: 'art',
+        startedAt: Date.now(),
+        finishedAt: 0,
+        status: 'Запуск родного SD Таверны...',
+        ok: null,
+        httpStatus: 0,
+        method: 'SLASH',
+        url: `/imagine (${stSd.source || 'sd'})`,
+        headers: {},
+        requestBody: JSON.stringify({
+            quiet: true,
+            gallery: false,
+            extend: false,
+            edit: false,
+            ...(dims ? { width: dims.w, height: dims.h } : {}),
+            ...(negativePrompt ? { negative: negativePrompt } : {}),
+            promptOrder,
+            prompt: finalPrompt.slice(0, 600),
+        }),
+        responsePreview: 'Ожидание ответа от Image Generation (SD) Таверны...',
+        artContext: {
+            sourceExtension: 'st_sd',
+            profileName: stSd.sourceLabel || 'Native ST SD',
+            apiType: `st_sd:${stSd.source || 'unknown'}`,
+            model: stSd.model || '(из панели SD Таверны)',
+            aspectRatio: effectiveDisplayAspect,
+            styleName: cleanStyle
+                ? (promptOrder === 'character_first'
+                    ? 'Ручной стиль SD (Персонаж -> Стиль)'
+                    : 'Ручной стиль SD (Стиль -> Персонаж)')
+                : 'Без ручного стиля (из панели SD Таверны)',
+            styleText: cleanStyle,
+            rawScenePrompt: cleanPrompt,
+            negativePrompt,
+            refInstruction: '',
+            finalCombinedPrompt: finalPrompt,
+            refDetector: {
+                modeId: 'off',
+                modeLabel: 'Не поддерживается родным SD Таверны (текст -> арт)',
+                matchQuery: '',
+                maxModelRefs: 0,
+                totalMatched: 0,
+                imagesAttached: 0,
+                items: [],
+            },
+        },
+    };
+
+    emit('Генерация (SD Таверны)', `Отправка промпта в ${providerLabel} (${effectiveDisplayAspect})...`, 1, providerLabel);
+
+    let rawImageUrl = '';
+    try {
+        if (typeof imagineCmd?.callback === 'function') {
+            const out = await imagineCmd.callback(sdArgs, finalPrompt);
+            rawImageUrl = typeof out === 'string' ? out.trim() : String(out || '').trim();
+        } else if (typeof ctx?.executeSlashCommandsWithOptions === 'function') {
+            const argParts = ['quiet=true', 'gallery=false', 'extend=false', 'edit=false'];
+            if (dims) {
+                argParts.push(`width=${dims.w}`, `height=${dims.h}`);
+            }
+            if (negativePrompt) {
+                const escapedNeg = negativePrompt.replace(/["|\r\n]+/g, ' ').trim();
+                if (escapedNeg) argParts.push(`negative="${escapedNeg}"`);
+            }
+            const cleanCmdPrompt = finalPrompt.replace(/[|\r\n]+/g, ' ').trim();
+            const cmdStr = `/imagine ${argParts.join(' ')} ${cleanCmdPrompt}`;
+            const res = await ctx.executeSlashCommandsWithOptions(cmdStr, { handleExecutionErrors: false });
+            rawImageUrl = String(res?.pipe ?? res ?? '').trim();
+        } else {
+            throw new Error('Команда /imagine (Image Generation) недоступна в текущей SillyTavern.');
+        }
+
+        if (signal?.aborted) {
+            const ae = new Error('Генерация остановлена пользователем.');
+            ae.code = 'ABORTED';
+            throw ae;
+        }
+
+        if (!rawImageUrl) {
+            throw new Error(`Родной SD Таверны (${stSd.sourceLabel || stSd.source}) не вернул изображение. Проверьте API-ключ, URL и выбранную модель в панели Image Generation Таверны.`);
+        }
+
+        emit('Чтение результата (SD Таверны)', 'Подготовка полученного изображения...', 1, providerLabel);
+
+        const dataUrl = rawImageUrl.startsWith('data:image/')
+            ? rawImageUrl
+            : await urlToDataUrl(rawImageUrl, signal, timeoutMs);
+
+        lastRequestDiagnostics.art.finishedAt = Date.now();
+        lastRequestDiagnostics.art.ok = true;
+        lastRequestDiagnostics.art.httpStatus = 200;
+        lastRequestDiagnostics.art.status = 'Готово (SD Таверны)';
+        lastRequestDiagnostics.art.responsePreview = rawImageUrl.startsWith('data:')
+            ? `data:image (${Math.round(rawImageUrl.length / 1024)} KB)`
+            : rawImageUrl;
+
+        emit('Готово', 'Изображение получено через родной SD Таверны!', 1, providerLabel);
+        return dataUrl;
+    } catch (err) {
+        lastRequestDiagnostics.art.finishedAt = Date.now();
+        lastRequestDiagnostics.art.ok = false;
+        lastRequestDiagnostics.art.status = String(err?.message || err || 'Ошибка SD Таверны');
+        lastRequestDiagnostics.art.responsePreview = String(err?.message || err || '');
+        throw err;
+    }
+}
+
 export async function generateCharacterPortrait(visualPrompt, options = {}) {
     const cleanPrompt = String(visualPrompt || '').trim();
     if (!cleanPrompt) throw new Error('Промпт изображения пуст.');
@@ -4111,6 +4593,10 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
     const styleWrapMode = typeof options === 'object' ? (options.styleWrapMode || 'plain_prefix') : 'plain_prefix';
     const negativePromptId = typeof options === 'object' ? (options.imageNegativeId || '') : '';
     const customNegativePrompt = typeof options === 'object' ? (options.imageCustomNegative || '') : '';
+    const stSdCustomStyle = typeof options === 'object' ? (options.stSdCustomStyle || '') : '';
+    const stSdPromptOrder = typeof options === 'object' && options.stSdPromptOrder === 'character_first'
+        ? 'character_first'
+        : 'style_first';
     const rawAspect = typeof options === 'object' && options.aspectRatio ? options.aspectRatio : '1:1';
     const signal = typeof options === 'object' ? (options.signal || null) : null;
     let maxAttempts = typeof options === 'object' && Number.isFinite(Number(options.maxAttempts)) && Number(options.maxAttempts) > 0 ? Number(options.maxAttempts) : 0;
@@ -4144,9 +4630,45 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
 
     emit('Подготовка генерации', 'Чтение профиля и параметров генератора...', 1, '');
 
+    if (isNativeStSdActive(sourcePref)) {
+        const runNative = () => generateViaNativeStSd({
+            cleanPrompt,
+            rawAspect,
+            customNegativePrompt,
+            stSdCustomStyle,
+            stSdPromptOrder,
+            signal,
+            timeoutMs,
+            emit,
+        });
+        if (!signal) return await runNative();
+        return await new Promise((resolve, reject) => {
+            const onAbort = () => {
+                const ae = new Error('Генерация остановлена пользователем.');
+                ae.code = 'ABORTED';
+                reject(ae);
+            };
+            if (signal.aborted) {
+                onAbort();
+                return;
+            }
+            signal.addEventListener('abort', onAbort, { once: true });
+            runNative().then(
+                (val) => {
+                    signal.removeEventListener('abort', onAbort);
+                    resolve(val);
+                },
+                (err) => {
+                    signal.removeEventListener('abort', onAbort);
+                    reject(err);
+                },
+            );
+        });
+    }
+
     const picked = pickEffectiveBucket(sourcePref);
     if (!picked) {
-        throw new Error('Не найдено включённое и настроенное расширение генерации изображений (SillyImages).');
+        throw new Error('Не найдено включённое и настроенное расширение генерации изображений (установите SillyImages или настройте встроенный Image Generation / SD в SillyTavern).');
     }
 
     const imgCfg = resolveIsolatedImageConfig(picked.cfg, profileId);

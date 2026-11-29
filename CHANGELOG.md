@@ -2,6 +2,14 @@
 
 All notable changes to **NexusMatch Forge** are documented in this file.
 
+## [1.0.0-beta.2] - Native SillyTavern Image Generation (SD) Support (2026-11-29)
+
+### Built-In Tavern Image Generation (SD), Isolated Custom Style & Prompt Order (`58/58` Audit Suite)
+- **Native SillyTavern `Image Generation (SD)` Engine (`st_sd`)**: Added full support for SillyTavern's built-in Stable Diffusion / Image Generation module (all 24 native sources: `A1111 / Forge`, `ComfyUI`, `NovelAI`, `OpenAI`, `Pollinations`, `Google Imagen / Gemini`, `OpenRouter`, `xAI Grok`, `Electron Hub`, `NanoGPT`, `BFL`, `Fal.ai`, `Stability AI`, `HuggingFace`, `Together AI`, `Chutes`, `AI Horde`, `Draw Things`, etc.) — no external image extension required.
+- **Smart Auto-Fallback & Clean Zero-Model Detection**: In `Auto` mode, `SillyImages` remains primary and native Tavern SD is picked up automatically if `SillyImages` is absent. Added strict validation against fresh SillyTavern stock placeholders (`source: 'extras'`, empty `model: ''`, unconfigured local URLs) so users without image models get a clean, error-free text-only workflow.
+- **Quiet, Clutter-Free Execution**: Invokes `/imagine` with `quiet=true`, `gallery=false`, `extend=false`, `edit=false`, and native abort support — portraits never spam active chats, never pollute the active character's gallery, never trigger redundant LLM prompt-expansion calls, and temporarily override `width`/`height` only when an explicit aspect ratio is selected.
+- **Isolated Native SD Custom Style & Prompt Order**: Added dedicated `Custom Art Style` (`stSdCustomStyle`) and `Prompt Assembly Order` (`Style -> Character` or `Character -> Style`, `stSdPromptOrder`) controls strictly inside the Native SD panel — 100% isolated from `SillyImages` styles and settings, while clearly noting that photo references remain exclusive to `SillyImages`.
+
 ## [1.0.0-beta.1] - Public Beta v1 (2026-11-28)
 - Initial Open Public Beta v1 release (`NexusMatch Forge [Public Beta v1]`), unified public documentation (`README.md` / `README.ru.md`), community credits, and cache-busted ES module bundle.
 
