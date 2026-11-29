@@ -1,4 +1,4 @@
-import { NMF_THEMES, NMF_ICONS, NMF_FULL_CSS } from './modules/nmf_themes_and_icons.js?v=1.0.0-public-beta.1';
+import { NMF_THEMES, NMF_ICONS, NMF_FULL_CSS } from './modules/nmf_themes_and_icons.js?v=1.0.0-beta.2-mx1nth4r';
 import {
     harvestTagsIntoLibrary,
     hasPhraseInCommaField,
@@ -9,7 +9,7 @@ import {
     PRESET_SESSION_TEMPLATES,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './modules/nmf_tags_and_presets.js?v=1.0.0-public-beta.1';
+} from './modules/nmf_tags_and_presets.js?v=1.0.0-beta.2-mx1nth4r';
 import {
     getUiLang,
     setUiLang,
@@ -24,7 +24,7 @@ import {
     localizeOptionLabel,
     HELP_TOPICS_EN,
     applyEnglishDomTranslation,
-} from './modules/nmf_i18n.js?v=1.0.0-public-beta.1';
+} from './modules/nmf_i18n.js?v=1.0.0-beta.2-mx1nth4r';
 import {
     MAX_LIKED_CANDIDATES,
     MAX_PASSED_CANDIDATES,
@@ -145,7 +145,7 @@ import {
     createDefaultPhotoLabState,
     createDefaultConceptLabState,
     getDefaultAntiSlopPreset,
-} from './modules/nmf_templates_and_prompts.js?v=1.0.0-public-beta.1';
+} from './modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1nth4r';
 import {
     ALL_EDITABLE_CARD_FIELDS,
     markCardFieldDirty,
@@ -160,6 +160,8 @@ import {
     extractCharaJsonFromPng,
     CONCEPT_SHEET_REF_INSTRUCTION,
     getSupportedAspectRatiosForImageConfig,
+    getRandomAspectPoolForSupported,
+    resolveEffectiveGenerationAspect,
     coerceAspectToSupported,
     parseAspectRatioNumber,
     isWideCardAspect,
@@ -186,7 +188,7 @@ import {
     runLlmGeneration,
     lastGenerationReasoning,
     lastRequestDiagnostics,
-} from './modules/nmf_card_io_and_art.js?v=1.0.0-public-beta.1';
+} from './modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1nth4r';
 import {
     base64ToBytes,
     isMediaDurablyPersisted,
@@ -203,14 +205,14 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     getCardBackupById,
-} from './modules/nmf_media_vault.js?v=1.0.0-public-beta.1';
+} from './modules/nmf_media_vault.js?v=1.0.0-beta.2-mx1nth4r';
 import {
     renderTemplateManagerWidgetHtml,
     renderPhotoLabTabHtml,
     renderConceptLabTabHtml,
     renderConceptCollectionViewHtml,
     renderPhotoCollectionViewHtml,
-} from './modules/nmf_labs_and_templates.js?v=1.0.0-public-beta.1';
+} from './modules/nmf_labs_and_templates.js?v=1.0.0-beta.2-mx1nth4r';
 
 const EXT_KEY = 'st_nexus_match_forge';
 let nextBusyRunId = 1;
@@ -1088,12 +1090,18 @@ function renderArtSyncTogglesBlock(sess, cfg, { context = 'studio' } = {}) {
         ? coerceAspectToSupported(sess.gacha.aspectRatio, syncAspectInfo.supportedIds)
         : 'sillyimages_default';
     const aspectLabel = isGachaCtx
-        ? ((effectiveGachaAr && effectiveGachaAr !== 'sillyimages_default' && effectiveGachaAr !== 'native')
-            ? effectiveGachaAr
-            : `${nativeSrcTag} (${syncInherited})`)
-        : (effectiveStudioAr === 'native'
-            ? `${nativeSrcTag} (${syncInherited})`
-            : effectiveStudioAr);
+        ? (effectiveGachaAr === 'random'
+            ? tx('Случайный', 'Random')
+            : ((effectiveGachaAr && effectiveGachaAr !== 'sillyimages_default' && effectiveGachaAr !== 'native')
+                ? effectiveGachaAr
+                : (effectiveStudioAr === 'random'
+                    ? tx('Случайный', 'Random')
+                    : `${nativeSrcTag} (${syncInherited})`)))
+        : (effectiveStudioAr === 'random'
+            ? tx('Случайный', 'Random')
+            : (effectiveStudioAr === 'native'
+                ? `${nativeSrcTag} (${syncInherited})`
+                : effectiveStudioAr));
     const isInArtStudio = context === 'studio';
 
     return `
@@ -1162,6 +1170,7 @@ function renderOptionalArtSettingsBody(sess, cfg) {
     const customRefUrl = safeImgSrc(resolveEntityDisplayUrl(sess.artRefCustom));
     const gc = sess.gacha || (sess.gacha = createDefaultSession(1).gacha);
     const studioAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+    const randomPool = getRandomAspectPoolForSupported(studioAspectInfo.supportedIds);
     const effectiveStudioAspect = coerceAspectToSupported(cfg.imageAspectRatio || 'native', studioAspectInfo.supportedIds);
     const effectiveGachaStudioAspect = (gc.aspectRatio && gc.aspectRatio !== 'sillyimages_default')
         ? coerceAspectToSupported(gc.aspectRatio, studioAspectInfo.supportedIds)
@@ -1291,6 +1300,7 @@ function renderOptionalArtSettingsBody(sess, cfg) {
                 <label class="nmf-label">${esc(tx('Формат генерируемых артов', 'Generated Portrait Aspect Ratio'))}</label>
                 <select class="nmf-select" data-cfg="imageAspectRatio">
                     <option value="native" ${effectiveStudioAspect === 'native' ? 'selected' : ''}>${esc(isEn() ? studioAspectInfo.studioNativeLabelEn : studioAspectInfo.studioNativeLabelRu)}</option>
+                    <option value="random" ${effectiveStudioAspect === 'random' ? 'selected' : ''}>${esc(tx(`Случайный — На каждый кадр из списка модели (${randomPool.length} форм.)`, `Random — Per frame from model's list (${randomPool.length} ratios)`))}</option>
                     ${studioAspectInfo.options.map((a) => `<option value="${esc(a.id)}" ${effectiveStudioAspect === a.id ? 'selected' : ''}>${esc(isEn() ? (a.studioLabelEn || a.labelEn) : (a.studioLabelRu || a.label))}</option>`).join('')}
                 </select>
                 ${studioAspectNote ? `<div style="font-size:11px;color:var(--nmf-text-muted);margin-top:4px;line-height:1.35">${esc(studioAspectNote)}</div>` : ''}
@@ -1436,6 +1446,7 @@ function renderOptionalArtSettingsBody(sess, cfg) {
                     <label class="nmf-label">${esc(tx('Формат артов для Гачи в этой сессии', 'Gacha Art Aspect Ratio (This Session)'))}</label>
                     <select class="nmf-select" data-gacha="aspectRatio" ${sess.frozen ? 'disabled' : ''}>
                         <option value="sillyimages_default" ${effectiveGachaStudioAspect === 'sillyimages_default' || effectiveGachaStudioAspect === 'native' ? 'selected' : ''}>${esc(isEn() ? studioAspectInfo.studioNativeLabelEn : studioAspectInfo.studioNativeLabelRu)}</option>
+                        <option value="random" ${effectiveGachaStudioAspect === 'random' ? 'selected' : ''}>${esc(tx(`Случайный на каждый призыв (${randomPool.length} форм. модели)`, `Random per pull (${randomPool.length} model ratios)`))}</option>
                         ${studioAspectInfo.options.map((opt) => `<option value="${esc(opt.id)}" ${effectiveGachaStudioAspect === opt.id ? 'selected' : ''}>${esc(isEn() ? (opt.studioLabelEn || opt.labelEn) : (opt.studioLabelRu || opt.label))}</option>`).join('')}
                     </select>
                 </div>
@@ -2085,9 +2096,11 @@ function renderHomeTab(sess) {
     const autoArtSummary = resolveAutoImageSourceSummary(cfg.imageSource, cfg.imageProfileId);
     const homeAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
     const homeEffectiveAr = coerceAspectToSupported(cfg.imageAspectRatio || 'native', homeAspectInfo.supportedIds);
-    const homeArSummary = homeEffectiveAr === 'native'
-        ? `${tx('из SillyImages', 'SillyImages')} (${isEn() ? homeAspectInfo.inheritedSummaryEn : homeAspectInfo.inheritedSummaryRu})`
-        : homeEffectiveAr;
+    const homeArSummary = homeEffectiveAr === 'random'
+        ? tx('Случайный', 'Random')
+        : (homeEffectiveAr === 'native'
+            ? `${autoArtSummary.mode === 'st_sd' ? tx('из SD Таверны', 'Tavern SD') : tx('из SillyImages', 'SillyImages')} (${isEn() ? homeAspectInfo.inheritedSummaryEn : homeAspectInfo.inheritedSummaryRu})`
+            : homeEffectiveAr);
     const cleanArtSource = cfg.imageSource === 'off'
         ? tx('Только свои фото и обложки (авто-генерация выключена)', 'Manual photos & covers (auto-generation off)')
         : `${humanizeImageSourceLabel(autoArtSummary)} · ${homeArSummary}${cfg.autoArtWithCards ? tx(' · Сразу с артом', ' · Immediate Art') : ''}${cfg.safeFandomArtPrompt ? tx(' · Без имён в арте', ' · Safe Art Prompt') : ''}`;
@@ -2205,6 +2218,27 @@ function renderHomeTab(sess) {
                                 </button>
                             </div>
                             <div style="font-size:12px;line-height:1.45;color:var(--nmf-text-muted)">${esc(trExplain)}</div>
+
+                            <div class="nmf-toggle-line" data-act="toggle-ext-reasoning">
+                                <div class="nmf-toggle-copy">
+                                    <strong>${esc(tx('Свой уровень мышления ИИ в Кузнице', 'Custom AI Reasoning Effort in Forge'))}</strong>
+                                    <small>${esc(tx('Рекомендуется «Авто» или пониже (min / low) — высокое мышление зацикливает идеи на одних типажах и тратит квоту (пресет РП-чата не меняется)', 'Recommended: Auto or lower (min / low) — high reasoning loops tropes and burns quota (RP chat preset untouched)'))}</small>
+                                </div>
+                                <div class="nmf-switch ${cfg.overrideReasoningEffort !== false ? 'nmf-on' : ''}"></div>
+                            </div>
+
+                            ${cfg.overrideReasoningEffort !== false ? `
+                            <div class="nmf-field" style="margin:0">
+                                <select class="nmf-select" data-cfg="reasoningEffort">
+                                    <option value="auto" ${(cfg.reasoningEffort || 'auto') === 'auto' ? 'selected' : ''}>${esc(tx('Автоматически (auto — по умолчанию, рекомендуется)', 'Auto (default — recommended)'))}</option>
+                                    <option value="min" ${cfg.reasoningEffort === 'min' ? 'selected' : ''}>${esc(tx('Минимальное / Выкл (min — максимум спонтанности)', 'Minimal / Off (min — maximum spontaneity)'))}</option>
+                                    <option value="low" ${cfg.reasoningEffort === 'low' ? 'selected' : ''}>${esc(tx('Лёгкое (low — рекомендуется пониже)', 'Low (recommended lower effort)'))}</option>
+                                    <option value="medium" ${cfg.reasoningEffort === 'medium' ? 'selected' : ''}>${esc(tx('Среднее (medium)', 'Medium'))}</option>
+                                    <option value="high" ${cfg.reasoningEffort === 'high' ? 'selected' : ''}>${esc(tx('Высокое (high)', 'High'))}</option>
+                                    <option value="max" ${cfg.reasoningEffort === 'max' ? 'selected' : ''}>${esc(tx('Максимальное (max / xhigh)', 'Maximum (max / xhigh)'))}</option>
+                                </select>
+                            </div>` : ''}
+
                             ${curModeKey === 'prefill_user_msg' ? `
                             <details class="nmf-spoiler">
                                 <summary><span>${esc(tx('Дополнительно: потоковый режим, очистка чата и коррекция', 'Advanced: Streaming, Chat Cleanup & Override'))}</span>${NMF_ICONS.chevronDown}</summary>
@@ -3012,7 +3046,7 @@ async function openArtCropperForTarget(sess, targetKind, pool = '', idx = 0) {
     }
 
     const existingCrop = String(entity.croppedAspect || '').trim();
-    const studioPref = (cfg.imageAspectRatio && cfg.imageAspectRatio !== 'native') ? cfg.imageAspectRatio : '';
+    const studioPref = (cfg.imageAspectRatio && cfg.imageAspectRatio !== 'native' && cfg.imageAspectRatio !== 'random') ? cfg.imageAspectRatio : '';
     const candidateRatio = existingCrop || studioPref || '1:1';
     state.cropModalInfo = {
         targetKind,
@@ -4104,7 +4138,8 @@ function renderWishRevealOverlay(sess) {
                                 <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Формат арта этой карты:', 'Art format for this card:'))}</span>
                                 <select class="nmf-select" style="width:auto;max-width:190px;height:28px;font-size:11px;padding:0 8px" data-gacha-card-aspect="${esc(colItem.id)}">
                                     <option value="" ${!curCardOv ? 'selected' : ''}>${esc(tx('По настройке Гачи', 'Use Gacha Setting'))}</option>
-                                    <option value="sillyimages_default" ${curCardOv === 'sillyimages_default' || curCardOv === 'native' ? 'selected' : ''}>${esc(tx(`SillyImages (${isEn() ? cardAspectInfo.inheritedSummaryEn : cardAspectInfo.inheritedSummaryRu})`, `SillyImages (${isEn() ? cardAspectInfo.inheritedSummaryEn : cardAspectInfo.inheritedSummaryRu})`))}</option>
+                                    <option value="sillyimages_default" ${curCardOv === 'sillyimages_default' || curCardOv === 'native' ? 'selected' : ''}>${esc(tx(`Наследовать (${isEn() ? cardAspectInfo.inheritedSummaryEn : cardAspectInfo.inheritedSummaryRu})`, `Inherit (${isEn() ? cardAspectInfo.inheritedSummaryEn : cardAspectInfo.inheritedSummaryRu})`))}</option>
+                                    <option value="random" ${curCardOv === 'random' ? 'selected' : ''}>${esc(tx('Случайный (из модели)', 'Random (model list)'))}</option>
                                     ${cardAspectInfo.options.map((opt) => `<option value="${esc(opt.id)}" ${curCardOv === opt.id ? 'selected' : ''}>${esc(isEn() ? opt.labelEn : opt.label)}</option>`).join('')}
                                 </select>
                             </div>`;
@@ -4222,6 +4257,22 @@ function renderSwipeTab(sess) {
                 </div>
                 <div class="nmf-switch ${td.allowSameNames ? 'nmf-on' : ''}"></div>
             </div>
+
+            <div class="nmf-toggle-line" data-act="toggle-swipe-anti-matches">
+                <div class="nmf-toggle-copy">
+                    <strong>${esc(tx('Отправлять отклонённые анти-мэтчи', 'Send Skipped Anti-Matches'))}</strong>
+                    <small>${esc(tx('Передавать ИИ последние смахнутые влево карты (Имя, Архетип, Описание — без тегов), чтобы уводить генерацию в свежее русло (выкл. по умолчанию)', 'Include recent left-swiped cards (Name, Archetype, Description — no tags) so AI steers toward fresh concepts (off by default)'))}</small>
+                </div>
+                <div class="nmf-switch ${td.sendPassedAntiMatches ? 'nmf-on' : ''}"></div>
+            </div>
+
+            ${td.sendPassedAntiMatches ? `
+            <div class="nmf-field" style="margin:0">
+                <label class="nmf-label">${esc(tx(`Сколько последних анти-мэтчей отправлять (в отклонённых сейчас: ${(td.passed || []).length})`, `Recent skipped anti-matches to send (skipped in session: ${(td.passed || []).length})`))}</label>
+                <select class="nmf-select" data-tinder="passedAntiMatchesCount" ${sess.frozen ? 'disabled' : ''}>
+                    ${[3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<option value="${n}" ${(Number(td.passedAntiMatchesCount) || 3) === n ? 'selected' : ''}>${esc(n === 3 ? tx('Последние 3 карточки (по умолчанию)', 'Last 3 cards (default)') : tx(`Последние ${n} карточек`, `Last ${n} cards`))}</option>`).join('')}
+                </select>
+            </div>` : ''}
 
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:2px;flex-wrap:wrap">
                 <span style="font-size:11px;color:var(--nmf-text-muted);line-height:1.35">${esc(tx('Сеттинг, сюжет, тропы и единый Стоп-лист настраиваются в Анкете.', 'Setting, story, tropes, and Ban list live in the Questionnaire.'))}</span>
@@ -6518,7 +6569,7 @@ export function renderWindow() {
 
     const gridAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
     const effectiveGridRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', gridAspectInfo.supportedIds);
-    const ratioClass = effectiveGridRatio === 'native'
+    const ratioClass = (effectiveGridRatio === 'native' || effectiveGridRatio === 'random')
         ? ' nmf-ratio-native'
         : (isWideCardAspect(effectiveGridRatio) ? ' nmf-ratio-wide' : '');
     win.className = `nmf-theme-${activeTheme.id}${ratioClass}`;
@@ -6751,10 +6802,11 @@ async function generateImmediateArtForEntity(cand, {
         );
         if (signal?.aborted) throw new Error('Cancelled');
         const portAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+        const gachaSessAr = sess?.gacha?.aspectRatio || 'sillyimages_default';
         const rawChosenAspect = isGacha
-            ? (cand.gachaAspectOverride || sess?.gacha?.aspectRatio || 'sillyimages_default')
+            ? (cand.gachaAspectOverride || (gachaSessAr !== 'sillyimages_default' ? gachaSessAr : (cfg.imageAspectRatio === 'random' ? 'random' : 'sillyimages_default')))
             : (cfg.imageAspectRatio || 'native');
-        const effectiveAspect = coerceAspectToSupported(rawChosenAspect, portAspectInfo.supportedIds);
+        const effectiveAspect = resolveEffectiveGenerationAspect(rawChosenAspect, portAspectInfo.supportedIds);
 
         const dataUrl = await generateCharacterPortrait(prompt, {
             imageSource: cfg.imageSource,
@@ -6864,10 +6916,11 @@ async function triggerCandidateArtInBackground(cand, isManual = false, explicitF
         );
         const isGachaItem = String(cand.id || '').startsWith('gacha_');
         const portAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+        const gachaSessAr = sess?.gacha?.aspectRatio || 'sillyimages_default';
         const rawChosenAspect = isGachaItem
-            ? (cand.gachaAspectOverride || sess?.gacha?.aspectRatio || 'sillyimages_default')
+            ? (cand.gachaAspectOverride || (gachaSessAr !== 'sillyimages_default' ? gachaSessAr : (cfg.imageAspectRatio === 'random' ? 'random' : 'sillyimages_default')))
             : (cfg.imageAspectRatio || 'native');
-        const effectiveAspect = coerceAspectToSupported(rawChosenAspect, portAspectInfo.supportedIds);
+        const effectiveAspect = resolveEffectiveGenerationAspect(rawChosenAspect, portAspectInfo.supportedIds);
         const dataUrl = await generateCharacterPortrait(prompt, {
             imageSource: cfg.imageSource,
             imageProfileId: cfg.imageProfileId,
@@ -7093,6 +7146,7 @@ function handleSwipeDecision(kind) {
     }
 
     let evicted = false;
+    cur.swipedAt = Date.now();
     if (kind === 'like') {
         sess.tinder.liked.unshift(cur);
         if (sess.tinder.liked.length > MAX_LIKED_CANDIDATES) {
@@ -7483,7 +7537,9 @@ function bindWindowDelegation(win) {
         }
         if (el.dataset.tinder) {
             const k = el.dataset.tinder;
-            sess.tinder[k] = el.type === 'number' ? Number(el.value) : el.value;
+            sess.tinder[k] = (el.type === 'number' || k === 'batchSize' || k === 'passedAntiMatchesCount')
+                ? Number(el.value)
+                : el.value;
             if (k === 'promptHint') {
                 refreshLiveTagAssistBoxInDom(win, 'tinder_promptHint', el.value, sess, getSettings());
             }
@@ -7886,7 +7942,9 @@ function bindWindowDelegation(win) {
         }
         if (el.dataset.tinder && sess) {
             const k = el.dataset.tinder;
-            sess.tinder[k] = (el.type === 'number' || k === 'batchSize') ? Number(el.value) : el.value;
+            sess.tinder[k] = (el.type === 'number' || k === 'batchSize' || k === 'passedAntiMatchesCount')
+                ? Number(el.value)
+                : el.value;
             saveSettings();
             if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio') {
                 renderWindow();
@@ -9072,6 +9130,12 @@ function bindWindowDelegation(win) {
             saveSettings();
             return renderWindow();
         }
+        if (act === 'toggle-ext-reasoning') {
+            cfg.overrideReasoningEffort = !(cfg.overrideReasoningEffort !== false);
+            if (!cfg.reasoningEffort) cfg.reasoningEffort = 'auto';
+            saveSettings();
+            return renderWindow();
+        }
         if (act === 'toggle-strip-active-char') {
             cfg.stripActiveCharFromPreset = !(cfg.stripActiveCharFromPreset !== false);
             saveSettings();
@@ -10076,8 +10140,12 @@ function bindWindowDelegation(win) {
 
                 for (const d of drops) {
                     const shortN = String(d.name || '').split(',')[0].trim();
-                    if (shortN && !sess.gacha.recentNamesPool.includes(shortN)) {
+                    if (shortN) {
+                        sess.gacha.recentNamesPool = (sess.gacha.recentNamesPool || []).filter((x) => x !== shortN);
                         sess.gacha.recentNamesPool.push(shortN);
+                        if (sess.gacha.recentNamesPool.length > 20) {
+                            sess.gacha.recentNamesPool = sess.gacha.recentNamesPool.slice(-20);
+                        }
                     }
                 }
                 sess.gacha.collection.unshift(...drops);
@@ -10563,6 +10631,15 @@ function bindWindowDelegation(win) {
         if (act === 'toggle-swipe-same-names') {
             if (sess.frozen) return;
             sess.tinder.allowSameNames = !Boolean(sess.tinder.allowSameNames);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-swipe-anti-matches') {
+            if (sess.frozen) return;
+            sess.tinder.sendPassedAntiMatches = !Boolean(sess.tinder.sendPassedAntiMatches);
+            if (!Number.isFinite(Number(sess.tinder.passedAntiMatchesCount))) {
+                sess.tinder.passedAntiMatchesCount = 3;
+            }
             saveSettings();
             return renderWindow();
         }
@@ -12593,7 +12670,7 @@ function bindWindowDelegation(win) {
                     imageCustomNegative: cfg.imageCustomNegative || '',
             stSdCustomStyle: cfg.stSdCustomStyle || '',
             stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
-                    aspectRatio: coerceAspectToSupported(
+                    aspectRatio: resolveEffectiveGenerationAspect(
                         cfg.imageAspectRatio || 'native',
                         getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId).supportedIds,
                     ),

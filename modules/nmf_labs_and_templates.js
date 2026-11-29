@@ -3,8 +3,8 @@
 // Strictly zero emojis in code/UI/prompts, zero pill radius, explicit SVG dimensions.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-public-beta.1';
-import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-public-beta.1';
+import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx1nth4r';
+import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mx1nth4r';
 import {
     CARD_FORMAT_HUMAN_GUIDES,
     CONCEPT_SERIES_COUNT_OPTIONS,
@@ -16,13 +16,13 @@ import {
     hasActiveConceptCaptions,
     formatQuestionUserDecision,
     isWorldOrRpgMode,
-} from './nmf_templates_and_prompts.js?v=1.0.0-public-beta.1';
-import { resolveEntityDisplayUrl } from './nmf_media_vault.js?v=1.0.0-public-beta.1';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1nth4r';
+import { resolveEntityDisplayUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mx1nth4r';
 import {
     detectImageExtensions,
     listImageExtensionBuckets,
     getSupportedAspectRatiosForImageConfig,
-} from './nmf_card_io_and_art.js?v=1.0.0-public-beta.1';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1nth4r';
 
 export function renderTemplateManagerWidgetHtml({
     sess,

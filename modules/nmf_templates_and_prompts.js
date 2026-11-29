@@ -1,9 +1,10 @@
 // 8 Character, World & RPG Card Formats synthesized from ST / Chub / JanitorAI / GM-Authoring guides
 // Note (NMF-017): World Sandbox and RPG GM Engine are structured content templates packaged inside standard Character Card V2 (chara_card_v2).
-import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=1.0.0-public-beta.1';
-import { normalizeUserTagLibrary } from './nmf_tags_and_presets.js?v=1.0.0-public-beta.1';
+import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=1.0.0-beta.2-mx1nth4r';
+import { normalizeUserTagLibrary } from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx1nth4r';
 
 export const SETTINGS_SCHEMA_VERSION = 8;
+export const VALID_REASONING_EFFORTS = Object.freeze(['auto', 'min', 'low', 'medium', 'high', 'max']);
 export const MAX_STYLE_PROFILES = 30;
 export const MAX_CUSTOM_STORY_MODES = 30;
 export const MAX_LIKED_CANDIDATES = 100;
@@ -1409,6 +1410,12 @@ export function normalizeStyleProfiles(rawList) {
         const enableStreaming = item.enableStreaming === undefined
             ? null
             : Boolean(item.enableStreaming);
+        const overrideReasoningEffort = item.overrideReasoningEffort === undefined || item.overrideReasoningEffort === null
+            ? null
+            : Boolean(item.overrideReasoningEffort);
+        const reasoningEffort = VALID_REASONING_EFFORTS.includes(item.reasoningEffort)
+            ? String(item.reasoningEffort)
+            : '';
         const presetCorrectionPrompt = item.presetCorrectionPrompt === undefined || item.presetCorrectionPrompt === null
             ? null
             : String(item.presetCorrectionPrompt);
@@ -1428,6 +1435,8 @@ export function normalizeStyleProfiles(rawList) {
             transportMode,
             stripActiveCharFromPreset,
             enableStreaming,
+            overrideReasoningEffort,
+            reasoningEffort,
             presetCorrectionPrompt,
             cardFormat,
             wordBudgetId,
@@ -1472,6 +1481,8 @@ export function extractStyleProfileFromIntake(intake = {}, name = 'Мой про
         transportMode: safeCfg ? (safeCfg.transportMode === 'json_schema' ? 'json_schema' : 'prefill_user_msg') : '',
         stripActiveCharFromPreset: safeCfg ? (safeCfg.stripActiveCharFromPreset !== false) : null,
         enableStreaming: safeCfg ? Boolean(safeCfg.enableStreaming) : null,
+        overrideReasoningEffort: safeCfg ? Boolean(safeCfg.overrideReasoningEffort) : null,
+        reasoningEffort: safeCfg && VALID_REASONING_EFFORTS.includes(safeCfg.reasoningEffort) ? safeCfg.reasoningEffort : 'auto',
         presetCorrectionPrompt: safeCfg && safeCfg.presetCorrectionPrompt !== undefined
             ? String(safeCfg.presetCorrectionPrompt ?? '')
             : null,
@@ -1508,6 +1519,12 @@ export function applyStyleProfileToIntake(intake = {}, profile = null, cfg = nul
         }
         if (profile.enableStreaming !== null && profile.enableStreaming !== undefined) {
             safeCfg.enableStreaming = Boolean(profile.enableStreaming);
+        }
+        if (profile.overrideReasoningEffort !== null && profile.overrideReasoningEffort !== undefined) {
+            safeCfg.overrideReasoningEffort = Boolean(profile.overrideReasoningEffort);
+        }
+        if (profile.reasoningEffort && VALID_REASONING_EFFORTS.includes(profile.reasoningEffort)) {
+            safeCfg.reasoningEffort = profile.reasoningEffort;
         }
         if (profile.presetCorrectionPrompt !== null && profile.presetCorrectionPrompt !== undefined) {
             safeCfg.presetCorrectionPrompt = String(profile.presetCorrectionPrompt);
@@ -1939,6 +1956,8 @@ export function createDefaultSession(index = 1) {
             batchSize: 1,
             autoArt: false,
             allowSameNames: false,
+            sendPassedAntiMatches: false,
+            passedAntiMatchesCount: 3,
             autoRefillDeck: false,
             promptHint: '',
             queue: [],
@@ -2415,6 +2434,10 @@ export function normalizeSession(rawSession, index = 1) {
         batchSize: [1, 3, 5].includes(Number(rawTinder.batchSize)) ? Number(rawTinder.batchSize) : 1,
         autoArt: Boolean(rawTinder.autoArt),
         allowSameNames: Boolean(rawTinder.allowSameNames),
+        sendPassedAntiMatches: Boolean(rawTinder.sendPassedAntiMatches),
+        passedAntiMatchesCount: Number.isFinite(Number(rawTinder.passedAntiMatchesCount))
+            ? Math.max(3, Math.min(10, Math.round(Number(rawTinder.passedAntiMatchesCount))))
+            : 3,
         autoRefillDeck: Boolean(rawTinder.autoRefillDeck),
         promptHint: String(rawTinder.promptHint ?? ''),
         queue: Array.isArray(rawTinder.queue) ? rawTinder.queue.map(normalizeCandidateEntry).filter(Boolean) : [],
@@ -2667,7 +2690,7 @@ export function normalizeSession(rawSession, index = 1) {
     const validCollectionIds = new Set(normalizedCollection.map((x) => x.id));
     const validGachaAspects = new Set([
         ...GACHA_RESOLUTION_OPTIONS.map((a) => a.id),
-        'native', 'auto', '4:3', '4:5', '5:4', '21:9', '2:1', '1:2', '19.5:9', '9:19.5', '20:9', '9:20', '4:1', '1:4', '8:1', '1:8',
+        'random', 'native', 'auto', '4:3', '4:5', '5:4', '21:9', '2:1', '1:2', '19.5:9', '9:19.5', '20:9', '9:20', '4:1', '1:4', '8:1', '1:8',
     ]);
     const gacha = {
         ...base.gacha,
@@ -2684,7 +2707,7 @@ export function normalizeSession(rawSession, index = 1) {
         wishPrefs: normalizeGachaWishPrefs(rawGacha.wishPrefs),
         _legacyResetCharges: Number.isFinite(Number(rawGacha.resetCharges)) ? Number(rawGacha.resetCharges) : 0,
         recentNamesPool: Array.isArray(rawGacha.recentNamesPool)
-            ? rawGacha.recentNamesPool.map((n) => String(n).trim()).filter(Boolean).slice(0, 30)
+            ? rawGacha.recentNamesPool.map((n) => String(n).trim()).filter(Boolean).slice(-20)
             : [],
         collection: normalizedCollection,
         fusionSlotIds: Array.isArray(rawGacha.fusionSlotIds)
@@ -2764,6 +2787,8 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
             transportMode: 'prefill_user_msg',
             stripActiveCharFromPreset: true,
             enableStreaming: false,
+            overrideReasoningEffort: true,
+            reasoningEffort: 'auto',
             presetCorrectionPrompt: DEFAULT_PRESET_CORRECTION_PROMPT,
             imageSource: 'auto',
             imageProfileId: '',
@@ -2870,6 +2895,8 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
         transportMode: rawCfg.transportMode === 'json_schema' ? 'json_schema' : 'prefill_user_msg',
         stripActiveCharFromPreset: rawCfg.stripActiveCharFromPreset !== false,
         enableStreaming: Boolean(rawCfg.enableStreaming),
+        overrideReasoningEffort: rawCfg.overrideReasoningEffort !== false,
+        reasoningEffort: VALID_REASONING_EFFORTS.includes(rawCfg.reasoningEffort) ? rawCfg.reasoningEffort : 'auto',
         presetCorrectionPrompt: rawCfg.presetCorrectionPrompt !== undefined && rawCfg.presetCorrectionPrompt !== null
             ? ((String(rawCfg.presetCorrectionPrompt).includes('Think using the user preset parameters')
                 || String(rawCfg.presetCorrectionPrompt).trim() === LEGACY_PRESET_CORRECTION_PROMPT_V1.trim())
@@ -3473,13 +3500,22 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
         ? favHeroRaw.split(/[,;/]+/).map((s) => s.trim().toLowerCase()).filter((s) => s.length >= 2)
         : [];
     const isRequestedSingleCanon = session?.intake?.originType === 'canon' && favHeroTokens.length > 0;
+    // Interleave newest cards from top of queue, passed (unshift), and liked (unshift) by recency so old liked cards never freeze the 15-name window!
+    const swipeRecencyList = [];
+    const qArr = session?.tinder?.queue || [];
+    const pArr = session?.tinder?.passed || [];
+    const lArr = session?.tinder?.liked || [];
+    for (const c of qArr) swipeRecencyList.push(c);
+    const maxLen = Math.max(pArr.length, lArr.length);
+    for (let i = 0; i < maxLen; i++) {
+        if (i < pArr.length) swipeRecencyList.push(pArr[i]);
+        if (i < lArr.length) swipeRecencyList.push(lArr[i]);
+    }
+    swipeRecencyList.sort((a, b) => (Number(b?.swipedAt || b?.createdAt) || 0) - (Number(a?.swipedAt || a?.createdAt) || 0));
+
     const seenSwipeNames = (!allowSameNames && !isRequestedSingleCanon)
         ? [...new Set(
-            [
-                ...(session?.tinder?.liked || []),
-                ...(session?.tinder?.passed || []),
-                ...(session?.tinder?.queue || []),
-            ]
+            swipeRecencyList
                 .map((c) => String(c?.name || '').replace(/,\s*\d+\s*$/, '').trim())
                 .filter((nm) => {
                     if (!nm) return false;
@@ -3489,22 +3525,43 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
                     if (swipeWishLow && (swipeWishLow.includes(nmLow) || (firstTok.length >= 3 && swipeWishLow.includes(firstTok)))) return false;
                     return true;
                 }),
-        )].slice(-40)
+        )].slice(0, 15)
         : [];
     const seenNamesRule = (!allowSameNames && seenSwipeNames.length > 0)
         ? `ALREADY SEEN NAMES IN THIS SESSION (DO NOT REPEAT OR REUSE ANY OF THESE NAMES OR FIRST NAMES): ${seenSwipeNames.join(', ')}.`
         : '';
-    const sameNameRule = allowSameNames
-        ? `SAME-NAME & VARIATION MODE ENABLED: Multiple preview cards MAY use the exact same character name (especially when the user seeks a specific canon hero or named character), presenting distinct interpretations, scenarios, moods, or angles of that character across cards!`
-        : seenNamesRule;
+    const seenSwipeArchetypes = (!allowSameNames && !isRequestedSingleCanon)
+        ? [...new Set(
+            swipeRecencyList
+                .map((c) => String(c?.archetype || '').replace(/\s+/g, ' ').trim().slice(0, 60))
+                .filter((ar) => ar.length >= 3),
+        )].slice(0, 10)
+        : [];
+    const seenArchetypesRule = (!allowSameNames && seenSwipeArchetypes.length > 0)
+        ? `ALREADY SEEN ARCHETYPES IN THIS SESSION (do not output near-duplicate clones of these character combinations; if the user's own parameters or wishes ask for a specific role, era, or culture, ALWAYS honor the user's request with a fresh take): ${seenSwipeArchetypes.join(' | ')}.`
+        : '';
+    const sameNameRule = allowSameNames ? '' : [seenNamesRule, seenArchetypesRule].filter(Boolean).join('\n');
+
+    const sendAntiMatches = Boolean(session?.tinder?.sendPassedAntiMatches);
+    const antiMatchLimit = Number.isFinite(Number(session?.tinder?.passedAntiMatchesCount))
+        ? Math.max(3, Math.min(10, Math.round(Number(session.tinder.passedAntiMatchesCount))))
+        : 3;
+    const recentAntiMatches = sendAntiMatches
+        ? (session?.tinder?.passed || []).filter((c) => c && (c.name || c.archetype || c.pitch)).slice(0, antiMatchLimit)
+        : [];
+    const antiMatchesBlock = recentAntiMatches.length > 0
+        ? `\n\n[UNSELECTED ANTI-MATCHES SKIPPED BY USER (did not appeal — create genuinely NEW content for the requested theme, steering away from these patterns)]\n` + recentAntiMatches.map((c, idx) => [
+            `${idx + 1}. Имя: ${String(c?.name || '—').trim()}`,
+            `   Архетип: ${String(c?.archetype || '—').trim()}`,
+            `   Описание: ${String(c?.pitch || '—').trim()}`,
+        ].join('\n')).join('\n\n')
+        : '';
 
     const entityDesc = worldMode
         ? `distinct, atmospheric WORLD SANDBOX / RPG CAMPAIGN preview card(s) (each card is a whole playable setting/campaign with factions, hook, and visual atmosphere — NOT a single character bio!)`
         : (session.intake.originType === 'artifact_object'
             ? `distinct, intriguing FOCAL ARTIFACT / RELIC preview card(s)`
-            : (allowSameNames
-                ? `engaging CHARACTER / ROLEPLAY preview card(s) (different versions of the same character name are welcome when fitting)`
-                : `distinct, engaging CHARACTER / ROLEPLAY preview card(s)`));
+            : `distinct, engaging CHARACTER / ROLEPLAY preview card(s)`);
 
     if (mode === 'json_schema') {
         return {
@@ -3517,7 +3574,7 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
                 artMechRule,
                 `Output ONLY valid JSON: {"candidates":[{"name":"","compatibility":92,"archetype":"","pitch":"","appearance":"","quote":"","tags":["t1","t2","t3","t4"],"image_prompt":""}]}`,
             ].filter(Boolean).join('\n')),
-            user: intakeSummary + hint,
+            user: intakeSummary + hint + shieldMacrosForPrompt(antiMatchesBlock),
             jsonSchema: TINDER_PREVIEW_JSON_SCHEMA,
         };
     }
@@ -3534,7 +3591,7 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
             antiSlopBlock,
             macroRule,
             artMechRule,
-            intakeSummary + hint,
+            intakeSummary + hint + antiMatchesBlock,
             ``,
             `[STRICT INDEXED OUTPUT FORMAT]`,
             `For EACH item, output a [[NMF_CANDIDATE]]...[[/NMF_CANDIDATE]] block with these exact inner tags:`,
@@ -4249,14 +4306,9 @@ export function collectSessionKnownCharacterNames(session, savedVault = [], curr
         if (base && base.length >= 2) rawNames.push(base);
     };
 
-    for (const c of (session?.tinder?.liked || [])) pushName(c?.name);
-    for (const c of (session?.tinder?.queue || [])) pushName(c?.name);
+    // 100% isolated Gacha name window: ONLY Gacha's own summoned collection & recentNamesPool (never mix Swipe or Vault names!)
     for (const g of (session?.gacha?.collection || [])) pushName(g?.name);
-    for (const n of (session?.gacha?.recentNamesPool || [])) pushName(n);
-    if (session?.cardSlots && typeof session.cardSlots === 'object') {
-        for (const sl of Object.values(session.cardSlots)) pushName(sl?.name);
-    }
-    for (const v of (Array.isArray(savedVault) ? savedVault : [])) pushName(v?.name);
+    for (const n of [...(session?.gacha?.recentNamesPool || [])].reverse()) pushName(n);
 
     const lowerFormula = (Array.isArray(currentPlusTags) ? currentPlusTags : []).join(' ').toLowerCase();
     const seen = new Set();
@@ -4268,7 +4320,7 @@ export function collectSessionKnownCharacterNames(session, savedVault = [], curr
         if (lowerFormula && lowerFormula.includes(low)) continue;
         seen.add(low);
         out.push(nm);
-        if (out.length >= 30) break;
+        if (out.length >= 15) break;
     }
     return out;
 }
@@ -4295,11 +4347,22 @@ export function buildGachaSummonRequest(session, plusTags = [], rarities = [3], 
     const forbiddenNames = allowSameNames
         ? []
         : collectSessionKnownCharacterNames(session, savedVault, [...cleanTags, extraWishNames]);
+    const seenGachaArchetypes = allowSameNames
+        ? []
+        : [...new Set(
+            (session?.gacha?.collection || [])
+                .map((g) => String(g?.archetype || '').replace(/\s+/g, ' ').trim().slice(0, 60))
+                .filter((ar) => ar.length >= 3),
+        )].slice(0, 10);
+    const antiRepeatNamesPart = (!allowSameNames && forbiddenNames.length > 0)
+        ? `STRICT ANTI-CLONE & ZERO-DUPLICATE LAW: NEVER summon, rename-clone, or output any of these characters who ALREADY exist in the user's roster/session: [${forbiddenNames.join(', ')}]. Every summoned drop MUST be a 100% distinct, brand-new individual governed strictly by the current "+" tags!`
+        : '';
+    const antiRepeatArchetypesPart = (!allowSameNames && seenGachaArchetypes.length > 0)
+        ? `ALREADY SUMMONED ARCHETYPES IN THIS SESSION (do not output near-duplicate clones of these character combinations; if the user's "+" tags or wishes ask for a specific role, era, or culture, ALWAYS honor the user's request with a fresh take): ${seenGachaArchetypes.join(' | ')}.`
+        : '';
     const antiRepeatLine = allowSameNames
-        ? `SAME-NAME & VARIATION MODE ENABLED: Summoned drops MAY share the same character name (including characters already in the collection or named in the tags/wishes), presenting distinct, creative alternate versions, scales, dynamics, or interpretations of that character!`
-        : (forbiddenNames.length > 0
-            ? `STRICT ANTI-CLONE & ZERO-DUPLICATE LAW: NEVER summon, rename-clone, or output any of these characters who ALREADY exist in the user's roster/session: [${forbiddenNames.join(', ')}]. Every summoned drop MUST be a 100% distinct, brand-new individual governed strictly by the current "+" tags!`
-            : '');
+        ? ''
+        : [antiRepeatNamesPart, antiRepeatArchetypesPart].filter(Boolean).join('\n');
 
     const slotDirectives = rarities.map((stars, idx) => {
         if (stars >= 5) {

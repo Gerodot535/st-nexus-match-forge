@@ -3,7 +3,7 @@ import {
     getCardBackupById,
     base64ToBytes,
     isValidNonEmptyPngBytes,
-} from './nmf_media_vault.js?v=1.0.0-public-beta.1';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx1nth4r';
 
 // CRC32 table for valid PNG tEXt ('chara') chunk embedding & verification
 const CRC_TABLE = (() => {
@@ -792,9 +792,35 @@ export function isWideCardAspect(aspectRatio = '') {
     return n !== null && n > 1.15;
 }
 
+const EXTREME_RIBBON_ASPECT_IDS = new Set(['1:4', '4:1', '1:8', '8:1']);
+
+export function getRandomAspectPoolForSupported(supportedIds = []) {
+    const rawList = Array.isArray(supportedIds)
+        ? supportedIds.map((x) => String(x || '').trim()).filter(Boolean)
+        : [];
+    if (rawList.length === 0) return ['1:1', '2:3', '3:2'];
+    const filtered = rawList.filter((id) => !EXTREME_RIBBON_ASPECT_IDS.has(id));
+    return filtered.length > 0 ? filtered : rawList;
+}
+
+export function rollRandomSupportedAspectRatio(supportedIds = [], rng = Math.random) {
+    const pool = getRandomAspectPoolForSupported(supportedIds);
+    const fn = typeof rng === 'function' ? rng : Math.random;
+    const idx = Math.max(0, Math.min(pool.length - 1, Math.floor(fn() * pool.length)));
+    return pool[idx] || '1:1';
+}
+
+export function resolveEffectiveGenerationAspect(rawAspect = 'native', supportedIds = [], rng = Math.random) {
+    const clean = String(rawAspect || '').trim();
+    if (clean === 'random') {
+        return rollRandomSupportedAspectRatio(supportedIds, rng);
+    }
+    return coerceAspectToSupported(clean, supportedIds);
+}
+
 export function coerceAspectToSupported(rawAspect = 'native', supportedIds = []) {
     const clean = String(rawAspect || '').trim();
-    if (!clean || clean === 'native' || clean === 'sillyimages_default' || clean === 'auto') {
+    if (!clean || clean === 'native' || clean === 'sillyimages_default' || clean === 'auto' || clean === 'random') {
         return clean || 'native';
     }
     if (!Array.isArray(supportedIds) || supportedIds.length === 0 || supportedIds.includes(clean)) {
@@ -4597,7 +4623,10 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
     const stSdPromptOrder = typeof options === 'object' && options.stSdPromptOrder === 'character_first'
         ? 'character_first'
         : 'style_first';
-    const rawAspect = typeof options === 'object' && options.aspectRatio ? options.aspectRatio : '1:1';
+    const rawAspectOpt = typeof options === 'object' && options.aspectRatio ? options.aspectRatio : '1:1';
+    const rawAspect = String(rawAspectOpt).trim() === 'random'
+        ? rollRandomSupportedAspectRatio(getSupportedAspectRatiosForImageConfig(sourcePref, profileId).supportedIds)
+        : rawAspectOpt;
     const signal = typeof options === 'object' ? (options.signal || null) : null;
     let maxAttempts = typeof options === 'object' && Number.isFinite(Number(options.maxAttempts)) && Number(options.maxAttempts) > 0 ? Number(options.maxAttempts) : 0;
     const timeoutMs = typeof options === 'object' && Number(options.timeoutMs) > 0
@@ -5763,6 +5792,7 @@ export async function runLlmGeneration({
     presetCorrectionPrompt = '',
     stripActiveCharFromPreset = true,
     stream = undefined,
+    reasoningEffortOverride = undefined,
     visionImageUrls = [],
     visionOptional = false,
     signal = null,
@@ -5789,6 +5819,14 @@ export async function runLlmGeneration({
 
     const activeApi = ctx.mainApi || 'openai';
     const isChatCompletion = activeApi === 'openai';
+    const extRootCfg = (ctx?.extensionSettings?.st_nexus_match_forge && typeof ctx.extensionSettings.st_nexus_match_forge === 'object')
+        ? ctx.extensionSettings.st_nexus_match_forge
+        : null;
+    const effectiveReasoningOverride = reasoningEffortOverride !== undefined
+        ? String(reasoningEffortOverride || '').trim()
+        : (extRootCfg && extRootCfg.overrideReasoningEffort !== false
+            ? String(extRootCfg.reasoningEffort || 'auto').trim()
+            : '');
     if (hasVisionImages && !isChatCompletion) {
         throw new Error('Генерация по фото (Vision) требует режим Chat Completion (Google AI Studio / Gemini, OpenAI, Claude, Grok, OpenRouter).');
     }
@@ -5955,11 +5993,14 @@ export async function runLlmGeneration({
                             reqData = await ccs.presetToGeneratePayload({ ...presetObj }, {}, reqData);
                         }
                     }
-                    // Force request-local stream setting (false by default) WITHOUT mutating the user's SillyTavern preset
+                    // Force request-local stream & reasoning_effort settings WITHOUT mutating the user's SillyTavern preset
                     reqData.messages = finalMessages;
                     reqData.stream = useStream;
                     reqData.use_sysprompt = oai.use_sysprompt !== undefined ? Boolean(oai.use_sysprompt) : true;
                     reqData.include_reasoning = allowThoughts;
+                    if (effectiveReasoningOverride) {
+                        reqData.reasoning_effort = effectiveReasoningOverride;
+                    }
                     if (schemaPayload) {
                         reqData.json_schema = schemaPayload;
                     }
@@ -5988,6 +6029,7 @@ export async function runLlmGeneration({
                                 presetCorrectionPrompt,
                                 stripActiveCharFromPreset,
                                 stream,
+                                reasoningEffortOverride,
                                 visionImageUrls: [],
                                 visionOptional: false,
                                 signal,
@@ -6051,8 +6093,37 @@ export async function runLlmGeneration({
                 }
             }
 
-            if (typeof rawDataFn === 'function') {
-                const data = await rawDataFn({
+            const oaiForReasoning = (effectiveReasoningOverride && isChatCompletion && ctx?.chatCompletionSettings && typeof ctx.chatCompletionSettings === 'object')
+                ? ctx.chatCompletionSettings
+                : null;
+            const prevReasoningEffort = oaiForReasoning ? oaiForReasoning.reasoning_effort : undefined;
+            if (oaiForReasoning) {
+                oaiForReasoning.reasoning_effort = effectiveReasoningOverride;
+            }
+
+            try {
+                if (typeof rawDataFn === 'function') {
+                    const data = await rawDataFn({
+                        prompt: promptPayload,
+                        api: activeApi,
+                        systemPrompt: sysPayload,
+                        prefill: prefillPayload,
+                        instructOverride: false,
+                        quietToLoud: false,
+                        jsonSchema: schemaPayload,
+                        signal, // Forwarded harmlessly now; automatically picked up if Core adds request-scoped signal support
+                    });
+                    if (cancelledLocally || signal?.aborted) return '';
+                    const { text, reasoning } = extractUniversalReasoningAndText(ctx, data);
+                    lastGenerationReasoning = reasoning;
+                    llmDiag.finishedAt = Date.now();
+                    llmDiag.ok = true;
+                    llmDiag.status = `Успешно (${text.length} симв.)`;
+                    llmDiag.responsePreview = sanitizePayloadStringForLog(text || '[Пустой ответ]', 250000);
+                    return text;
+                }
+
+                const fallbackTxt = await rawFn({
                     prompt: promptPayload,
                     api: activeApi,
                     systemPrompt: sysPayload,
@@ -6060,35 +6131,20 @@ export async function runLlmGeneration({
                     instructOverride: false,
                     quietToLoud: false,
                     jsonSchema: schemaPayload,
-                    signal, // Forwarded harmlessly now; automatically picked up if Core adds request-scoped signal support
                 });
                 if (cancelledLocally || signal?.aborted) return '';
-                const { text, reasoning } = extractUniversalReasoningAndText(ctx, data);
+                const { text, reasoning } = extractUniversalReasoningAndText(ctx, null, String(fallbackTxt || ''));
                 lastGenerationReasoning = reasoning;
                 llmDiag.finishedAt = Date.now();
                 llmDiag.ok = true;
                 llmDiag.status = `Успешно (${text.length} симв.)`;
                 llmDiag.responsePreview = sanitizePayloadStringForLog(text || '[Пустой ответ]', 250000);
                 return text;
+            } finally {
+                if (oaiForReasoning) {
+                    oaiForReasoning.reasoning_effort = prevReasoningEffort;
+                }
             }
-
-            const fallbackTxt = await rawFn({
-                prompt: promptPayload,
-                api: activeApi,
-                systemPrompt: sysPayload,
-                prefill: prefillPayload,
-                instructOverride: false,
-                quietToLoud: false,
-                jsonSchema: schemaPayload,
-            });
-            if (cancelledLocally || signal?.aborted) return '';
-            const { text, reasoning } = extractUniversalReasoningAndText(ctx, null, String(fallbackTxt || ''));
-            lastGenerationReasoning = reasoning;
-            llmDiag.finishedAt = Date.now();
-            llmDiag.ok = true;
-            llmDiag.status = `Успешно (${text.length} симв.)`;
-            llmDiag.responsePreview = sanitizePayloadStringForLog(text || '[Пустой ответ]', 250000);
-            return text;
         } catch (err) {
             llmDiag.finishedAt = Date.now();
             llmDiag.ok = false;

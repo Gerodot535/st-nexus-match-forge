@@ -2564,13 +2564,18 @@ test('v1.7.2 Dedicated Gacha Wish Questionnaire Isolation & Cross-Pool Anti-Clon
         { id: 'c2', name: 'Лев Джонсон, 32', archetype: 'Детектив' },
     ];
 
-    // Gacha wish with completely different tags ("кибер-хирург + неон + шрам")
+    // Gacha names are 100% isolated from Tinder (Tinder's Lion/Lev must NOT leak into Gacha!), while Gacha's own collection is tracked
+    sess.gacha.collection = [
+        { id: 'gc1', name: 'Заргон Векс, 400', stars: 4, archetype: 'Ксено-навигатор' },
+        { id: 'gc2', name: 'Лев Джонсон, 32', stars: 3, archetype: 'Детектив' },
+    ];
     const gachaReq = buildGachaSummonRequest(sess, ['кибер-хирург', 'неон', 'шрам'], [4], 'prefill_user_msg');
     assert.equal(gachaReq.user.includes('Вархаммер 40к'), false, 'Tinder fandom must NEVER leak into Gacha');
     assert.equal(gachaReq.user.includes('Империум Нигилус'), false, 'Tinder setting must NEVER leak into Gacha');
+    assert.equal(gachaReq.user.includes('Лион Эль\'Джонсон'), false, 'Tinder liked names must NEVER leak into Gacha');
     assert.ok(gachaReq.user.includes('[GACHA BANNER WISH PREFERENCES — 100% ISOLATED FROM MAIN STORY QUESTIONNAIRE]'));
     assert.ok(gachaReq.user.includes('STRICT ANTI-CLONE & ZERO-DUPLICATE LAW'));
-    assert.ok(gachaReq.user.includes('Лион Эль\'Джонсон') && gachaReq.user.includes('Лев Джонсон'));
+    assert.ok(gachaReq.user.includes('Заргон Векс') && gachaReq.user.includes('Лев Джонсон'));
 
     // Expanding a Gacha card into full V2 also uses Gacha wishPrefs (NOT Tinder Warhammer 40k!)
     sess.gacha.wishPrefs.wishesNote = 'Холодная ирония и закрытая клиника';
@@ -2581,7 +2586,7 @@ test('v1.7.2 Dedicated Gacha Wish Questionnaire Isolation & Cross-Pool Anti-Clon
     // Known character collector allows explicit summon if user literally writes name in "+" tags
     const filteredIfRequested = collectSessionKnownCharacterNames(sess, [], ['Лев Джонсон', 'нуар', 'дождь']);
     assert.equal(filteredIfRequested.includes('Лев Джонсон'), false);
-    assert.equal(filteredIfRequested.includes('Лион Эль\'Джонсон'), true);
+    assert.equal(filteredIfRequested.includes('Заргон Векс'), true);
 });
 
 test('v1.7.3 Instant Art/LLM Cancel, Lossless WYSIWYG Cropper Geometry, Big Dossier & Idea+Intake Switcher', async () => {
@@ -3549,11 +3554,15 @@ test('v2.1.17-beta: Mutually-exclusive Blitz core (zero Mafia-boss hijack), Same
     sess.gacha.allowSameNames = true;
     const gachaSameOn = tMod.buildGachaSummonRequest(sess, ['Сетт', 'арена', 'кулаки'], [4, 5], 'prefill_user_msg').user;
     assert.equal(gachaSameOn.includes('STRICT ANTI-CLONE'), false, 'allowSameNames=true disables anti-clone');
-    assert.ok(gachaSameOn.includes('SAME-NAME & VARIATION MODE ENABLED'));
+    assert.equal(gachaSameOn.includes('SAME-NAME'), false, 'allowSameNames=true adds zero extra same-name prompt magnets');
 
+    sess.tinder.queue = [{ id: 'sw_1', name: 'Дамиан, 30' }];
+    sess.tinder.allowSameNames = false;
+    assert.ok(tMod.buildTinderPreviewRequest(sess, 3, 'prefill_user_msg').user.includes('ALREADY SEEN NAMES IN THIS SESSION'));
     sess.tinder.allowSameNames = true;
     const swipeSameOn = tMod.buildTinderPreviewRequest(sess, 3, 'prefill_user_msg').user;
-    assert.ok(swipeSameOn.includes('SAME-NAME & VARIATION MODE ENABLED'));
+    assert.equal(swipeSameOn.includes('ALREADY SEEN NAMES IN THIS SESSION'), false, 'allowSameNames=true removes seen-names ban cleanly');
+    assert.equal(swipeSameOn.includes('SAME-NAME'), false, 'allowSameNames=true adds zero extra same-name prompt magnets');
     assert.ok(swipeSameOn.includes('[[NMF_C_IMG]]Detailed English visual prompt[[/NMF_C_IMG]]'), 'image_prompt still generated cleanly for future art');
     assert.equal(swipeSameOn.includes('Avatar Art Mechanism'), false);
     assert.equal(swipeSameOn.includes('SCENE: ... CHARACTERS IN THE IMAGE:'), false);
@@ -4321,6 +4330,190 @@ test('v1.0.0-beta.2: Native SillyTavern Image Generation (SD) Variant 1A — aut
         });
         assert.equal(aMod.detectNativeStSd().enabled, false);
         assert.equal(aMod.detectImageExtensions().hasStSd, false);
+    } finally {
+        aMod.setTestTavernContext(null);
+    }
+});
+
+test('v1.0.0-beta.2: Model-aware Random Aspect Ratio (Variant 1A) rolls strictly from active model supportedIds & filters 1:8/1:4 ribbons', async () => {
+    const aMod = await import('../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-rnd');
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-rnd');
+
+    // 1. coerceAspectToSupported preserves 'random' across model/profile switches
+    assert.equal(aMod.coerceAspectToSupported('random', ['1:1', '2:3', '3:2']), 'random');
+
+    // 2. Session & settings normalization preserves 'random'
+    const s = tMod.createDefaultSession(1);
+    s.gacha.aspectRatio = 'random';
+    assert.equal(tMod.normalizeSession(s, 1).gacha.aspectRatio, 'random');
+    assert.equal(tMod.normalizeAndMigrateSettings({ imageAspectRatio: 'random' }).settings.imageAspectRatio, 'random');
+
+    // 3. GPT-Image (3 ratios): rolls strictly within ['1:1', '2:3', '3:2']
+    const gptIds = ['1:1', '2:3', '3:2'];
+    assert.deepEqual(aMod.getRandomAspectPoolForSupported(gptIds), ['1:1', '2:3', '3:2']);
+    for (const v of [0, 0.49, 0.99]) {
+        const picked = aMod.resolveEffectiveGenerationAspect('random', gptIds, () => v);
+        assert.ok(gptIds.includes(picked), `GPT random ratio ${picked} must belong to GPT list`);
+    }
+
+    // 4. NovelAI / Naistera (5 ratios): rolls strictly within its 5 ratios
+    const naiIds = ['1:1', '2:3', '3:2', '9:16', '16:9'];
+    assert.deepEqual(aMod.getRandomAspectPoolForSupported(naiIds), naiIds);
+
+    // 5. Gemini 3.1 Flash (14 ratios including 1:4, 4:1, 1:8, 8:1): Variant 1A excludes extreme ribbons while keeping all 10 standard model ratios
+    const gemini31Ids = ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9', '1:4', '4:1', '1:8', '8:1'];
+    const geminiPool = aMod.getRandomAspectPoolForSupported(gemini31Ids);
+    assert.equal(geminiPool.length, 10);
+    assert.equal(geminiPool.includes('1:8'), false);
+    assert.equal(geminiPool.includes('8:1'), false);
+    assert.equal(geminiPool.includes('1:4'), false);
+    assert.equal(geminiPool.includes('4:1'), false);
+    assert.equal(geminiPool.includes('21:9'), true);
+});
+
+test('v1.0.0-beta.2: Optional Swipe Anti-Matches toggle (3..10, default off & 3, Name/Archetype/Pitch without tags), 15-name cap & JSON seed = -1', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-antimatch');
+    const aMod = await import('../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-antimatch');
+    const sess = tMod.createDefaultSession(1);
+    assert.equal(sess.tinder.sendPassedAntiMatches, false, 'Anti-matches toggle off by default');
+    assert.equal(sess.tinder.passedAntiMatchesCount, 3, 'Default anti-matches count is 3');
+
+    // Clamp 3..10 check
+    sess.tinder.passedAntiMatchesCount = 99;
+    assert.equal(tMod.normalizeSession(sess, 1).tinder.passedAntiMatchesCount, 10);
+    sess.tinder.passedAntiMatchesCount = 1;
+    assert.equal(tMod.normalizeSession(sess, 1).tinder.passedAntiMatchesCount, 3);
+    sess.tinder.passedAntiMatchesCount = 3;
+
+    // Populate 20 passed cards in real unshift order: index 0 is NEWEST (Герой_20), index 19 is OLDEST (Герой_1)
+    sess.tinder.passed = [];
+    for (let i = 1; i <= 20; i++) {
+        sess.tinder.passed.unshift({
+            id: `p_${i}`,
+            name: `Герой_${i}, 25`,
+            archetype: `Роль_${i}`,
+            pitch: `Описание_${i}`,
+            tags: [`СЕКРЕТНЫЙ_ТЕГ_${i}`],
+        });
+    }
+
+    // 1. Toggle OFF -> zero anti-match block in both Preset and JSON modes, seen names capped at 15 newest, and seen archetypes paired with names everywhere
+    sess.gacha.collection = [
+        { id: 'g_new', name: 'Маттео, 25', stars: 4, archetype: 'Флорентийский алхимик' },
+        { id: 'g_old', name: 'Старый, 40', stars: 3, archetype: 'Старый кузнец' },
+    ];
+    const offPreset = tMod.buildTinderPreviewRequest(sess, 1, 'prefill_user_msg').user;
+    const offJson = tMod.buildTinderPreviewRequest(sess, 1, 'json_schema');
+    const gachaPre = tMod.buildGachaSummonRequest(sess, ['ночь', 'тайна'], [4], 'prefill_user_msg').user;
+    const gachaJs = tMod.buildGachaSummonRequest(sess, ['ночь', 'тайна'], [4], 'json_schema').system;
+    assert.equal(offPreset.includes('UNSELECTED ANTI-MATCHES'), false);
+    assert.equal(offJson.user.includes('UNSELECTED ANTI-MATCHES'), false);
+    assert.equal(offPreset.includes('Герой_1,') || offPreset.includes('Герой_5'), false, 'Oldest names beyond newest 15 trimmed');
+    assert.ok(offPreset.includes('Герой_20') && offPreset.includes('Герой_6'), 'Newest 15 names from top of unshift list included');
+    assert.ok(offPreset.includes('ALREADY SEEN ARCHETYPES IN THIS SESSION') && offPreset.includes('Роль_20'));
+    assert.equal(offPreset.includes('Роль_10'), false, 'Oldest archetypes beyond newest 10 trimmed');
+    assert.ok(offJson.system.includes('ALREADY SEEN ARCHETYPES IN THIS SESSION') && offJson.system.includes('Роль_20'));
+    assert.ok(gachaPre.includes('ALREADY SUMMONED ARCHETYPES IN THIS SESSION') && gachaPre.includes('Флорентийский алхимик'));
+    assert.ok(gachaJs.includes('ALREADY SUMMONED ARCHETYPES IN THIS SESSION') && gachaJs.includes('Флорентийский алхимик'));
+
+    // Enabling allowSameNames strips BOTH names and archetypes everywhere
+    sess.tinder.allowSameNames = true;
+    sess.gacha.allowSameNames = true;
+    assert.equal(tMod.buildTinderPreviewRequest(sess, 1, 'prefill_user_msg').user.includes('ALREADY SEEN ARCHETYPES'), false);
+    assert.equal(tMod.buildGachaSummonRequest(sess, ['ночь'], [4], 'prefill_user_msg').user.includes('ALREADY SUMMONED ARCHETYPES'), false);
+    sess.tinder.allowSameNames = false;
+    sess.gacha.allowSameNames = false;
+
+    // 2. Toggle ON (count = 3) -> newest 3 passed cards (indices 0, 1, 2 -> Герой_20, Герой_19, Герой_18) included with Имя/Архетип/Описание and ZERO tags!
+    sess.tinder.sendPassedAntiMatches = true;
+    sess.tinder.passedAntiMatchesCount = 3;
+    const onPreset = tMod.buildTinderPreviewRequest(sess, 1, 'prefill_user_msg').user;
+    const onJson = tMod.buildTinderPreviewRequest(sess, 1, 'json_schema').user;
+    for (const txt of [onPreset, onJson]) {
+        assert.ok(txt.includes('[UNSELECTED ANTI-MATCHES SKIPPED BY USER'));
+        assert.equal(txt.includes('Имя: Герой_17'), false, '4th newest omitted when count=3');
+        assert.equal(txt.includes('Имя: Герой_1,'), false, 'Oldest tail cards never picked!');
+        assert.ok(txt.includes('1. Имя: Герой_20, 25\n   Архетип: Роль_20\n   Описание: Описание_20'));
+        assert.ok(txt.includes('3. Имя: Герой_18, 25\n   Архетип: Роль_18\n   Описание: Описание_18'));
+        assert.equal(txt.includes('СЕКРЕТНЫЙ_ТЕГ_'), false, 'Tags strictly excluded from anti-match block');
+    }
+
+    let seenSeedDuringCall = null;
+    const oaiObj = { seed: 42 };
+    try {
+        aMod.setTestTavernContext({
+            mainApi: 'openai',
+            chatCompletionSettings: oaiObj,
+            generateRawData: async () => {
+                seenSeedDuringCall = oaiObj.seed;
+                return '{"candidates":[]}';
+            },
+        });
+        await aMod.runLlmGeneration({
+            system: offJson.system,
+            user: offJson.user,
+            jsonSchema: offJson.jsonSchema,
+            transportMode: 'json_schema',
+        });
+        assert.equal(seenSeedDuringCall, 42, 'Tavern seed is never forcibly mutated or overridden');
+        assert.equal(oaiObj.seed, 42);
+    } finally {
+        aMod.setTestTavernContext(null);
+    }
+});
+
+test('v1.0.0-beta.2: Custom AI Reasoning Effort toggle defaults ON to auto, applies to both Preset & JSON modes without mutating chat preset, and saves in profiles', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-reas');
+    const aMod = await import('../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-reas');
+
+    // 1. Default settings: overrideReasoningEffort = true, reasoningEffort = 'auto'
+    const defNorm = tMod.normalizeAndMigrateSettings({});
+    assert.equal(defNorm.settings.overrideReasoningEffort, true);
+    assert.equal(defNorm.settings.reasoningEffort, 'auto');
+
+    // 2. Style profile captures and restores reasoning settings
+    const sess = tMod.createDefaultSession(1);
+    const prof = tMod.extractStyleProfileFromIntake(sess.intake, 'Low Thinking', '', {
+        transportMode: 'json_schema',
+        overrideReasoningEffort: true,
+        reasoningEffort: 'low',
+    });
+    const targetCfg = { transportMode: 'prefill_user_msg', overrideReasoningEffort: false, reasoningEffort: 'max' };
+    tMod.applyStyleProfileToIntake(sess.intake, prof, targetCfg);
+    assert.equal(targetCfg.overrideReasoningEffort, true);
+    assert.equal(targetCfg.reasoningEffort, 'low');
+
+    // 3. JSON Schema & Preset modes apply override cleanly while leaving chat oai.reasoning_effort ('max') intact afterwards
+    let seenJsonEffort = null;
+    let seenPresetEffort = null;
+    const oaiObj = { reasoning_effort: 'max', chat_completion_source: 'makersuite' };
+    try {
+        aMod.setTestTavernContext({
+            mainApi: 'openai',
+            chatCompletionSettings: oaiObj,
+            extensionSettings: {
+                st_nexus_match_forge: { overrideReasoningEffort: true, reasoningEffort: 'auto' },
+            },
+            ChatCompletionService: {
+                processRequest: async (req) => ({ choices: [{ message: { content: 'OK' } }] }),
+                sendRequest: async (req) => {
+                    seenPresetEffort = req.reasoning_effort;
+                    return { choices: [{ message: { content: 'OK' } }] };
+                },
+            },
+            generateRawData: async () => {
+                seenJsonEffort = oaiObj.reasoning_effort;
+                return '{"candidates":[]}';
+            },
+        });
+
+        await aMod.runLlmGeneration({ system: '', user: 'Test preset', transportMode: 'prefill_user_msg' });
+        assert.equal(seenPresetEffort, 'auto', 'Preset request uses Forge reasoning override (auto)');
+        assert.equal(oaiObj.reasoning_effort, 'max', 'Tavern RP preset reasoning_effort stays untouched (max)');
+
+        await aMod.runLlmGeneration({ system: 'S', user: 'Test json', jsonSchema: { type: 'object' }, transportMode: 'json_schema' });
+        assert.equal(seenJsonEffort, 'auto', 'JSON Schema request uses Forge reasoning override (auto)');
+        assert.equal(oaiObj.reasoning_effort, 'max', 'Tavern RP preset reasoning_effort restored immediately (max)');
     } finally {
         aMod.setTestTavernContext(null);
     }
