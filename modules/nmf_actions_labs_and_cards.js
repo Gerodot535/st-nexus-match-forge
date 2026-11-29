@@ -1,0 +1,2244 @@
+import {
+    togglePhraseInCommaField,
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    tx,
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    MAX_LIKED_CANDIDATES,
+    setActiveBuiltinPromptOverrides,
+    formatQuestionUserDecision,
+    buildFullCardRequest,
+    parseFullCardResponse,
+    buildBlitzQuestionsRequest,
+    parseBlitzQuestionsResponse,
+    buildAuReworkQuestionsRequest,
+    buildReworkCardRequest,
+    buildCleanBriefFromEntity,
+    resolveBlitzEffectiveSourceMode,
+    resolveBlitzSeedCandidate,
+    buildSurgicalCardEditRequest,
+    applySurgicalCardEditResult,
+    buildFullCardRegenerateRequest,
+    sanitizeSafeFandomVisualPrompt,
+    resolveCardFormat,
+    normalizeCustomCardFormats,
+    buildExtractCardTemplateRequest,
+    parseExtractCardTemplateResponse,
+    buildPhotoToCardRequest,
+    resolveConceptSeedCandidate,
+    buildConceptInspirationBlock,
+    buildConceptSinglePlanRequest,
+    parseConceptSinglePlanResponse,
+    buildConceptSeriesQuestionsRequest,
+    buildConceptSeriesPlanRequest,
+    parseConceptSeriesPlanResponse,
+    createDefaultPhotoLabState,
+    createDefaultConceptLabState,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    markCardFieldDirty,
+    createCardStateFromTavernChar,
+    createCardStateFromGeneratedDraft,
+    applyReworkResultToTavernBase,
+    computeCardDiff,
+    buildV2CardObject,
+    buildCardPngBlob,
+    CONCEPT_SHEET_REF_INSTRUCTION,
+    getSupportedAspectRatiosForImageConfig,
+    resolveEffectiveGenerationAspect,
+    triggerDownload,
+    dataUrlToPureBlob,
+    importCardIntoTavern,
+    fetchFullTavernCharacter,
+    urlToDataUrl,
+    detectPocketCodex,
+    openPocketCodexForge,
+    detectImageExtensions,
+    generateCharacterPortrait,
+    runLlmGeneration,
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    resolveEntityAvatarUrl,
+    resolveEntityDisplayUrl,
+    saveMediaDataUrl,
+    assignEntityMediaWithFallback,
+    pruneOrphanedMedia,
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    state,
+    saveSettings,
+    syncSessionActiveSlot,
+    assignCardIntoSessionSlot,
+    getThemeColor,
+    notifyToast,
+    notifySuccessToast,
+    refreshRosterData,
+    probeImageDimensionsFromDataUrl,
+    resolveLiveSourceEntityForConcept,
+    resolveHeroTruePortraitEntity,
+    resolveConceptVisionImageUrls,
+    renderWindow,
+    closeForgeDialog,
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    syncLiveIntakeIndicatorsInDom,
+    syncUnifiedVisualizerDom,
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    buildPortraitRefOptions,
+    upsertConceptVaultEntry,
+    resetConceptLabDesk,
+    clearDanglingCandidateRefs,
+    loadConceptVaultItemIntoWorkspace,
+    syncEditorArtStatusDom,
+    tryAcquireArtTapLock,
+    triggerCandidateArtInBackground,
+    triggerAnimatedSwipeDecision,
+    triggerTinderBatchGeneration,
+    resolveCardExportAspectRatio,
+    saveEditedCandidateFields,
+    withBusy,
+    resolveEntityAvatarUrlAsync,
+    openPostSaveAskPrompt,
+    expandCandidateIntoFullCard,
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx1qkfu4';
+
+export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
+        if (act === 'set-blitz-source-mode') {
+            if (sess.frozen) return;
+            const bm = String(btn.dataset.bmode || 'story');
+            sess.blitz.sourceMode = ['story', 'gacha', 'none'].includes(bm) ? bm : 'story';
+            if (sess.blitz.sourceMode === 'story') {
+                sess.blitz.useTinderContext = true;
+                sess.blitz.useGachaContext = false;
+            } else if (sess.blitz.sourceMode === 'gacha') {
+                sess.blitz.useTinderContext = false;
+                sess.blitz.useGachaContext = true;
+            } else {
+                sess.blitz.useTinderContext = false;
+                sess.blitz.useGachaContext = false;
+            }
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'clear-blitz-hero') {
+            if (sess.frozen) return;
+            sess.blitz.selectedCandidateRef = '__none__';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'send-cand-to-blitz') {
+            if (sess.frozen) return;
+            state.viewingCandRef = null;
+            if (state.wishRevealState) state.wishRevealState = null;
+            const src = btn.dataset.source || 'tinder';
+            const ref = btn.dataset.ref || '';
+            if (src === 'gacha') {
+                sess.blitz.sourceMode = 'gacha';
+            } else if (src === 'photo') {
+                sess.blitz.sourceMode = sess.photoLab?.useIntake ? 'story' : 'none';
+            } else if (src === 'concept') {
+                sess.blitz.sourceMode = 'story';
+            } else {
+                sess.blitz.sourceMode = 'story';
+            }
+            sess.blitz.useTinderContext = sess.blitz.sourceMode === 'story';
+            sess.blitz.useGachaContext = sess.blitz.sourceMode === 'gacha';
+            sess.blitz.useConceptContext = src === 'concept';
+            sess.blitz.usePhotoContext = src === 'photo';
+            if (ref) {
+                sess.blitz.selectedCandidateRef = ref;
+            }
+            const seedHit = resolveBlitzSeedCandidate(sess);
+            state.activeTab = 'blitz';
+            saveSettings();
+            if (seedHit?.entity?.name) {
+                notifySuccessToast(`«${seedHit.entity.name}» выбран для вопросов в Блице!`);
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-blitz-tinder-ctx') {
+            if (sess.frozen) return;
+            sess.blitz.useTinderContext = !(sess.blitz.useTinderContext !== false);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-blitz-gacha-ctx') {
+            if (sess.frozen) return;
+            sess.blitz.useGachaContext = !sess.blitz.useGachaContext;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-blitz-concept-ctx') {
+            if (sess.frozen) return;
+            sess.blitz.useConceptContext = !sess.blitz.useConceptContext;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-blitz-photo-ctx') {
+            if (sess.frozen) return;
+            sess.blitz.usePhotoContext = !sess.blitz.usePhotoContext;
+            saveSettings();
+            return renderWindow();
+        }
+
+        // ── v2.1.0: TEMPLATE MANAGER, PHOTO-TO-CHAR LAB & CONCEPT ART LAB ACTIONS ──
+        if (act === 'toggle-tpl-inspector') {
+            state.tplInspectorOpen = !state.tplInspectorOpen;
+            if (state.tplInspectorOpen) {
+                state.tplCreatorOpen = false;
+                state.tplExtractorOpen = false;
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-tpl-creator') {
+            state.tplCreatorOpen = !state.tplCreatorOpen;
+            if (state.tplCreatorOpen) {
+                state.tplInspectorOpen = false;
+                state.tplExtractorOpen = false;
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-tpl-extractor') {
+            state.tplExtractorOpen = !state.tplExtractorOpen;
+            if (state.tplExtractorOpen) {
+                state.tplInspectorOpen = false;
+                state.tplCreatorOpen = false;
+                refreshRosterData().then(() => renderWindow());
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-greeting-style-inspector') {
+            state.greetingStyleInspectorOpen = !Boolean(state.greetingStyleInspectorOpen);
+            return renderWindow();
+        }
+        if (act === 'reset-builtin-greeting-style') {
+            if (sess.frozen) return;
+            const stId = String(btn.dataset.styleId || sess.intake?.greetingStyle || 'fanfic').trim();
+            if (cfg.builtinPromptOverrides?.greetingStyles) {
+                delete cfg.builtinPromptOverrides.greetingStyles[stId];
+                cfg.builtinPromptOverrides = setActiveBuiltinPromptOverrides(cfg.builtinPromptOverrides);
+            }
+            saveSettings();
+            notifySuccessToast(tx('Промпт стиля сброшен к стандарту!', 'Style prompt reset to default!'));
+            return renderWindow();
+        }
+        if (act === 'reset-builtin-tpl') {
+            if (sess.frozen) return;
+            const fmtId = String(btn.dataset.fmt || sess.intake?.cardFormat || 'dossier_19').trim();
+            if (cfg.builtinPromptOverrides?.formats) {
+                delete cfg.builtinPromptOverrides.formats[fmtId];
+                cfg.builtinPromptOverrides = setActiveBuiltinPromptOverrides(cfg.builtinPromptOverrides);
+            }
+            saveSettings();
+            notifySuccessToast(tx('Промпт шаблона анкеты сброшен к стандарту!', 'Template prompt reset to default!'));
+            return renderWindow();
+        }
+        if (act === 'clone-builtin-tpl') {
+            if (sess.frozen) return;
+            const fmtId = btn.dataset.fmt || sess.intake.cardFormat || 'dossier_19';
+            const srcFmt = resolveCardFormat(fmtId, cfg.customCardFormats, sess.intake);
+            if (!Array.isArray(cfg.customCardFormats)) cfg.customCardFormats = [];
+            const cloned = {
+                id: 'custom_tpl_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+                shortBtn: ((srcFmt.shortBtn || srcFmt.name || 'Копия').slice(0, 32) + ' (Свой)').slice(0, 42),
+                name: `${srcFmt.name} (Своя версия)`.slice(0, 90),
+                desc: srcFmt.desc || 'Пользовательская копия шаблона.',
+                instructions: srcFmt.instructions || '',
+                isCustom: true,
+            };
+            cfg.customCardFormats.push(cloned);
+            sess.intake.cardFormat = cloned.id;
+            state.tplInspectorOpen = true;
+            saveSettings();
+            notifySuccessToast(tx('Создана редактируемая копия шаблона!', 'Editable template copy created!'));
+            return renderWindow();
+        }
+        if (act === 'delete-custom-tpl') {
+            if (sess.frozen) return;
+            const fmtId = btn.dataset.fmt || '';
+            cfg.customCardFormats = (cfg.customCardFormats || []).filter((f) => f.id !== fmtId);
+            if (sess.intake.cardFormat === fmtId) {
+                sess.intake.cardFormat = 'dossier_19';
+            }
+            saveSettings();
+            notifyToast(tx('Пользовательский шаблон удалён.', 'Custom template deleted.'));
+            return renderWindow();
+        }
+        if (act === 'save-new-custom-tpl') {
+            if (sess.frozen) return;
+            const draft = state.newTplDraft || {};
+            const instr = String(draft.instructions || '').trim();
+            if (!instr) {
+                notifyToast(tx('Впишите текст промпта структуры анкеты.', 'Please enter template instructions.'), true);
+                return;
+            }
+            if (!Array.isArray(cfg.customCardFormats)) cfg.customCardFormats = [];
+            const shortBtn = String(draft.shortBtn || 'Свой шаблон').trim().slice(0, 42);
+            const created = {
+                id: 'custom_tpl_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+                shortBtn,
+                name: shortBtn,
+                desc: String(draft.desc || 'Пользовательский шаблон анкеты.').trim().slice(0, 260),
+                instructions: instr.replace(/^(#{1,4})\s*\[([^\]\n]+)\]\s*$/gm, '$1 $2'),
+                isCustom: true,
+            };
+            cfg.customCardFormats.push(created);
+            sess.intake.cardFormat = created.id;
+            state.newTplDraft = { shortBtn: '', desc: '', instructions: '' };
+            state.tplCreatorOpen = false;
+            state.tplInspectorOpen = true;
+            saveSettings();
+            notifySuccessToast(tx(`Шаблон «${created.shortBtn}» добавлен и выбран!`, `Template "${created.shortBtn}" saved and selected!`));
+            return renderWindow();
+        }
+        if (act === 'trigger-tpl-card-upload') {
+            win.querySelector('#nmf-tpl-card-upload')?.click();
+            return;
+        }
+        if (act === 'run-extract-tpl-from-char') {
+            if (sess.frozen) return;
+            const pickedAvatar = state.tplExtractAvatar || win.querySelector('[data-tpl-extract-avatar]')?.value || '';
+            const uploadedCard = state.tplExtractUploadedCard;
+            if (!pickedAvatar && !uploadedCard) {
+                notifyToast(tx('Сначала выберите карточку из Таверны или загрузите PNG/JSON файл.', 'Select a character from Tavern or upload a PNG/JSON card first.'), true);
+                return;
+            }
+            await withBusy(tx('Извлекаем универсальный шаблон анкеты из карточки ИИ...', 'Extracting reusable template from character card...'), async (signal) => {
+                let srcCard = uploadedCard;
+                if (!srcCard && pickedAvatar) {
+                    const { fullChar } = await fetchFullTavernCharacter(pickedAvatar, { signal });
+                    srcCard = createCardStateFromTavernChar(fullChar);
+                }
+                const req = buildExtractCardTemplateRequest(srcCard, state.tplExtractHint, sess.intake, cfg.transportMode);
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                const extracted = parseExtractCardTemplateResponse(raw);
+                if (!Array.isArray(cfg.customCardFormats)) cfg.customCardFormats = [];
+                cfg.customCardFormats.push(extracted);
+                cfg.customCardFormats = normalizeCustomCardFormats(cfg.customCardFormats);
+                const latest = cfg.customCardFormats[cfg.customCardFormats.length - 1] || extracted;
+                sess.intake.cardFormat = latest.id;
+                state.tplExtractorOpen = false;
+                state.tplInspectorOpen = true;
+                saveSettings();
+                notifySuccessToast(tx(`Шаблон «${latest.shortBtn}» извлечён из «${srcCard.name}»!`, `Template "${latest.shortBtn}" extracted from "${srcCard.name}"!`));
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+
+        // PHOTO-TO-CHAR VISION LAB ACTIONS
+        if (act === 'trigger-photo-lab-upload') {
+            win.querySelector('#nmf-photo-lab-upload')?.click();
+            return;
+        }
+        if (act === 'photo-lab-use-concept') {
+            if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+            const srcUrl = resolveEntityAvatarUrl(sess.conceptLab?.anchorPhoto) || resolveEntityAvatarUrl(sess.conceptLab?.singleSheet);
+            if (srcUrl) {
+                await assignEntityMediaWithFallback(sess.photoLab.photo, srcUrl, sess.photoLab.photo.avatarId || '');
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'clear-photo-lab-image') {
+            if (sess.photoLab?.photo) {
+                sess.photoLab.photo = { avatarId: '', avatarDataUrl: '', originalAvatarId: '' };
+                saveSettings();
+                renderWindow();
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            }
+            return;
+        }
+        if (act === 'dismiss-photo-desk-draft') {
+            if (sess.photoLab) {
+                sess.photoLab.lastCreatedId = '';
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'clear-photo-lab-desk') {
+            if (sess.frozen) return;
+            if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+            sess.photoLab.photo = { avatarId: '', avatarDataUrl: '', originalAvatarId: '' };
+            sess.photoLab.roleVibeHint = '';
+            sess.photoLab.charName = '';
+            sess.photoLab.extraNotes = '';
+            sess.photoLab.lastCreatedId = '';
+            state.resetScrollAndSpoilersOnce = true;
+            saveSettings();
+            renderWindow();
+            notifySuccessToast(tx('Стол «Герой по фото» очищен под нового персонажа (Коллекция сохранена).', 'Photo Lab desk cleared for a new character (Collection preserved).'));
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            return;
+        }
+        if (act === 'toggle-photo-use-intake') {
+            if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+            sess.photoLab.useIntake = !sess.photoLab.useIntake;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'open-photo-collection') {
+            state.activeTab = 'matches';
+            state.matchesSubTab = 'photo_collection';
+            return renderWindow();
+        }
+        if (act === 'run-photo-to-card') {
+            if (sess.frozen) return;
+            if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+            const photoDataUrl = resolveEntityAvatarUrl(sess.photoLab.photo);
+            if (!photoDataUrl) {
+                notifyToast(tx('Сначала прикрепите фото персонажа или мира.', 'Attach a character or world photo first.'), true);
+                return;
+            }
+            await withBusy(tx('Vision ИИ изучает фото и создаёт первую анкету...', 'Vision AI inspecting photo and building initial profile...'), async (signal) => {
+                const req = buildPhotoToCardRequest(sess, cfg.transportMode, {
+                    customFormats: cfg.customCardFormats,
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                });
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    visionImageUrls: [photoDataUrl],
+                    signal,
+                });
+                const parsed = parseFullCardResponse(
+                    raw,
+                    cfg.transportMode,
+                    sess.intake.playerNameMode || 'macro',
+                    { fallbackName: sess.photoLab.charName || '', maxAltGreetings: sess.intake.altGreetingsCount },
+                );
+                const cardDraft = createCardStateFromGeneratedDraft(parsed, {
+                    avatarId: '',
+                    fallbackName: sess.photoLab.charName || 'Герой по фото',
+                });
+                const dims = await probeImageDimensionsFromDataUrl(photoDataUrl);
+                if (dims.w && dims.h) cardDraft.artNaturalRatio = dims.w / dims.h;
+                await assignEntityMediaWithFallback(cardDraft, photoDataUrl, '');
+                cardDraft.avatarDirty = true;
+
+                const draftEntry = {
+                    id: 'photo_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+                    name: cardDraft.name || 'Герой по фото',
+                    archetype: (cardDraft.personality || '').split('\n')[0].slice(0, 80),
+                    pitch: (cardDraft.creator_notes || cardDraft.scenario || cardDraft.description || '').slice(0, 320),
+                    appearance: (cardDraft.description || '').slice(0, 800),
+                    quote: '',
+                    tags: String(cardDraft.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
+                    imagePrompt: cardDraft.imagePrompt || '',
+                    cardFormatId: sess.intake.cardFormat || 'dossier_19',
+                    artNaturalRatio: cardDraft.artNaturalRatio || 0,
+                    croppedAspect: '',
+                    avatarId: cardDraft.avatarId || '',
+                    avatarDataUrl: cardDraft.avatarDataUrl || '',
+                    originalAvatarId: '',
+                    cardDraft,
+                    createdAt: Date.now(),
+                };
+                if (!Array.isArray(sess.photoLab.drafts)) sess.photoLab.drafts = [];
+                sess.photoLab.drafts.unshift(draftEntry);
+                sess.photoLab.lastCreatedId = draftEntry.id;
+                assignCardIntoSessionSlot(sess, 'photo', structuredClone(cardDraft));
+                saveSettings();
+                notifySuccessToast(tx(`Первая анкета «${draftEntry.name}» создана и сохранена в Коллекцию!`, `Initial profile "${draftEntry.name}" created and saved to Collection!`));
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'open-photo-draft-v2') {
+            const pid = btn.dataset.id || '';
+            const found = (sess.photoLab?.drafts || []).find((d) => d.id === pid);
+            if (found?.cardDraft) {
+                const cloneCard = structuredClone(found.cardDraft);
+                const mediaUrl = resolveEntityAvatarUrl(found);
+                if (mediaUrl) {
+                    await assignEntityMediaWithFallback(cloneCard, mediaUrl, cloneCard.avatarId || '');
+                    cloneCard.avatarDirty = true;
+                }
+                assignCardIntoSessionSlot(sess, 'photo', cloneCard);
+                state.activeTab = 'editor';
+                state.editorSubTab = 'main';
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'del-photo-draft-item') {
+            const idx = Number(btn.dataset.idx);
+            if (Array.isArray(sess.photoLab?.drafts) && sess.photoLab.drafts[idx]) {
+                const removed = sess.photoLab.drafts.splice(idx, 1)[0];
+                if (removed?.id) {
+                    if (sess.photoLab.lastCreatedId === removed.id) {
+                        sess.photoLab.lastCreatedId = '';
+                    }
+                    clearDanglingCandidateRefs(sess, `photo:${removed.id}`);
+                }
+                saveSettings();
+                renderWindow();
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            }
+            return;
+        }
+
+        // CONCEPT ART LAB & COLLECTION ACTIONS
+        if (act === 'clear-concept-desk') {
+            if (sess.frozen) return;
+            resetConceptLabDesk(sess);
+            state.resetScrollAndSpoilersOnce = true;
+            saveSettings();
+            renderWindow();
+            notifySuccessToast(tx('Стол Концепт-артов очищен под нового персонажа (Коллекция сохранена).', 'Concept Lab desk cleared for a new character (Collection preserved).'));
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            return;
+        }
+        if (act === 'open-concept-collection') {
+            state.activeTab = 'matches';
+            state.matchesSubTab = 'concept_collection';
+            return renderWindow();
+        }
+        if (act === 'toggle-concept-edit') {
+            const key = btn.dataset.ekey || '';
+            state.editingConceptKey = state.editingConceptKey === key ? '' : key;
+            return renderWindow();
+        }
+        if (act === 'toggle-concept-append') {
+            state.conceptAppendOpen = !state.conceptAppendOpen;
+            if (state.conceptAppendOpen) {
+                const cl = sess.conceptLab || {};
+                const hasSingle = Boolean(resolveEntityDisplayUrl(cl.singleSheet) || cl.singleSheet?.masterCaption || cl.singleSheet?.visualPrompt);
+                const hasSeries = Array.isArray(cl.seriesFrames) && cl.seriesFrames.length > 0;
+                if (!hasSingle && hasSeries) {
+                    state.conceptAppendMode = 'single';
+                } else {
+                    state.conceptAppendMode = 'series';
+                }
+            }
+            return renderWindow();
+        }
+        if (act === 'set-concept-append-mode') {
+            state.conceptAppendMode = btn.dataset.amode === 'single' ? 'single' : 'series';
+            return renderWindow();
+        }
+        if (act === 'set-concept-append-count') {
+            state.conceptAppendCount = Math.min(6, Math.max(1, Number(btn.dataset.cnt) || 1));
+            return renderWindow();
+        }
+        if (act === 'delete-concept-single') {
+            if (sess.frozen || !sess.conceptLab) return;
+            sess.conceptLab.singleSheet = { title: '', avatarId: '', avatarDataUrl: '', originalAvatarId: '', visualPrompt: '', masterCaption: '' };
+            state.editingConceptKey = '';
+            await upsertConceptVaultEntry(sess);
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            saveSettings();
+            notifySuccessToast(tx('Концепт-лист удалён.', 'Concept Sheet removed.'));
+            return renderWindow();
+        }
+        if (act === 'delete-concept-frame') {
+            if (sess.frozen || !Array.isArray(sess.conceptLab?.seriesFrames)) return;
+            const fIdx = Number(btn.dataset.idx);
+            if (Number.isInteger(fIdx) && fIdx >= 0 && fIdx < sess.conceptLab.seriesFrames.length) {
+                sess.conceptLab.seriesFrames.splice(fIdx, 1);
+                state.editingConceptKey = '';
+                await upsertConceptVaultEntry(sess);
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                saveSettings();
+                notifySuccessToast(tx('Кадр удалён из серии.', 'Frame removed from series.'));
+                return renderWindow();
+            }
+            return;
+        }
+        if (act === 'run-concept-append-single' || act === 'run-concept-append-single-plan') {
+            if (sess.frozen) return;
+            const doRenderArt = act === 'run-concept-append-single';
+            const seedHit = resolveConceptSeedCandidate(sess);
+            const wish = String(state.conceptAppendBrief || '').trim();
+            await withBusy(tx('Дополняем альбом большим Концепт-листом...', 'Adding master Concept Sheet to album...'), async (signal) => {
+                const req = buildConceptSinglePlanRequest(sess, seedHit?.entity || null, cfg.transportMode, {
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    themeOverride: wish || (sess.conceptLab.themeBrief || ''),
+                    includeExistingSeriesContext: true,
+                });
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    visionImageUrls: resolveConceptVisionImageUrls(sess, seedHit?.entity || null),
+                    visionOptional: true,
+                    signal,
+                });
+                const plan = parseConceptSinglePlanResponse(raw);
+                sess.conceptLab.singleSheet.title = plan.title || '';
+                sess.conceptLab.singleSheet.visualPrompt = plan.visualPrompt;
+                sess.conceptLab.singleSheet.masterCaption = plan.masterCaption;
+
+                if (doRenderArt && detectImageExtensions().hasAny && cfg.imageSource !== 'off') {
+                    state.busyTaskLabel = tx('Рисуем Концепт-лист по плану...', 'Rendering Concept Sheet artwork...');
+                    syncUnifiedVisualizerDom();
+                    const anchorUrl = resolveEntityAvatarUrl(sess.conceptLab.anchorPhoto);
+                    const aspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+                    const aspect = aspectInfo.supportedIds.includes(sess.conceptLab.aspectRatio)
+                        ? sess.conceptLab.aspectRatio
+                        : (aspectInfo.supportedIds.includes('3:2') ? '3:2' : (aspectInfo.supportedIds[0] || '1:1'));
+                    const sheetUrl = await generateCharacterPortrait(plan.visualPrompt, {
+                        imageSource: cfg.imageSource,
+                        imageProfileId: cfg.imageProfileId,
+                        imageStyleId: cfg.imageStyleId,
+                        styleWrapMode: cfg.styleWrapMode,
+                        imageNegativeId: cfg.imageNegativeId,
+                        imageCustomNegative: cfg.imageCustomNegative,
+                        stSdCustomStyle: cfg.stSdCustomStyle || '',
+                        stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
+                        aspectRatio: aspect,
+                        refMode: anchorUrl ? 'explicit' : 'off',
+                        customRefDataUrls: anchorUrl ? [anchorUrl] : [],
+                        refInstructionOverride: anchorUrl ? CONCEPT_SHEET_REF_INSTRUCTION : '',
+                        safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                        signal,
+                    });
+                    await assignEntityMediaWithFallback(sess.conceptLab.singleSheet, sheetUrl, sess.conceptLab.singleSheet.avatarId || '');
+                }
+                const savedEntry = await upsertConceptVaultEntry(sess);
+                const dims = await probeImageDimensionsFromDataUrl(resolveEntityAvatarUrl(sess.conceptLab.singleSheet));
+                if (dims.w && dims.h) savedEntry.artNaturalRatio = dims.w / dims.h;
+                state.conceptAppendOpen = false;
+                state.conceptAppendBrief = '';
+                saveSettings();
+                notifySuccessToast(tx('Большой Концепт-лист добавлен к альбому!', 'Master Concept Sheet added to album!'));
+            }, { taskType: doRenderArt ? 'art' : 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'run-concept-append-series' || act === 'run-concept-append-series-plan') {
+            if (sess.frozen) return;
+            const doAllArt = act === 'run-concept-append-series';
+            const addCnt = Math.min(6, Math.max(1, Number(state.conceptAppendCount) || 1));
+            const wish = String(state.conceptAppendBrief || '').trim();
+            const seedHit = resolveConceptSeedCandidate(sess);
+            await withBusy(tx(`Придумываем ещё ${addCnt} концепт-арт(а) без повторов...`, `Planning +${addCnt} new concept frame(s)...`), async (signal) => {
+                const aspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+                const aspect = aspectInfo.supportedIds.includes(sess.conceptLab.aspectRatio)
+                    ? sess.conceptLab.aspectRatio
+                    : (aspectInfo.supportedIds[0] || '1:1');
+                const existing = Array.isArray(sess.conceptLab.seriesFrames) ? sess.conceptLab.seriesFrames : [];
+                const req = buildConceptSeriesPlanRequest(sess, seedHit?.entity || null, cfg.transportMode, {
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    countOverride: addCnt,
+                    themeOverride: wish,
+                    existingFrames: existing,
+                });
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    visionImageUrls: resolveConceptVisionImageUrls(sess, seedHit?.entity || null),
+                    visionOptional: true,
+                    signal,
+                });
+                const newFrames = parseConceptSeriesPlanResponse(raw, aspect);
+                if (!Array.isArray(sess.conceptLab.seriesFrames)) sess.conceptLab.seriesFrames = [];
+                const startOffset = sess.conceptLab.seriesFrames.length;
+                sess.conceptLab.seriesFrames.push(...newFrames);
+
+                if (doAllArt && detectImageExtensions().hasAny && cfg.imageSource !== 'off') {
+                    const anchorUrl = resolveEntityAvatarUrl(sess.conceptLab.anchorPhoto);
+                    for (let i = 0; i < newFrames.length; i++) {
+                        if (signal?.aborted) break;
+                        const fr = newFrames[i];
+                        state.busyTaskLabel = tx(
+                            `Рисуем новый кадр ${i + 1}/${newFrames.length} (#${startOffset + i + 1}): «${fr.title}»`,
+                            `Rendering new frame ${i + 1}/${newFrames.length} (#${startOffset + i + 1}): "${fr.title}"`,
+                        );
+                        syncUnifiedVisualizerDom();
+                        const useAnchor = Boolean(anchorUrl && fr.needsAnchorRef !== false);
+                        const imgUrl = await generateCharacterPortrait(fr.visualPrompt, {
+                            imageSource: cfg.imageSource,
+                            imageProfileId: cfg.imageProfileId,
+                            imageStyleId: cfg.imageStyleId,
+                            styleWrapMode: cfg.styleWrapMode,
+                            imageNegativeId: cfg.imageNegativeId,
+                            imageCustomNegative: cfg.imageCustomNegative,
+                        stSdCustomStyle: cfg.stSdCustomStyle || '',
+                        stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
+                            aspectRatio: fr.aspectRatio || aspect,
+                            refMode: useAnchor ? 'explicit' : 'off',
+                            customRefDataUrls: useAnchor ? [anchorUrl] : [],
+                            refInstructionOverride: useAnchor ? CONCEPT_SHEET_REF_INSTRUCTION : '',
+                            safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                            signal,
+                        });
+                        await assignEntityMediaWithFallback(fr, imgUrl, fr.avatarId || '');
+                    }
+                }
+                await upsertConceptVaultEntry(sess);
+                state.conceptAppendOpen = false;
+                state.conceptAppendBrief = '';
+                saveSettings();
+                notifySuccessToast(tx(`В альбом добавлено +${newFrames.length} концепт-арт(а)!`, `Added +${newFrames.length} concept frame(s) to album!`));
+            }, { taskType: doAllArt ? 'art' : 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'toggle-concept-send-bio') {
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            sess.conceptLab.sendSeedBio = !(sess.conceptLab.sendSeedBio !== false);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'open-concept-seed-card') {
+            const hit = resolveConceptSeedCandidate(sess);
+            if (!hit?.entity) return;
+            if (hit.source === 'gacha') {
+                const idx = (sess.gacha?.collection || []).findIndex((x) => x.id === hit.entity.id);
+                if (idx >= 0) {
+                    state.viewingCandRef = { pool: 'gacha_collection', idx };
+                    return renderWindow();
+                }
+            } else if (hit.source === 'tinder') {
+                const lIdx = (sess.tinder?.liked || []).findIndex((x) => x.id === hit.entity.id);
+                if (lIdx >= 0) {
+                    state.viewingCandRef = { pool: 'liked', idx: lIdx };
+                    return renderWindow();
+                }
+                const qIdx = (sess.tinder?.queue || []).findIndex((x) => x.id === hit.entity.id);
+                if (qIdx >= 0) {
+                    state.lightboxInfo = {
+                        name: hit.entity.name || '',
+                        imageUrl: resolveEntityDisplayUrl(hit.entity) || '',
+                        appearance: [hit.entity.archetype, hit.entity.pitch, hit.entity.appearance].filter(Boolean).join('\n\n'),
+                        imagePrompt: hit.entity.imagePrompt || '',
+                    };
+                    return renderWindow();
+                }
+            } else if (hit.source === 'photo') {
+                state.lightboxInfo = {
+                    name: hit.entity.name || '',
+                    imageUrl: resolveEntityDisplayUrl(hit.entity) || '',
+                    appearance: hit.entity.cardDraft?.description || hit.entity.pitch || '',
+                    imagePrompt: hit.entity.imagePrompt || '',
+                };
+                return renderWindow();
+            }
+            return;
+        }
+        if (act === 'send-cand-to-concept') {
+            if (sess.frozen) return;
+            state.viewingCandRef = null;
+            if (state.wishRevealState) state.wishRevealState = null;
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            const ref = btn.dataset.ref || '__none__';
+
+            const existing = (sess.conceptLab.vault || []).find((v) => v.sourceRef === ref);
+            if (existing) {
+                loadConceptVaultItemIntoWorkspace(sess, existing);
+            } else {
+                resetConceptLabDesk(sess);
+                sess.conceptLab.linkedCandidateRef = ref;
+                const hit = resolveConceptSeedCandidate(sess);
+                if (hit?.entity) {
+                    const seedUrl = resolveEntityAvatarUrl(hit.entity);
+                    if (seedUrl) {
+                        await assignEntityMediaWithFallback(sess.conceptLab.anchorPhoto, seedUrl, '');
+                        sess.conceptLab.anchorMode = 'upload';
+                    } else {
+                        sess.conceptLab.anchorPhoto = { avatarId: '', avatarDataUrl: '', originalAvatarId: '' };
+                        sess.conceptLab.anchorMode = 'generate';
+                    }
+                    sess.conceptLab.anchorPrompt = hit.entity.imagePrompt || hit.entity.appearance || '';
+                }
+            }
+            state.resetScrollAndSpoilersOnce = true;
+            state.activeTab = 'concept';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'set-concept-subject') {
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            sess.conceptLab.subjectKind = btn.dataset.kind === 'world' ? 'world' : 'character';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'set-concept-anchor-mode') {
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            sess.conceptLab.anchorMode = btn.dataset.amode === 'generate' ? 'generate' : 'upload';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'trigger-concept-anchor-upload') {
+            win.querySelector('#nmf-concept-anchor-upload')?.click();
+            return;
+        }
+        if (act === 'concept-adopt-seed-avatar') {
+            const hit = resolveConceptSeedCandidate(sess);
+            const seedUrl = hit?.entity ? resolveEntityAvatarUrl(hit.entity) : '';
+            if (seedUrl) {
+                await assignEntityMediaWithFallback(sess.conceptLab.anchorPhoto, seedUrl, '');
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'clear-concept-anchor') {
+            if (sess.conceptLab) {
+                sess.conceptLab.anchorPhoto = { avatarId: '', avatarDataUrl: '', originalAvatarId: '' };
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'gen-concept-anchor-photo') {
+            if (sess.frozen) return;
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            const seedHit = resolveConceptSeedCandidate(sess);
+            const promptRaw = String(sess.conceptLab.anchorPrompt || seedHit?.entity?.imagePrompt || seedHit?.entity?.appearance || '').trim();
+            if (!promptRaw) {
+                notifyToast(tx('Опишите главное фото чара или мира перед генерацией.', 'Describe the main photo before rendering.'), true);
+                return;
+            }
+            await withBusy(tx('Создаём главное опорное фото...', 'Rendering main anchor photo...'), async (signal) => {
+                const aspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+                const aspect = aspectInfo.supportedIds.includes(sess.conceptLab.anchorAspect)
+                    ? sess.conceptLab.anchorAspect
+                    : (aspectInfo.supportedIds[0] || '1:1');
+                const dataUrl = await generateCharacterPortrait(promptRaw, {
+                    imageSource: cfg.imageSource,
+                    imageProfileId: cfg.imageProfileId,
+                    imageStyleId: cfg.imageStyleId,
+                    styleWrapMode: cfg.styleWrapMode,
+                    imageNegativeId: cfg.imageNegativeId,
+                    imageCustomNegative: cfg.imageCustomNegative,
+                    stSdCustomStyle: cfg.stSdCustomStyle || '',
+                    stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
+                    aspectRatio: aspect,
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    signal,
+                });
+                await assignEntityMediaWithFallback(sess.conceptLab.anchorPhoto, dataUrl, sess.conceptLab.anchorPhoto.avatarId || '');
+                saveSettings();
+                notifySuccessToast(tx('Главное фото создано!', 'Main anchor photo rendered!'));
+            }, { taskType: 'art', cancellable: true });
+            return;
+        }
+        if (act === 'set-concept-mode') {
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            sess.conceptLab.conceptMode = btn.dataset.cmode === 'series' ? 'series' : 'single';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'set-concept-series-count') {
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            sess.conceptLab.seriesCount = Number(btn.dataset.cnt) || 4;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'set-concept-q-count') {
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            sess.conceptLab.questionCount = Number(btn.dataset.cnt) || 4;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'gen-concept-questions') {
+            if (sess.frozen) return;
+            const seedHit = resolveConceptSeedCandidate(sess);
+            await withBusy(tx('Готовим вопросы анкеты для серии концепт-артов...', 'Preparing Concept Series questions...'), async (signal) => {
+                const req = buildConceptSeriesQuestionsRequest(sess, seedHit?.entity || null, -1, cfg.transportMode);
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    visionImageUrls: resolveConceptVisionImageUrls(sess, seedHit?.entity || null, { forQuestionsOnly: true }),
+                    visionOptional: true,
+                    signal,
+                });
+                sess.conceptLab.questions = parseBlitzQuestionsResponse(raw);
+                saveSettings();
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'clear-concept-questions') {
+            if (sess.conceptLab) {
+                sess.conceptLab.questions = [];
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'concept-q-skip') {
+            const idx = Number(btn.dataset.idx);
+            const q = sess.conceptLab?.questions?.[idx];
+            if (q) {
+                q.skipped = !q.skipped;
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'concept-q-pick-opt') {
+            const idx = Number(btn.dataset.idx);
+            const optIdx = Number(btn.dataset.optIdx);
+            const q = sess.conceptLab?.questions?.[idx];
+            const optVal = q?.options?.[optIdx];
+            if (q && optVal) {
+                if (!Array.isArray(q.selectedOptions)) q.selectedOptions = [];
+                const pos = q.selectedOptions.indexOf(optVal);
+                if (pos >= 0) q.selectedOptions.splice(pos, 1);
+                else q.selectedOptions.push(optVal);
+                q.skipped = false;
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'concept-q-regen-one') {
+            const idx = Number(btn.dataset.idx);
+            const seedHit = resolveConceptSeedCandidate(sess);
+            if (!sess.conceptLab?.questions?.[idx]) return;
+            await withBusy(tx(`Заменяем вопрос #${idx + 1}...`, `Replacing question #${idx + 1}...`), async (signal) => {
+                const req = buildConceptSeriesQuestionsRequest(sess, seedHit?.entity || null, idx, cfg.transportMode);
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    visionImageUrls: resolveConceptVisionImageUrls(sess, seedHit?.entity || null, { forQuestionsOnly: true }),
+                    visionOptional: true,
+                    signal,
+                });
+                const repl = parseBlitzQuestionsResponse(raw)[0];
+                if (repl) sess.conceptLab.questions[idx] = repl;
+                saveSettings();
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'run-concept-single-plan' || act === 'run-concept-single-full') {
+            if (sess.frozen) return;
+            const doRenderArt = act === 'run-concept-single-full';
+            const seedHit = resolveConceptSeedCandidate(sess);
+            await withBusy(tx('Проектируем Концепт-лист и общую подпись...', 'Designing Concept Sheet & master caption...'), async (signal) => {
+                const req = buildConceptSinglePlanRequest(sess, seedHit?.entity || null, cfg.transportMode, {
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                });
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    visionImageUrls: resolveConceptVisionImageUrls(sess, seedHit?.entity || null),
+                    visionOptional: true,
+                    signal,
+                });
+                const plan = parseConceptSinglePlanResponse(raw);
+                sess.conceptLab.singleSheet.title = plan.title || '';
+                sess.conceptLab.singleSheet.visualPrompt = plan.visualPrompt;
+                sess.conceptLab.singleSheet.masterCaption = plan.masterCaption;
+
+                if (doRenderArt && detectImageExtensions().hasAny && cfg.imageSource !== 'off') {
+                    state.busyTaskLabel = tx('Рисуем Концепт-лист по плану...', 'Rendering Concept Sheet artwork...');
+                    syncUnifiedVisualizerDom();
+                    const anchorUrl = resolveEntityAvatarUrl(sess.conceptLab.anchorPhoto);
+                    const aspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+                    const aspect = aspectInfo.supportedIds.includes(sess.conceptLab.aspectRatio)
+                        ? sess.conceptLab.aspectRatio
+                        : (aspectInfo.supportedIds.includes('3:2') ? '3:2' : (aspectInfo.supportedIds[0] || '1:1'));
+                    const sheetUrl = await generateCharacterPortrait(plan.visualPrompt, {
+                        imageSource: cfg.imageSource,
+                        imageProfileId: cfg.imageProfileId,
+                        imageStyleId: cfg.imageStyleId,
+                        styleWrapMode: cfg.styleWrapMode,
+                        imageNegativeId: cfg.imageNegativeId,
+                        imageCustomNegative: cfg.imageCustomNegative,
+                        stSdCustomStyle: cfg.stSdCustomStyle || '',
+                        stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
+                        aspectRatio: aspect,
+                        refMode: anchorUrl ? 'explicit' : 'off',
+                        customRefDataUrls: anchorUrl ? [anchorUrl] : [],
+                        refInstructionOverride: anchorUrl ? CONCEPT_SHEET_REF_INSTRUCTION : '',
+                        safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                        signal,
+                    });
+                    await assignEntityMediaWithFallback(sess.conceptLab.singleSheet, sheetUrl, sess.conceptLab.singleSheet.avatarId || '');
+                }
+                const savedEntry = await upsertConceptVaultEntry(sess);
+                const dims = await probeImageDimensionsFromDataUrl(resolveEntityAvatarUrl(sess.conceptLab.singleSheet));
+                if (dims.w && dims.h) savedEntry.artNaturalRatio = dims.w / dims.h;
+                saveSettings();
+                notifySuccessToast(tx('Концепт-лист сохранён в «Коллекция → Концепт Арты»!', 'Concept Sheet saved to Collection → Concept Arts!'));
+            }, { taskType: doRenderArt ? 'art' : 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'render-concept-single-art-only') {
+            if (sess.frozen) return;
+            const vPrompt = String(sess.conceptLab?.singleSheet?.visualPrompt || '').trim();
+            if (!vPrompt) return;
+            await withBusy(tx('Рисуем Концепт-лист...', 'Rendering Concept Sheet...'), async (signal) => {
+                const anchorUrl = resolveEntityAvatarUrl(sess.conceptLab.anchorPhoto);
+                const aspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+                const aspect = aspectInfo.supportedIds.includes(sess.conceptLab.aspectRatio)
+                    ? sess.conceptLab.aspectRatio
+                    : (aspectInfo.supportedIds.includes('3:2') ? '3:2' : (aspectInfo.supportedIds[0] || '1:1'));
+                const sheetUrl = await generateCharacterPortrait(vPrompt, {
+                    imageSource: cfg.imageSource,
+                    imageProfileId: cfg.imageProfileId,
+                    imageStyleId: cfg.imageStyleId,
+                    styleWrapMode: cfg.styleWrapMode,
+                    imageNegativeId: cfg.imageNegativeId,
+                    imageCustomNegative: cfg.imageCustomNegative,
+                    stSdCustomStyle: cfg.stSdCustomStyle || '',
+                    stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
+                    aspectRatio: aspect,
+                    refMode: anchorUrl ? 'explicit' : 'off',
+                    customRefDataUrls: anchorUrl ? [anchorUrl] : [],
+                    refInstructionOverride: anchorUrl ? CONCEPT_SHEET_REF_INSTRUCTION : '',
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    signal,
+                });
+                await assignEntityMediaWithFallback(sess.conceptLab.singleSheet, sheetUrl, sess.conceptLab.singleSheet.avatarId || '');
+                const savedEntry = await upsertConceptVaultEntry(sess);
+                const dims = await probeImageDimensionsFromDataUrl(sheetUrl);
+                if (dims.w && dims.h) savedEntry.artNaturalRatio = dims.w / dims.h;
+                saveSettings();
+            }, { taskType: 'art', cancellable: true });
+            return;
+        }
+        if (act === 'download-concept-single') {
+            const url = resolveEntityAvatarUrl(sess.conceptLab?.singleSheet);
+            if (url) {
+                triggerDownload(dataUrlToPureBlob(url), 'concept_sheet.png');
+            }
+            return;
+        }
+        if (act === 'run-concept-series-plan' || act === 'run-concept-series-all') {
+            if (sess.frozen) return;
+            win.querySelectorAll('input[data-concept-q-ans]').forEach((inp) => {
+                const qIdx = Number(inp.dataset.conceptQAns);
+                if (sess.conceptLab?.questions?.[qIdx]) {
+                    sess.conceptLab.questions[qIdx].answer = inp.value;
+                }
+            });
+            const doAllArt = act === 'run-concept-series-all';
+            const seedHit = resolveConceptSeedCandidate(sess);
+            await withBusy(tx('Составляем план серии концепт-артов и подписи...', 'Planning Concept Series frames & captions...'), async (signal) => {
+                const aspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+                const aspect = aspectInfo.supportedIds.includes(sess.conceptLab.aspectRatio)
+                    ? sess.conceptLab.aspectRatio
+                    : (aspectInfo.supportedIds[0] || '1:1');
+                const req = buildConceptSeriesPlanRequest(sess, seedHit?.entity || null, cfg.transportMode, {
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                });
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    visionImageUrls: resolveConceptVisionImageUrls(sess, seedHit?.entity || null),
+                    visionOptional: true,
+                    signal,
+                });
+                const frames = parseConceptSeriesPlanResponse(raw, aspect);
+                sess.conceptLab.seriesFrames = frames;
+
+                if (doAllArt && detectImageExtensions().hasAny && cfg.imageSource !== 'off') {
+                    const anchorUrl = resolveEntityAvatarUrl(sess.conceptLab.anchorPhoto);
+                    for (let i = 0; i < frames.length; i++) {
+                        if (signal?.aborted) break;
+                        const fr = frames[i];
+                        state.busyTaskLabel = tx(`Рисуем кадр серии ${i + 1}/${frames.length}: «${fr.title}»`, `Rendering frame ${i + 1}/${frames.length}: "${fr.title}"`);
+                        syncUnifiedVisualizerDom();
+                        const useAnchor = Boolean(anchorUrl && fr.needsAnchorRef !== false);
+                        const imgUrl = await generateCharacterPortrait(fr.visualPrompt, {
+                            imageSource: cfg.imageSource,
+                            imageProfileId: cfg.imageProfileId,
+                            imageStyleId: cfg.imageStyleId,
+                            styleWrapMode: cfg.styleWrapMode,
+                            imageNegativeId: cfg.imageNegativeId,
+                            imageCustomNegative: cfg.imageCustomNegative,
+                        stSdCustomStyle: cfg.stSdCustomStyle || '',
+                        stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
+                            aspectRatio: fr.aspectRatio || aspect,
+                            refMode: useAnchor ? 'explicit' : 'off',
+                            customRefDataUrls: useAnchor ? [anchorUrl] : [],
+                            refInstructionOverride: useAnchor ? CONCEPT_SHEET_REF_INSTRUCTION : '',
+                            safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                            signal,
+                        });
+                        await assignEntityMediaWithFallback(fr, imgUrl, fr.avatarId || '');
+                    }
+                }
+                await upsertConceptVaultEntry(sess);
+                saveSettings();
+                notifySuccessToast(tx('Серия Концепт-артов сохранена в «Коллекция → Концепт Арты»!', 'Concept Series saved to Collection → Concept Arts!'));
+            }, { taskType: doAllArt ? 'art' : 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'toggle-concept-frame-ref') {
+            const fIdx = Number(btn.dataset.idx);
+            const fr = sess.conceptLab?.seriesFrames?.[fIdx];
+            if (fr) {
+                fr.needsAnchorRef = !(fr.needsAnchorRef !== false);
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'render-concept-frame-one') {
+            const fIdx = Number(btn.dataset.idx);
+            const fr = sess.conceptLab?.seriesFrames?.[fIdx];
+            if (!fr || !fr.visualPrompt) return;
+            await withBusy(tx(`Рисуем кадр #${fIdx + 1}: «${fr.title}»...`, `Rendering frame #${fIdx + 1}: "${fr.title}"...`), async (signal) => {
+                const anchorUrl = resolveEntityAvatarUrl(sess.conceptLab.anchorPhoto);
+                const useAnchor = Boolean(anchorUrl && fr.needsAnchorRef !== false);
+                const aspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+                const aspect = aspectInfo.supportedIds.includes(fr.aspectRatio)
+                    ? fr.aspectRatio
+                    : (aspectInfo.supportedIds[0] || '1:1');
+                const imgUrl = await generateCharacterPortrait(fr.visualPrompt, {
+                    imageSource: cfg.imageSource,
+                    imageProfileId: cfg.imageProfileId,
+                    imageStyleId: cfg.imageStyleId,
+                    styleWrapMode: cfg.styleWrapMode,
+                    imageNegativeId: cfg.imageNegativeId,
+                    imageCustomNegative: cfg.imageCustomNegative,
+                    stSdCustomStyle: cfg.stSdCustomStyle || '',
+                    stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
+                    aspectRatio: aspect,
+                    refMode: useAnchor ? 'explicit' : 'off',
+                    customRefDataUrls: useAnchor ? [anchorUrl] : [],
+                    refInstructionOverride: useAnchor ? CONCEPT_SHEET_REF_INSTRUCTION : '',
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    signal,
+                });
+                await assignEntityMediaWithFallback(fr, imgUrl, fr.avatarId || '');
+                await upsertConceptVaultEntry(sess);
+                saveSettings();
+            }, { taskType: 'art', cancellable: true });
+            return;
+        }
+        if (act === 'download-concept-frame') {
+            const fIdx = Number(btn.dataset.idx);
+            const fr = sess.conceptLab?.seriesFrames?.[fIdx];
+            const url = fr ? resolveEntityAvatarUrl(fr) : '';
+            if (url) {
+                triggerDownload(dataUrlToPureBlob(url), `concept_frame_${fIdx + 1}.png`);
+            }
+            return;
+        }
+        if (act === 'send-concept-to-blitz') {
+            if (sess.frozen) return;
+            const savedEntry = await upsertConceptVaultEntry(sess);
+            const srcRef = String(savedEntry?.sourceRef || '');
+            sess.blitz.sourceMode = srcRef.startsWith('gacha:') ? 'gacha' : (srcRef.startsWith('liked:') || srcRef.startsWith('queue:') ? 'story' : 'none');
+            sess.blitz.useTinderContext = sess.blitz.sourceMode === 'story';
+            sess.blitz.useGachaContext = sess.blitz.sourceMode === 'gacha';
+            sess.blitz.usePhotoContext = false;
+            sess.blitz.useConceptContext = true;
+            sess.blitz.selectedCandidateRef = `concept:${savedEntry.id}`;
+            state.activeTab = 'blitz';
+            saveSettings();
+            notifySuccessToast(tx(`Профиль Концепта «${savedEntry.name}» отправлен в Блиц!`, `Concept profile "${savedEntry.name}" sent to Blitz!`));
+            return renderWindow();
+        }
+        if (act === 'build-card-from-concept') {
+            if (sess.frozen) return;
+            const savedEntry = await upsertConceptVaultEntry(sess);
+            await expandCandidateIntoFullCard(sess, savedEntry, cfg.transportMode, 'concept');
+            return;
+        }
+        if (act === 'expand-concept-vault') {
+            const idx = Number(btn.dataset.idx);
+            const cv = sess.conceptLab?.vault?.[idx];
+            if (cv) {
+                await expandCandidateIntoFullCard(sess, cv, cfg.transportMode, 'concept');
+            }
+            return;
+        }
+        if (act === 'open-concept-vault-item') {
+            const idx = Number(btn.dataset.idx);
+            const cv = sess.conceptLab?.vault?.[idx];
+            if (cv) {
+                state.viewingCandRef = null;
+                loadConceptVaultItemIntoWorkspace(sess, cv);
+                state.activeTab = 'concept';
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'del-concept-vault-item') {
+            const idx = Number(btn.dataset.idx);
+            if (Array.isArray(sess.conceptLab?.vault) && sess.conceptLab.vault[idx]) {
+                const removed = sess.conceptLab.vault.splice(idx, 1)[0];
+                if (removed?.id) {
+                    if (sess.conceptLab.activeConceptId === removed.id) {
+                        resetConceptLabDesk(sess);
+                    }
+                    clearDanglingCandidateRefs(sess, `concept:${removed.id}`);
+                }
+                saveSettings();
+                renderWindow();
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            }
+            return;
+        }
+        if (act === 'open-raw-lightbox') {
+            const src = btn.dataset.src || '';
+            const title = btn.dataset.title || 'Иллюстрация';
+            if (src) {
+                state.lightboxInfo = { name: title, imageUrl: src, appearance: '', imagePrompt: '' };
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'open-slot-in-editor') {
+            const slotId = btn.dataset.slot || 'manual';
+            if (sess.cardSlots?.[slotId]) {
+                sess.activeCardSlot = slotId;
+                sess.card = sess.cardSlots[slotId];
+                state.activeTab = 'editor';
+                state.editorSubTab = 'main';
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+
+        // MANUAL BAN & ARCHIVE CONTROLS
+        if (act === 'add-manual-ban') {
+            const rawTxt = state.manualBanDraft.trim();
+            if (!rawTxt) return;
+            const items = rawTxt.split(',').map((s) => s.trim()).filter(Boolean);
+            for (const item of items) {
+                if (!sess.tinder.dislikedNotes.includes(item)) {
+                    sess.tinder.dislikedNotes.push(item);
+                }
+            }
+            state.manualBanDraft = '';
+            saveSettings();
+            notifyToast('Добавлено в чёрный список подбора.');
+            return renderWindow();
+        }
+        if (act === 'undo-last-pass') {
+            const last = sess.tinder.passed?.shift();
+            if (last) {
+                sess.tinder.queue.unshift(last);
+                sess.tinder.lastDislikedCandidate = null;
+                saveSettings();
+            }
+            return renderWindow();
+        }
+        if (act === 'restore-passed-to-deck') {
+            const idx = Number(btn.dataset.idx);
+            const [cand] = sess.tinder.passed.splice(idx, 1);
+            if (cand) {
+                sess.tinder.queue.unshift(cand);
+                if (sess.tinder.lastDislikedCandidate?.id === cand.id) sess.tinder.lastDislikedCandidate = null;
+                state.activeTab = 'swipe';
+                saveSettings();
+                notifyToast(`«${cand.name}» возвращён в колоду Свайпов!`);
+            }
+            return renderWindow();
+        }
+        if (act === 'edit-cand') {
+            state.viewingCandRef = null;
+            state.editingCandRef = { pool: btn.dataset.pool, idx: Number(btn.dataset.idx) };
+            return renderWindow();
+        }
+        if (act === 'close-cand-edit') {
+            state.editingCandRef = null;
+            return renderWindow();
+        }
+        if (act === 'save-cand-edit') {
+            saveEditedCandidateFields(sess);
+            state.editingCandRef = null;
+            notifyToast('Изменения анкеты сохранены.');
+            return renderWindow();
+        }
+        if (act === 'save-cand-and-restore') {
+            const ref = state.editingCandRef;
+            const cand = saveEditedCandidateFields(sess);
+            if (cand && ref?.pool === 'passed') {
+                sess.tinder.passed.splice(ref.idx, 1);
+                sess.tinder.queue.unshift(cand);
+                state.activeTab = 'swipe';
+                saveSettings();
+            }
+            state.editingCandRef = null;
+            return renderWindow();
+        }
+        if (act === 'save-cand-and-build') {
+            const cand = saveEditedCandidateFields(sess);
+            state.editingCandRef = null;
+            if (cand) await expandCandidateIntoFullCard(sess, cand, cfg.transportMode);
+            return;
+        }
+        if (act === 'dismiss-reject-pop') {
+            sess.tinder.lastDislikedCandidate = null;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'quick-ban-tag') {
+            const tg = String(btn.dataset.tag || '').trim();
+            if (tg) {
+                sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', tg, ', ');
+                syncLiveIntakeIndicatorsInDom(win, sess);
+                saveSettings();
+            }
+            return renderWindow();
+        }
+        if (act === 'remove-antitag') {
+            sess.tinder.dislikedTags.splice(Number(btn.dataset.idx), 1);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'remove-antinote') {
+            sess.tinder.dislikedNotes.splice(Number(btn.dataset.idx), 1);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'refresh-roster') {
+            await withBusy('Обновляем список карточек и Лорбуков', async (signal) => {
+                await refreshRosterData(signal);
+                notifyToast(`Карточек: ${state.rosterChars.length}, Лорбуков: ${state.worldNames.length}`);
+            }, { taskType: 'roster', cancellable: true });
+            return;
+        }
+        if (act === 'open-codex-forge') {
+            if (!detectPocketCodex()) {
+                notifyToast('Pocket Codex & Forge сейчас не активен.', true);
+                return;
+            }
+            const c = sess.card || {};
+            let coverDataUrl = '';
+            try {
+                const resolvedAv = await resolveEntityAvatarUrlAsync(c);
+                if (resolvedAv && resolvedAv.startsWith('data:image/')) {
+                    coverDataUrl = resolvedAv;
+                }
+            } catch {}
+            const handoffCard = {
+                name: String(c.name || '').trim(),
+                description: String(c.description || '').trim(),
+                personality: String(c.personality || '').trim(),
+                scenario: String(c.scenario || '').trim(),
+                first_mes: String(c.first_mes || '').trim(),
+                mes_example: String(c.mes_example || '').trim(),
+                world: String(c.world || '').trim(),
+                sourceAvatarId: String(c.sourceAvatarId || '').trim(),
+                coverDataUrl,
+            };
+            closeForgeDialog();
+            openPocketCodexForge(handoffCard);
+            return;
+        }
+
+        // SWIPE DECK ACTIONS
+        if (act === 'gen-tinder') {
+            await triggerTinderBatchGeneration(sess, cfg);
+            return;
+        }
+        if (act === 'gen-cand-art') {
+            const cur = sess.tinder.queue[0];
+            if (cur) triggerCandidateArtInBackground(cur, true);
+            return;
+        }
+        if (act === 'stop-cand-art') {
+            const specificId = String(btn.dataset.id || '').trim();
+            const idsToStop = specificId ? [specificId] : [...state.loadingArtIds];
+            for (const cid of idsToStop) {
+                const st = state.artStatuses.get(cid);
+                if (st?.timerId) clearInterval(st.timerId);
+                const ctl = state.artAborts.get(cid);
+                state.artStatuses.delete(cid);
+                state.loadingArtIds.delete(cid);
+                state.artAborts.delete(cid);
+                state.artErrors.delete(cid);
+                try { ctl?.abort(new Error('Art cancelled by user')); } catch {}
+            }
+            notifyToast('Генерация арта остановлена.');
+            return renderWindow();
+        }
+        if (act === 'tinder-dislike') return triggerAnimatedSwipeDecision('dislike');
+        if (act === 'tinder-like') return triggerAnimatedSwipeDecision('like');
+        if (act === 'tinder-expand-now') {
+            const cur = sess.tinder.queue.shift();
+            if (!cur) return;
+            sess.tinder.liked.unshift(cur);
+            if (sess.tinder.liked.length > MAX_LIKED_CANDIDATES) sess.tinder.liked.length = MAX_LIKED_CANDIDATES;
+            await expandCandidateIntoFullCard(sess, cur, cfg.transportMode);
+            return;
+        }
+        if (act === 'expand-liked') {
+            const cand = sess.tinder.liked[Number(btn.dataset.idx)];
+            if (cand) await expandCandidateIntoFullCard(sess, cand, cfg.transportMode);
+            return;
+        }
+        if (act === 'expand-passed') {
+            const cand = sess.tinder.passed[Number(btn.dataset.idx)];
+            if (cand) await expandCandidateIntoFullCard(sess, cand, cfg.transportMode);
+            return;
+        }
+        if (act === 'del-liked') {
+            const removed = sess.tinder.liked.splice(Number(btn.dataset.idx), 1)[0];
+            if (removed?.id) {
+                clearDanglingCandidateRefs(sess, `liked:${removed.id}`);
+            }
+            saveSettings();
+            renderWindow();
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            return;
+        }
+        if (act === 'del-passed') {
+            sess.tinder.passed.splice(Number(btn.dataset.idx), 1);
+            saveSettings();
+            renderWindow();
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            return;
+        }
+
+        // BLITZ ACTIONS (SELECTABLE QUESTION COUNT)
+        if (act === 'set-blitz-count') {
+            if (sess.frozen) return;
+            const cnt = Number(btn.dataset.count) || 10;
+            sess.blitz.questionCount = Math.min(25, Math.max(3, cnt));
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'gen-blitz-10') {
+            const domTopic = win.querySelector('input[data-blitz="topic"]');
+            if (domTopic) sess.blitz.topic = domTopic.value;
+            const targetCnt = Math.min(25, Math.max(3, Number(sess.blitz.questionCount) || 10));
+            await withBusy(`Готовим список из ${targetCnt} вопросов Блиц-теста`, async (signal) => {
+                const req = buildBlitzQuestionsRequest(sess, -1, cfg.transportMode);
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                const qs = parseBlitzQuestionsResponse(raw);
+                if (!qs.length) throw new Error('Не удалось разобрать список вопросов.');
+                sess.blitz.questions = qs.slice(0, targetCnt);
+                saveSettings();
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'blitz-skip') {
+            const q = sess.blitz.questions[Number(btn.dataset.idx)];
+            if (q) {
+                q.skipped = !q.skipped;
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'blitz-pick-opt') {
+            const q = sess.blitz.questions[Number(btn.dataset.idx)];
+            const optVal = q?.options?.[Number(btn.dataset.optIdx)];
+            if (q && optVal) {
+                if (!Array.isArray(q.selectedOptions)) q.selectedOptions = [];
+                const i = q.selectedOptions.indexOf(optVal);
+                if (i >= 0) q.selectedOptions.splice(i, 1);
+                else q.selectedOptions.push(optVal);
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'blitz-regen-one') {
+            const domTopic = win.querySelector('input[data-blitz="topic"]');
+            if (domTopic) sess.blitz.topic = domTopic.value;
+            const idx = Number(btn.dataset.idx);
+            await withBusy(`Меняем вопрос #${idx + 1}`, async (signal) => {
+                const req = buildBlitzQuestionsRequest(sess, idx, cfg.transportMode);
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                const qs = parseBlitzQuestionsResponse(raw);
+                if (!qs[0]) throw new Error('Не удалось получить новый вопрос.');
+                sess.blitz.questions[idx] = qs[0];
+                saveSettings();
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'build-from-blitz') {
+            const domTopic = win.querySelector('input[data-blitz="topic"]');
+            if (domTopic) sess.blitz.topic = domTopic.value;
+            win.querySelectorAll('input[data-blitz-ans]').forEach((inp) => {
+                const qIdx = Number(inp.dataset.blitzAns);
+                if (sess.blitz.questions[qIdx]) {
+                    sess.blitz.questions[qIdx].answer = inp.value;
+                }
+            });
+            const seedHit = resolveBlitzSeedCandidate(sess);
+            const seedEntity = seedHit?.entity || null;
+            const answered = sess.blitz.questions
+                .map((q, i) => {
+                    const dec = formatQuestionUserDecision(q);
+                    return dec ? `Q${i + 1}: ${q.question}\nA${i + 1}: ${dec}` : '';
+                })
+                .filter(Boolean)
+                .join('\n\n');
+
+            const blitzConceptInsp = (seedEntity && seedHit?.source !== 'concept' && seedHit?.ref)
+                ? buildConceptInspirationBlock(sess, seedHit.ref)
+                : '';
+            const brief = seedEntity
+                ? [
+                    `[BASE CHARACTER DOSSIER FROM ${seedHit.source === 'gacha' ? 'GACHA' : 'TINDER'} — MANDATORY SUBJECT, KEEP THIS EXACT PERSON, NAME & APPEARANCE]`,
+                    buildCleanBriefFromEntity(seedEntity),
+                    blitzConceptInsp ? `\n${blitzConceptInsp}` : '',
+                    sess.blitz.topic ? `\n[ADDITIONAL FOCUS]: ${sess.blitz.topic}` : '',
+                    answered ? `\n[USER BLITZ ANSWERS DEEPENING "${seedEntity.name}" — MANDATORY CANON]\n${answered}` : '',
+                ].filter(Boolean).join('\n')
+                : [
+                    `[BLITZ QUESTIONNAIRE TOPIC]`,
+                    sess.blitz.topic || 'Character & Story Design',
+                    answered
+                        ? `\n[USER BLITZ ANSWERS — MANDATORY CANON (Incorporate EVERY checked option and custom answer below faithfully; creatively fill in any skipped angles)]\n${answered}`
+                        : `\nSynthesize creatively from Topic & Intake.`,
+                ].join('\n');
+
+            const busyLabel = seedEntity
+                ? `Собираем полную карточку «${seedEntity.name}» по ответам Блица`
+                : 'Собираем карточку в слот «Блиц»';
+
+            await withBusy(busyLabel, async (signal) => {
+                const bMode = resolveBlitzEffectiveSourceMode(sess);
+                const blitzCtxMode = bMode === 'gacha' ? 'gacha' : 'blitz';
+                const useBlitzIntake = bMode !== 'none';
+                const liveSrcForBlitz = (seedEntity && (seedEntity.singleSheet || Array.isArray(seedEntity.seriesFrames)))
+                    ? resolveLiveSourceEntityForConcept(sess, seedEntity)
+                    : seedEntity;
+                const inheritedImgPrompt = String(liveSrcForBlitz?.imagePrompt || seedEntity?.imagePrompt || '').trim();
+                const portraitEnt = seedEntity ? resolveHeroTruePortraitEntity(sess, seedEntity) : null;
+                const seedMediaUrl = portraitEnt ? resolveEntityAvatarUrl(portraitEnt) : '';
+                const req = buildFullCardRequest(sess, brief, cfg.transportMode, {
+                    modeContext: useBlitzIntake ? blitzCtxMode : 'architect',
+                    useIntake: useBlitzIntake,
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    customFormats: cfg.customCardFormats,
+                    skipImagePrompt: Boolean(seedEntity),
+                });
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                const parsed = parseFullCardResponse(
+                    raw,
+                    cfg.transportMode,
+                    sess.intake.playerNameMode || 'macro',
+                    { fallbackName: seedEntity?.name || '', maxAltGreetings: sess.intake.altGreetingsCount },
+                );
+                const built = createCardStateFromGeneratedDraft(parsed, {
+                    avatarId: '',
+                    fallbackName: seedEntity?.name || '',
+                    fallbackImagePrompt: inheritedImgPrompt,
+                });
+                if (seedMediaUrl) {
+                    await assignEntityMediaWithFallback(built, seedMediaUrl, '');
+                    built.avatarDirty = true;
+                    if (portraitEnt?.croppedAspect) built.croppedAspect = portraitEnt.croppedAspect;
+                    if (portraitEnt?.artNaturalRatio) built.artNaturalRatio = portraitEnt.artNaturalRatio;
+                }
+                const targetSlot = seedHit?.source === 'tinder'
+                    ? 'swipe'
+                    : (seedHit?.source === 'gacha'
+                        ? 'gacha'
+                        : (seedHit?.source === 'concept'
+                            ? 'concept'
+                            : (seedHit?.source === 'photo' ? 'photo' : 'blitz')));
+                assignCardIntoSessionSlot(sess, targetSlot, built);
+                if (targetSlot !== 'blitz' && sess.cardSlots) {
+                    const blitzClone = structuredClone(built);
+                    blitzClone.avatarId = '';
+                    blitzClone.originalAvatarId = '';
+                    blitzClone.avatarDataUrl = '';
+                    const bImg = resolveEntityAvatarUrl(built);
+                    if (bImg) await assignEntityMediaWithFallback(blitzClone, bImg, '');
+                    sess.cardSlots.blitz = blitzClone;
+                }
+                state.lastOverwriteAlert = null;
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                state.activeTab = 'editor';
+                state.editorSubTab = 'main';
+                saveSettings();
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+
+        // CARD V2 AI REGENERATION & SURGICAL ANTI-SLOP REFINEMENT (DUAL PROMPTS)
+        if (act === 'set-card-refine-mode') {
+            state.cardRefineMode = btn.dataset.rmode === 'full_regen' ? 'full_regen' : 'surgical';
+            return renderWindow();
+        }
+        if (act === 'toggle-card-refine-art') {
+            state.cardRefineUpdateArt = !Boolean(state.cardRefineUpdateArt);
+            return renderWindow();
+        }
+        if (act === 'jump-to-slot-editor') {
+            syncSessionActiveSlot(sess, btn.dataset.slot || 'architect');
+            state.activeTab = 'editor';
+            state.editorSubTab = 'main';
+            return renderWindow();
+        }
+        if (act === 'undo-card-ai-refine') {
+            if (sess.frozen) return;
+            const slotKey = btn.dataset.slot || sess.activeCardSlot || 'architect';
+            const undoKey = `${sess.id}:${slotKey}`;
+            const prevSnap = state.cardUndoSnapshots.get(undoKey);
+            if (!prevSnap) return;
+            assignCardIntoSessionSlot(sess, slotKey, structuredClone(prevSnap));
+            state.cardUndoSnapshots.delete(undoKey);
+            saveSettings();
+            notifySuccessToast(tx('Возвращён предыдущий вариант карточки до правки ИИ!', 'Restored previous card version before AI edit!'));
+            return renderWindow();
+        }
+        if (act === 'run-card-ai-refine') {
+            if (sess.frozen) return;
+            const domRefineTxt = win.querySelector('textarea[data-card-refine-prompt]');
+            if (domRefineTxt) state.cardRefinePrompt = domRefineTxt.value;
+            const domScopeSel = win.querySelector('select[data-card-refine-scope]');
+            if (domScopeSel && domScopeSel.value) state.cardRefineScope = domScopeSel.value;
+            const domBlitzTopic = win.querySelector('input[data-blitz="topic"]');
+            if (domBlitzTopic) sess.blitz.topic = domBlitzTopic.value;
+            win.querySelectorAll('input[data-blitz-ans]').forEach((inp) => {
+                const qIdx = Number(inp.dataset.blitzAns);
+                if (sess.blitz.questions[qIdx]) sess.blitz.questions[qIdx].answer = inp.value;
+            });
+
+            const slotKey = btn.dataset.slot || sess.activeCardSlot || 'architect';
+            const originKind = btn.dataset.origin || 'idea';
+            syncSessionActiveSlot(sess);
+            const curCard = sess.cardSlots?.[slotKey] || sess.card;
+            if (!curCard || (!curCard.name && !curCard.description && !curCard.first_mes)) {
+                notifyToast(tx('Сначала соберите базовый черновик карточки.', 'Build an initial card draft first.'), true);
+                return;
+            }
+
+            const rMode = state.cardRefineMode === 'full_regen' ? 'full_regen' : 'surgical';
+            const instruction = String(state.cardRefinePrompt || '').trim();
+            if (rMode === 'surgical' && !instruction) {
+                notifyToast(
+                    tx(
+                        'Впишите, какой пункт или фразу исправить (или переключите на «2. Полностью заново»).',
+                        'Enter what point or phrasing to fix (or switch to "2. Full Rewrite").',
+                    ),
+                    true,
+                );
+                return;
+            }
+
+            const undoKey = `${sess.id}:${slotKey}`;
+            const preEditSnapshot = structuredClone(curCard);
+            const scope = state.cardRefineScope || 'auto';
+            const updateArt = Boolean(state.cardRefineUpdateArt);
+
+            if (rMode === 'surgical') {
+                await withBusy(tx(`Точечная ИИ-правка «${curCard.name || 'Карточки'}»`, `Surgical AI fix on "${curCard.name || 'Card'}"`), async (signal) => {
+                    const req = buildSurgicalCardEditRequest(sess, curCard, instruction, {
+                        scope,
+                        updateArtPrompt: updateArt,
+                        mode: cfg.transportMode,
+                        safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    });
+                    const raw = await runLlmGeneration({
+                        ...req,
+                        transportMode: cfg.transportMode,
+                        presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                        stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                        signal,
+                    });
+                    const parsed = parseFullCardResponse(
+                        raw,
+                        cfg.transportMode,
+                        sess.intake.playerNameMode || 'macro',
+                        { fallbackName: curCard.name || 'Character' },
+                    );
+                    const updatedCard = applySurgicalCardEditResult(curCard, parsed, {
+                        scope,
+                        updateArtPrompt: updateArt,
+                    });
+                    for (const f of ['name', 'description', 'personality', 'scenario', 'first_mes', 'alternate_greetings', 'mes_example', 'system_prompt', 'post_history_instructions', 'creator_notes', 'tags', 'imagePrompt']) {
+                        if (JSON.stringify(updatedCard[f]) !== JSON.stringify(curCard[f])) {
+                            markCardFieldDirty(updatedCard, f);
+                        }
+                    }
+                    state.cardUndoSnapshots.set(undoKey, preEditSnapshot);
+                    assignCardIntoSessionSlot(sess, slotKey, updatedCard);
+                    state.activeTab = 'editor';
+                    if (scope === 'first_mes') state.profileOpenCards.first_mes = true;
+                    else if (scope === 'personality_scenario') {
+                        state.profileOpenCards.personality = true;
+                        state.profileOpenCards.scenario = true;
+                    } else if (scope === 'mes_example') state.profileOpenCards.mes_example = true;
+                    else if (scope === 'description') state.profileOpenCards.description = true;
+                    saveSettings();
+                    notifySuccessToast(tx('Точечная правка применена с сохранением целостности карточки!', 'Surgical edit applied while preserving card integrity!'));
+                }, { taskType: 'llm', cancellable: true });
+                return;
+            }
+
+            // rMode === 'full_regen': Complete fresh regeneration from scratch honoring user feedback!
+            await withBusy(tx(`Полная пересборка «${curCard.name || 'Карточки'}» с учётом правок`, `Full fresh rewrite of "${curCard.name || 'Card'}"`), async (signal) => {
+                const chosenAuAvatar = originKind === 'au_rework'
+                    ? String(sess.rework?.sourceAvatar || curCard.sourceAvatarId || '').trim()
+                    : '';
+
+                if (originKind === 'au_rework' && chosenAuAvatar) {
+                    const { fullChar, rawCardObject, snapshotHash } = await fetchFullTavernCharacter(chosenAuAvatar, { signal });
+                    const baseState = createCardStateFromTavernChar(fullChar);
+                    const req = buildFullCardRegenerateRequest(sess, curCard, instruction, {
+                        originKind: 'au_rework',
+                        sourceCard: baseState,
+                        mode: cfg.transportMode,
+                        safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                        customFormats: cfg.customCardFormats,
+                    });
+                    const raw = await runLlmGeneration({
+                        ...req,
+                        transportMode: cfg.transportMode,
+                        presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                        stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                        signal,
+                    });
+                    const parsed = parseFullCardResponse(
+                        raw,
+                        cfg.transportMode,
+                        sess.intake.playerNameMode || 'macro',
+                        { fallbackName: baseState.name, maxAltGreetings: sess.intake.altGreetingsCount },
+                    );
+                    const rebuiltAu = applyReworkResultToTavernBase(baseState, parsed, {
+                        avatarId: curCard.avatarId || '',
+                        sourceAvatarId: chosenAuAvatar,
+                        snapshotHash,
+                        rawCardObject,
+                        inheritLorebook: Boolean(sess.rework?.inheritLorebook),
+                    });
+                    if (curCard.avatarDataUrl) rebuiltAu.avatarDataUrl = curCard.avatarDataUrl;
+                    if (curCard.originalAvatarId) rebuiltAu.originalAvatarId = curCard.originalAvatarId;
+                    if (curCard.croppedAspect) rebuiltAu.croppedAspect = curCard.croppedAspect;
+                    if (curCard.artNaturalRatio) rebuiltAu.artNaturalRatio = curCard.artNaturalRatio;
+                    state.cardUndoSnapshots.set(undoKey, preEditSnapshot);
+                    assignCardIntoSessionSlot(sess, slotKey, rebuiltAu);
+                } else {
+                    const req = buildFullCardRegenerateRequest(sess, curCard, instruction, {
+                        originKind,
+                        useIntake: sess.architect?.useIntake !== false,
+                        updateArtPrompt: updateArt,
+                        mode: cfg.transportMode,
+                        safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                        customFormats: cfg.customCardFormats,
+                    });
+                    const raw = await runLlmGeneration({
+                        ...req,
+                        transportMode: cfg.transportMode,
+                        presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                        stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                        signal,
+                    });
+                    const parsed = parseFullCardResponse(
+                        raw,
+                        cfg.transportMode,
+                        sess.intake.playerNameMode || 'macro',
+                        { fallbackName: curCard.name || '', maxAltGreetings: sess.intake.altGreetingsCount },
+                    );
+                    const rebuiltIdea = createCardStateFromGeneratedDraft(parsed, {
+                        avatarId: curCard.avatarId || '',
+                        fallbackName: curCard.name || '',
+                        fallbackImagePrompt: curCard.imagePrompt || '',
+                    });
+                    if (!updateArt && curCard.imagePrompt) {
+                        rebuiltIdea.imagePrompt = curCard.imagePrompt;
+                    }
+                    if (curCard.avatarDataUrl) rebuiltIdea.avatarDataUrl = curCard.avatarDataUrl;
+                    if (curCard.originalAvatarId) rebuiltIdea.originalAvatarId = curCard.originalAvatarId;
+                    if (curCard.croppedAspect) rebuiltIdea.croppedAspect = curCard.croppedAspect;
+                    if (curCard.artNaturalRatio) rebuiltIdea.artNaturalRatio = curCard.artNaturalRatio;
+                    if (curCard.world) rebuiltIdea.world = curCard.world;
+                    state.cardUndoSnapshots.set(undoKey, preEditSnapshot);
+                    assignCardIntoSessionSlot(sess, slotKey, rebuiltIdea);
+                }
+
+                state.activeTab = 'editor';
+                state.editorSubTab = 'main';
+                saveSettings();
+                notifySuccessToast(tx('Карточка полностью пересобрана с учётом ваших правок!', 'Card completely regenerated with your feedback!'));
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+
+        // CREATE / AU REWORK ACTIONS (with FULL unshallowed character loading & strict A/B base isolation — fixes NMF-002 & P1-A!)
+        if (act === 'set-arch-intake') {
+            if (sess.frozen) return;
+            sess.architect.useIntake = btn.dataset.val !== '0';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'build-from-architect') {
+            const withIntake = sess.architect.useIntake !== false;
+            await withBusy(withIntake ? 'Собираем карточку (Задумка + Анкета)' : 'Собираем карточку по чистой задумке', async (signal) => {
+                const req = buildFullCardRequest(sess, sess.architect.freeConcept, cfg.transportMode, {
+                    modeContext: 'architect',
+                    useIntake: withIntake,
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    customFormats: cfg.customCardFormats,
+                });
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                const parsed = parseFullCardResponse(
+                    raw,
+                    cfg.transportMode,
+                    sess.intake.playerNameMode || 'macro',
+                    { maxAltGreetings: sess.intake.altGreetingsCount },
+                );
+                assignCardIntoSessionSlot(sess, 'architect', createCardStateFromGeneratedDraft(parsed));
+                state.lastOverwriteAlert = null;
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                state.activeTab = 'editor';
+                state.editorSubTab = 'main';
+                saveSettings();
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+
+        // AU REWORK QUIZ ACTIONS
+        if (act === 'set-au-q-count') {
+            if (sess.frozen) return;
+            const cnt = Number(btn.dataset.count) || 5;
+            sess.rework.questionCount = Math.min(20, Math.max(3, cnt));
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'clear-create-desk') {
+            if (sess.frozen) return;
+            const subMode = sess.architect?.subMode || 'idea';
+            if (subMode === 'rework') {
+                sess.rework.sourceAvatar = '';
+                sess.rework.targetSettingEra = '';
+                sess.rework.moodTone = '';
+                sess.rework.encounterIdea = '';
+                sess.rework.questions = [];
+            } else {
+                sess.architect.freeConcept = '';
+            }
+            state.resetScrollAndSpoilersOnce = true;
+            saveSettings();
+            notifySuccessToast(tx('Стол очищен под нового персонажа.', 'Desk cleared for a new character.'));
+            return renderWindow();
+        }
+        if (act === 'clear-au-questions') {
+            sess.rework.questions = [];
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'clear-blitz-all') {
+            if (sess.frozen) return;
+            sess.blitz.questions = [];
+            sess.blitz.topic = '';
+            state.resetScrollAndSpoilersOnce = true;
+            saveSettings();
+            notifyToast(tx('Блиц-опрос очищен.', 'Blitz quiz cleared.'));
+            return renderWindow();
+        }
+        if (act === 'reset-blitz-answers') {
+            if (sess.frozen) return;
+            for (const q of (sess.blitz.questions || [])) {
+                q.selectedOptions = [];
+                q.answer = '';
+                q.skipped = false;
+            }
+            saveSettings();
+            notifyToast(tx('Все ответы в Блице сброшены.', 'All Blitz answers reset.'));
+            return renderWindow();
+        }
+        if (act === 'au-q-skip') {
+            const q = sess.rework.questions?.[Number(btn.dataset.idx)];
+            if (q) {
+                q.skipped = !q.skipped;
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'au-q-pick-opt') {
+            const q = sess.rework.questions?.[Number(btn.dataset.idx)];
+            const optVal = q?.options?.[Number(btn.dataset.optIdx)];
+            if (q && optVal) {
+                if (!Array.isArray(q.selectedOptions)) q.selectedOptions = [];
+                const i = q.selectedOptions.indexOf(optVal);
+                if (i >= 0) q.selectedOptions.splice(i, 1);
+                else q.selectedOptions.push(optVal);
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'gen-au-questions' || act === 'au-q-regen-one') {
+            const domAvatarSel = win.querySelector('select[data-rework="sourceAvatar"]');
+            if (domAvatarSel && domAvatarSel.value && !sess.rework.sourceAvatar) {
+                sess.rework.sourceAvatar = domAvatarSel.value;
+            }
+            const domEraInp = win.querySelector('input[data-rework="targetSettingEra"]');
+            if (domEraInp && domEraInp.value && !sess.rework.targetSettingEra) {
+                sess.rework.targetSettingEra = domEraInp.value;
+            }
+            const chosenAvatar = String(sess.rework.sourceAvatar || '').trim();
+            if (!chosenAvatar) {
+                notifyToast('Сначала выберите исходную карточку персонажа.', true);
+                return;
+            }
+            if (!String(sess.rework.targetSettingEra || sess.intake.settingEra || '').trim()) {
+                notifyToast('Укажите новую вселенную / эпоху (например: Мафия 1940-х).', true);
+                return;
+            }
+            const singleIdx = act === 'au-q-regen-one' ? Number(btn.dataset.idx) : -1;
+            const targetCnt = Math.min(20, Math.max(3, Number(sess.rework.questionCount) || 5));
+            const label = singleIdx >= 0
+                ? `Меняем вопрос переноса #${singleIdx + 1}`
+                : `Анализируем карточку и готовим ${targetCnt} вопр. по переносу`;
+
+            await withBusy(label, async (signal) => {
+                const { fullChar } = await fetchFullTavernCharacter(chosenAvatar, { signal });
+                const baseState = createCardStateFromTavernChar(fullChar);
+                const req = buildAuReworkQuestionsRequest(sess, baseState, singleIdx, cfg.transportMode);
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                const qs = parseBlitzQuestionsResponse(raw);
+                if (!qs.length) throw new Error('Не удалось получить вопросы по переносу.');
+                if (!Array.isArray(sess.rework.questions)) sess.rework.questions = [];
+                if (singleIdx >= 0 && qs[0]) {
+                    sess.rework.questions[singleIdx] = qs[0];
+                } else {
+                    sess.rework.questions = qs.slice(0, targetCnt);
+                }
+                saveSettings();
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+
+        if (act === 'toggle-rework-lorebook') {
+            if (sess.frozen) return;
+            sess.rework.inheritLorebook = !Boolean(sess.rework.inheritLorebook);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'load-char-to-editor' || act === 'run-rework') {
+            const domAvatarSel = win.querySelector('select[data-rework="sourceAvatar"]');
+            if (domAvatarSel && domAvatarSel.value && !sess.rework.sourceAvatar) {
+                sess.rework.sourceAvatar = domAvatarSel.value;
+            }
+            const domEraInp = win.querySelector('input[data-rework="targetSettingEra"]');
+            if (domEraInp && domEraInp.value && !sess.rework.targetSettingEra) {
+                sess.rework.targetSettingEra = domEraInp.value;
+            }
+            const domModeSel = win.querySelector('select[data-rework="reworkMode"]');
+            if (domModeSel && domModeSel.value) {
+                sess.rework.reworkMode = domModeSel.value;
+            }
+            const chosenAvatar = String(sess.rework.sourceAvatar || '').trim();
+            if (!chosenAvatar) {
+                notifyToast('Сначала выберите карточку из списка.', true);
+                return;
+            }
+
+            if (act === 'load-char-to-editor') {
+                await withBusy('Загружаем полную карточку из SillyTavern', async (signal) => {
+                    const { fullChar } = await fetchFullTavernCharacter(chosenAvatar, { signal });
+                    let previewAvatarId = '';
+                    let naturalRatio = 0;
+                    try {
+                        const srcDataUrl = await urlToDataUrl(`/characters/${encodeURIComponent(chosenAvatar)}`, signal);
+                        const dims = await probeImageDimensionsFromDataUrl(srcDataUrl);
+                        if (dims.w && dims.h) naturalRatio = dims.w / dims.h;
+                        previewAvatarId = await saveMediaDataUrl(srcDataUrl);
+                    } catch {
+                        previewAvatarId = '';
+                    }
+                    const nextCard = createCardStateFromTavernChar(fullChar, { avatarId: previewAvatarId });
+                    if (naturalRatio > 0) nextCard.artNaturalRatio = naturalRatio;
+                    assignCardIntoSessionSlot(sess, 'manual', nextCard);
+                    state.lastOverwriteAlert = null;
+                    await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                    state.activeTab = 'editor';
+                    state.editorSubTab = 'main';
+                    saveSettings();
+                }, { taskType: 'load', cancellable: true });
+                return;
+            }
+
+            await withBusy('Загружаем полную карточку и переносим в новую вселенную', async (signal) => {
+                const { fullChar, rawCardObject, snapshotHash } = await fetchFullTavernCharacter(chosenAvatar, { signal });
+                const baseState = createCardStateFromTavernChar(fullChar);
+                let previewAvatarId = '';
+                let rwNaturalRatio = 0;
+                try {
+                    const srcDataUrl = await urlToDataUrl(`/characters/${encodeURIComponent(chosenAvatar)}`, signal);
+                    const rwDims = await probeImageDimensionsFromDataUrl(srcDataUrl);
+                    if (rwDims.w && rwDims.h) rwNaturalRatio = rwDims.w / rwDims.h;
+                    previewAvatarId = await saveMediaDataUrl(srcDataUrl);
+                } catch {
+                    previewAvatarId = '';
+                }
+
+                const req = buildReworkCardRequest(sess, {
+                    name: baseState.name,
+                    description: baseState.description,
+                    personality: baseState.personality,
+                    scenario: baseState.scenario,
+                    first_mes: baseState.first_mes,
+                    mes_example: baseState.mes_example,
+                    system_prompt: baseState.system_prompt,
+                    post_history_instructions: baseState.post_history_instructions,
+                }, cfg.transportMode, {
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    customFormats: cfg.customCardFormats,
+                });
+
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                const parsed = parseFullCardResponse(
+                    raw,
+                    cfg.transportMode,
+                    sess.intake.playerNameMode || 'macro',
+                    { fallbackName: baseState.name, maxAltGreetings: sess.intake.altGreetingsCount }
+                );
+                // Strictly applies parsed result onto baseState of chosen character A — NEVER reads previous sess.card B! (fixes P1-A)
+                const reBuilt = applyReworkResultToTavernBase(baseState, parsed, {
+                    avatarId: previewAvatarId,
+                    sourceAvatarId: chosenAvatar,
+                    snapshotHash,
+                    rawCardObject,
+                    inheritLorebook: Boolean(sess.rework.inheritLorebook),
+                });
+                if (rwNaturalRatio > 0) reBuilt.artNaturalRatio = rwNaturalRatio;
+                assignCardIntoSessionSlot(sess, 'architect', reBuilt);
+                state.lastOverwriteAlert = null;
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                state.activeTab = 'editor';
+                state.editorSubTab = 'main';
+                saveSettings();
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+
+        // PROFILE EDITOR ACTIONS
+        if (act === 'clear-avatar') {
+            sess.card.avatarId = '';
+            sess.card.originalAvatarId = '';
+            sess.card.croppedAspect = '';
+            sess.card.artNaturalRatio = 0;
+            sess.card.avatarDataUrl = '';
+            delete sess.card._nmfEmergencyInlineTs;
+            state.unseenArtIds.delete(sess.id + ':' + sess.activeCardSlot);
+            sess.card.avatarDirty = true;
+            state.editorArtError = '';
+            saveSettings();
+            renderWindow();
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            return;
+        }
+        if (act === 'stop-editor-art') {
+            const ctl = state.editorArtAbort;
+            if (state.editorArtStatus?.timerId) clearInterval(state.editorArtStatus.timerId);
+            state.editorArtAbort = null;
+            state.editorArtLoading = false;
+            state.editorArtStatus = null;
+            state.editorArtError = '';
+            try { ctl?.abort(new Error('Editor art cancelled by user')); } catch {}
+            notifyToast('Генерация арта остановлена.');
+            return renderWindow();
+        }
+        if (act === 'gen-editor-art') {
+            if (state.editorArtLoading || !tryAcquireArtTapLock()) return;
+            const targetSess = sess;
+            const targetCard = sess.card;
+            const targetSlot = sess.activeCardSlot;
+            state.unseenArtIds.delete(targetSess.id + ':' + targetSlot);
+            const ctl = new AbortController();
+            const edStatus = {
+                stage: 'Подготовка генерации',
+                detail: 'Инициализация запроса...',
+                attempt: 1,
+                maxAttempts: 0,
+                providerLabel: '',
+                elapsedSec: 0,
+                timerId: null,
+            };
+            edStatus.timerId = setInterval(() => {
+                edStatus.elapsedSec += 1;
+                if (/^Генерация|^Повтор генерации/.test(edStatus.stage) && /^Отправка запроса/.test(edStatus.detail) && edStatus.elapsedSec >= 3) {
+                    edStatus.detail = edStatus.elapsedSec >= 10
+                        ? `Сервер рендерит кадр · запрос активен (${edStatus.elapsedSec}с)...`
+                        : `Запрос отправлен · ждём ответ сервера (${edStatus.elapsedSec}с)...`;
+                }
+                syncEditorArtStatusDom();
+            }, 1000);
+
+            state.editorArtError = '';
+            state.artVisualizerMinimized = false;
+            state.editorArtStatus = edStatus;
+            state.editorArtLoading = true;
+            state.editorArtAbort = ctl;
+            renderWindow();
+            try {
+                const p = sanitizeSafeFandomVisualPrompt(targetCard.imagePrompt, targetCard, Boolean(cfg.safeFandomArtPrompt));
+                const refOpts = await buildPortraitRefOptions(
+                    targetSess,
+                    cfg,
+                    `${targetCard.name || ''} ${targetCard.tags || ''} ${targetSess.intake?.fandomName || ''}`,
+                    null,
+                    targetCard,
+                );
+                const dataUrl = await generateCharacterPortrait(p, {
+                    imageSource: cfg.imageSource,
+                    imageProfileId: cfg.imageProfileId,
+                    imageStyleId: cfg.imageStyleId,
+                    styleWrapMode: cfg.styleWrapMode || 'plain_prefix',
+                    imageNegativeId: cfg.imageNegativeId || '',
+                    imageCustomNegative: cfg.imageCustomNegative || '',
+            stSdCustomStyle: cfg.stSdCustomStyle || '',
+            stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
+                    aspectRatio: resolveEffectiveGenerationAspect(
+                        cfg.imageAspectRatio || 'native',
+                        getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId).supportedIds,
+                    ),
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    ...refOpts,
+                    signal: ctl.signal,
+                    onStatus: (info) => {
+                        edStatus.stage = info.stage || edStatus.stage;
+                        edStatus.detail = info.detail || edStatus.detail;
+                        edStatus.attempt = info.attempt || edStatus.attempt;
+                        edStatus.maxAttempts = info.maxAttempts || edStatus.maxAttempts;
+                        if (info.providerLabel) edStatus.providerLabel = info.providerLabel;
+                        syncEditorArtStatusDom();
+                    },
+                });
+                if (ctl.signal.aborted) return;
+                targetCard.originalAvatarId = '';
+                targetCard.croppedAspect = '';
+                const edDims = await probeImageDimensionsFromDataUrl(dataUrl);
+                if (edDims.w && edDims.h) targetCard.artNaturalRatio = edDims.w / edDims.h;
+                state.unseenArtIds.add(targetSess.id + ':' + targetSlot);
+                const mediaRes = await assignEntityMediaWithFallback(targetCard, dataUrl, targetCard.avatarId || '');
+                targetCard.avatarDirty = true;
+                markCardFieldDirty(targetCard, 'imagePrompt');
+                state.editorArtError = '';
+                saveSettings();
+                if (!mediaRes.durable) {
+                    notifyToast('IndexedDB недоступна: арт удержан в резервном буфере настроек — рекомендуем скачать PNG.', true);
+                }
+            } catch (err) {
+                const msg = ctl.signal.aborted ? 'Генерация арта остановлена вами.' : (err?.message || String(err));
+                state.editorArtError = msg;
+                if (!ctl.signal.aborted) notifyToast(msg, true);
+            } finally {
+                if (edStatus.timerId) clearInterval(edStatus.timerId);
+                state.editorArtStatus = null;
+                state.editorArtLoading = false;
+                state.editorArtAbort = null;
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'add-alt-greeting') {
+            if (!Array.isArray(sess.card.alternate_greetings)) sess.card.alternate_greetings = [];
+            sess.card.alternate_greetings.push('');
+            markCardFieldDirty(sess.card, 'alternate_greetings');
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'del-alt-greeting') {
+            sess.card.alternate_greetings.splice(Number(btn.dataset.idx), 1);
+            markCardFieldDirty(sess.card, 'alternate_greetings');
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'export-png') {
+            try {
+                const avatarUrl = resolveEntityAvatarUrl(sess.card);
+                const blob = await buildCardPngBlob(sess.card, getThemeColor(), {
+                    aspectRatio: resolveCardExportAspectRatio(sess.card, cfg),
+                    cropFocus: cfg.imageCropFocus || 'top',
+                }, avatarUrl);
+                const slug = (sess.card.name || 'Character').trim().replace(/[\\/:*?"<>|]+/g, '_') || 'Character';
+                triggerDownload(blob, `${slug}.png`);
+                notifySuccessToast(`Карточка «${slug}.png» отправлена в Загрузки!`);
+            } catch (err) {
+                notifyToast('Ошибка PNG: ' + err.message, true);
+            }
+            return;
+        }
+        if (act === 'export-json') {
+            try {
+                const v2 = buildV2CardObject(sess.card);
+                const slug = String(v2.data?.name || v2.name || 'Character').trim().replace(/[\\/:*?"<>|]+/g, '_') || 'Character';
+                triggerDownload(new Blob([JSON.stringify(v2, null, 2)], { type: 'application/json' }), `${slug}.json`);
+                notifySuccessToast(`Файл «${slug}.json» отправлен в Загрузки!`);
+            } catch (err) {
+                notifyToast('Ошибка JSON: ' + err.message, true);
+            }
+            return;
+        }
+        if (act === 'save-to-tavern-new') {
+            await withBusy('Сохраняем новую карточку в SillyTavern', async () => {
+                const savedName = sess.card.name || tx('Карточка', 'Card');
+                const avatarUrl = await resolveEntityAvatarUrlAsync(sess.card);
+                await importCardIntoTavern(sess.card, {
+                    avatarDataUrl: avatarUrl,
+                    accentHex: getThemeColor(),
+                    aspectRatio: resolveCardExportAspectRatio(sess.card, cfg),
+                    cropFocus: cfg.imageCropFocus || 'top',
+                });
+                await refreshRosterData();
+                openPostSaveAskPrompt(savedName, 'tavern_new');
+                saveSettings();
+            }, { taskType: 'save', cancellable: false });
+            return;
+        }
+        if (act === 'save-to-tavern-overwrite') {
+            if (!sess.card.sourceAvatarId || !sess.card.sourceLoadedFromTavern) return;
+            const diff = computeCardDiff(sess.card);
+            if (!diff.hasChanges) {
+                notifyToast('В карточке пока нет изменённых полей.');
+                return;
+            }
+            state.overwriteConfirmInfo = {
+                targetAvatar: sess.card.sourceAvatarId,
+                diff,
+                externalWarning: false,
+            };
+            renderWindow();
+        }
+}

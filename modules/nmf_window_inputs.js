@@ -1,0 +1,1047 @@
+import {
+    resolveSimpleLangScenarioId,
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    tx,
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    setActiveBuiltinPromptOverrides,
+    getBuiltinFormatDefaultInstructions,
+    getBuiltinGreetingStyleDefaultPrompt,
+    createDefaultGachaWishPrefs,
+    stripAccidentalLanguageBraces,
+    applyStyleProfileToIntake,
+    createDefaultSession,
+    parseGachaPlusTags,
+    resolveConceptSeedCandidate,
+    createDefaultPhotoLabState,
+    createDefaultConceptLabState,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    markCardFieldDirty,
+    createCardStateFromImportedJson,
+    extractCharaJsonFromPng,
+    getSupportedAspectRatiosForImageConfig,
+    coerceAspectToSupported,
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    resolveEntityAvatarUrl,
+    assignEntityMediaWithFallback,
+    pruneOrphanedMedia,
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    state,
+    esc,
+    countWords,
+    getSettings,
+    saveSettings,
+    scheduleSaveSettings,
+    assignCardIntoSessionSlot,
+    getActiveSession,
+    notifyToast,
+    notifySuccessToast,
+    readLosslessImageFileAsDataUrl,
+    probeImageDimensionsFromDataUrl,
+    refreshLiveTagAssistBoxInDom,
+    resolveEntityFromPoolRef,
+    syncExtSettingsPanel,
+    renderWindow,
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    buildTranslatedAltHintText,
+    syncLiveIntakeIndicatorsInDom,
+    getStoryModeTargetContainer,
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    syncLiveCropperDom,
+    summarizeProfileFieldSub,
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    upsertConceptVaultEntry,
+    resetConceptLabDesk,
+    loadConceptVaultItemIntoWorkspace,
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    handleStudioAndGachaClick,
+} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    handleLabsAndCardsClick,
+} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mx1qkfu4';
+
+const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
+    'save-translation-to-vault',
+    'save-card-to-vault',
+    'save-vault-to-tavern',
+    'load-vault-to-editor',
+    'export-vault-png',
+    'export-png',
+    'save-to-tavern-new',
+    'confirm-overwrite-execute',
+    'apply-art-crop',
+    'restore-uncropped-art',
+    'confirm-sacrifice-ritual',
+    'switch-session',
+    'delete-session',
+]);
+
+export function bindWindowDelegation(win) {
+    const inFlightAsyncActs = new Set();
+
+    win.addEventListener('pointerdown', (e) => {
+        // Prevent keeping keyboard from swallowing chip taps; keep focus when tapping tag suggestion chips!
+        const tagChipEl = e.target?.closest?.('[data-act="pick-tag-suggestion"], [data-act="shuffle-session-tags"]');
+        if (tagChipEl) {
+            e.preventDefault();
+            return;
+        }
+        // Prevent Android virtual-keyboard blur resize from swallowing taps on ANY action button/tab/chip!
+        const actEl = e.target?.closest?.('button[data-act], .nmf-chip[data-act], .nmf-nav-item[data-act], .nmf-icon-btn[data-act], .nmf-home-mode-btn[data-act], .nmf-brand-btn[data-act], .nmf-header-sess-btn[data-act]');
+        if (
+            actEl
+            && typeof document !== 'undefined'
+            && document.activeElement
+            && win.contains(document.activeElement)
+            && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)
+        ) {
+            e.preventDefault();
+            document.activeElement.blur();
+        }
+    });
+
+    win.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target?.id === 'nmf-manual-ban-input') {
+            e.preventDefault();
+            win.querySelector('[data-act="add-manual-ban"]')?.click();
+        }
+        if (e.key === 'Enter' && e.target?.id === 'nmf-home-sess-title-input') {
+            e.preventDefault();
+            win.querySelector('[data-act="save-inline-session-title"]')?.click();
+        }
+        if (e.key === 'Enter' && e.target?.id === 'nmf-style-prof-name-input') {
+            e.preventDefault();
+            win.querySelector('[data-act="save-style-profile-draft"]')?.click();
+        }
+    });
+
+    win.addEventListener('input', (e) => {
+        const el = e.target;
+        const sess = getActiveSession();
+        if (!el || !sess) return;
+        // Let <select> be handled exclusively by 'change' so conditional inputs (e.g. Custom Gender!) ALWAYS render!
+        if (el.tagName === 'SELECT') return;
+
+        if (el.dataset.styleProfDraft === 'name') {
+            state.styleProfileDraftName = el.value;
+            return;
+        }
+        if (el.dataset.cleanLang && sess) {
+            const kind = el.dataset.cleanLang;
+            const clean = stripAccidentalLanguageBraces(el.value);
+            if (kind === 'user') {
+                sess.intake.userLanguage = clean || '{{language}}';
+            } else if (kind === 'card') {
+                sess.intake.cardLanguage = clean || '{{language}}';
+                sess.intake.cardLanguageCustom = '';
+            } else if (kind === 'firstMes') {
+                sess.intake.firstMesLanguage = clean || '{{language}}';
+                sess.intake.firstMesLanguageCustom = '';
+            }
+            const liveHintEl = win.querySelector('#nmf-tr-alt-live-hint');
+            if (liveHintEl) {
+                liveHintEl.textContent = buildTranslatedAltHintText(sess.intake);
+            }
+            scheduleSaveSettings();
+            return;
+        }
+
+        if (el.id === 'nmf-home-sess-title-input') {
+            state.sessionTitleDraft = el.value;
+            return;
+        }
+        if (el.id === 'nmf-manual-ban-input') {
+            state.manualBanDraft = el.value;
+            refreshLiveTagAssistBoxInDom(win, 'manual_ban', el.value, sess, getSettings());
+            return;
+        }
+        if (el.dataset.cfgLive) {
+            const cfg = getSettings();
+            cfg[el.dataset.cfgLive] = el.value;
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.cfgNum) {
+            const cfg = getSettings();
+            const rawN = Math.round(Number(el.value));
+            if (Number.isFinite(rawN) && rawN > 0) {
+                const key = el.dataset.cfgNum;
+                const clamped = key === 'gachaCooldownMinutes'
+                    ? Math.max(5, Math.min(1440, rawN))
+                    : (key === 'gachaMaxPullsPerCycle' ? Math.max(3, Math.min(50, rawN)) : rawN);
+                cfg[key] = clamped;
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.trCustom) {
+            state.translateTargetLang = stripAccidentalLanguageBraces(el.value);
+            return;
+        }
+        if (el.dataset.altCustomIdx !== undefined && sess) {
+            const idx = Number(el.dataset.altCustomIdx);
+            if (!Array.isArray(sess.intake.altGreetingLangs)) sess.intake.altGreetingLangs = [];
+            sess.intake.altGreetingLangs[idx] = stripAccidentalLanguageBraces(el.value) || '__custom__';
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.intake) {
+            const k = el.dataset.intake;
+            sess.intake[k] = el.type === 'number' ? Number(el.value) : el.value;
+            if (k === 'originType') {
+                if (el.value === 'world_sandbox') {
+                    sess.intake.cardFormat = 'world_sandbox';
+                } else if (el.value === 'rpg_gm') {
+                    sess.intake.cardFormat = 'rpg_gm_engine';
+                    sess.intake.greetingStyle = 'rpg_hud';
+                    sess.intake.greetingPov = 'second_gm';
+                } else if (el.value === 'duo_group') {
+                    sess.intake.cardFormat = 'cast_hub';
+                } else if (['world_sandbox', 'rpg_gm_engine'].includes(sess.intake.cardFormat)) {
+                    sess.intake.cardFormat = 'dossier_19';
+                }
+            }
+            if (['customGenres', 'tropesWanted', 'hardBans'].includes(k)) {
+                refreshLiveTagAssistBoxInDom(win, `intake_${k}`, el.value, sess, getSettings());
+            }
+            syncLiveIntakeIndicatorsInDom(win, sess);
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.tinder) {
+            const k = el.dataset.tinder;
+            sess.tinder[k] = (el.type === 'number' || k === 'batchSize' || k === 'passedAntiMatchesCount')
+                ? Number(el.value)
+                : el.value;
+            if (k === 'promptHint') {
+                refreshLiveTagAssistBoxInDom(win, 'tinder_promptHint', el.value, sess, getSettings());
+            }
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.blitz) {
+            sess.blitz[el.dataset.blitz] = el.value;
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.blitzAns !== undefined) {
+            const q = sess.blitz.questions[Number(el.dataset.blitzAns)];
+            if (q) {
+                q.answer = el.value;
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.arch) {
+            sess.architect[el.dataset.arch] = el.value;
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.rework) {
+            const prevAvatar = sess.rework.sourceAvatar;
+            sess.rework[el.dataset.rework] = el.value;
+            if (el.dataset.rework === 'sourceAvatar' && el.value !== prevAvatar) {
+                sess.rework.questions = [];
+                saveSettings();
+                renderWindow();
+                return;
+            }
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.id === 'nmf-fs-field-textarea' && state.fullscreenFieldEditor) {
+            const fs = state.fullscreenFieldEditor;
+            const val = el.value;
+            if (fs.kind === 'alt') {
+                if (!Array.isArray(sess.card.alternate_greetings)) sess.card.alternate_greetings = [];
+                sess.card.alternate_greetings[fs.altIdx] = val;
+                markCardFieldDirty(sess.card, 'alternate_greetings');
+            } else if (fs.kind === 'imagePrompt') {
+                sess.card.imagePrompt = val;
+                markCardFieldDirty(sess.card, 'imagePrompt');
+            } else if (fs.kind === 'intake' && fs.field) {
+                sess.intake[fs.field] = val;
+            } else if (fs.field) {
+                sess.card[fs.field] = val;
+                markCardFieldDirty(sess.card, fs.field);
+                const subNode = win.querySelector(`[data-pcard-sub="${fs.field}"]`);
+                if (subNode) subNode.textContent = summarizeProfileFieldSub(val);
+            }
+            const cntNode = win.querySelector('#nmf-fs-live-counter');
+            if (cntNode) {
+                cntNode.textContent = `${countWords(val)} ${tx('слов', 'words')} · ${val.length} ${tx('симв.', 'chars')}`;
+            }
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.card) {
+            const field = el.dataset.card;
+            sess.card[field] = el.value;
+            markCardFieldDirty(sess.card, field);
+            const subNode = win.querySelector(`[data-pcard-sub="${field}"]`);
+            if (subNode && field !== 'creator_notes') {
+                subNode.textContent = summarizeProfileFieldSub(el.value);
+            }
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.altIdx !== undefined) {
+            const idx = Number(el.dataset.altIdx);
+            if (Array.isArray(sess.card.alternate_greetings)) {
+                sess.card.alternate_greetings[idx] = el.value;
+                markCardFieldDirty(sess.card, 'alternate_greetings');
+                const subNode = win.querySelector('[data-pcard-sub="alternate_greetings"]');
+                if (subNode) {
+                    const alts = sess.card.alternate_greetings;
+                    subNode.textContent = tx(
+                        `Сцен: ${alts.length} · ${countWords(alts.join(' '))} слов суммарно`,
+                        `Scenes: ${alts.length} · ${countWords(alts.join(' '))} words total`,
+                    );
+                }
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.auAns !== undefined) {
+            const idx = Number(el.dataset.auAns);
+            if (Array.isArray(sess.rework?.questions) && sess.rework.questions[idx]) {
+                sess.rework.questions[idx].answer = el.value;
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.cropRange && state.cropModalInfo) {
+            const rk = el.dataset.cropRange;
+            if (rk === 'zoom') state.cropModalInfo.zoom = Math.max(1, Math.min(3, Number(el.value) / 100));
+            else if (rk === 'panX') state.cropModalInfo.panX = Math.max(0, Math.min(100, Number(el.value)));
+            else if (rk === 'panY') state.cropModalInfo.panY = Math.max(0, Math.min(100, Number(el.value)));
+            syncLiveCropperDom();
+            return;
+        }
+        if (el.dataset.csmDraft) {
+            if (!state.customStoryModeDraft) {
+                state.customStoryModeDraft = { openScope: 'intake', editId: '', name: '', prompt: '' };
+            }
+            state.customStoryModeDraft[el.dataset.csmDraft] = el.value;
+            return;
+        }
+        if (el.dataset.gachaPref) {
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            if (!sess.gacha.wishPrefs) sess.gacha.wishPrefs = createDefaultGachaWishPrefs();
+            sess.gacha.wishPrefs[el.dataset.gachaPref] = el.value;
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.artRefineInput) {
+            state.artRefineHint = el.value;
+            return;
+        }
+        if (el.dataset.cardRefinePrompt) {
+            state.cardRefinePrompt = el.value;
+            return;
+        }
+        if (el.dataset.gacha) {
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            const gk = el.dataset.gacha;
+            sess.gacha[gk] = el.value;
+            scheduleSaveSettings();
+            if (gk === 'tagsInput') {
+                const liveTags = parseGachaPlusTags(el.value);
+                const valid = liveTags.length >= 3 && liveTags.length <= 10;
+                const cntEl = document.getElementById('nmf-gacha-tag-counter');
+                if (cntEl) {
+                    cntEl.textContent = `${liveTags.length} / 10`;
+                    cntEl.style.color = valid ? 'var(--nmf-accent)' : 'var(--nmf-accent-2)';
+                }
+                const chipsBox = document.getElementById('nmf-gacha-live-chips');
+                if (chipsBox) {
+                    chipsBox.innerHTML = liveTags.length > 0
+                        ? liveTags.map((t, idx) => `<span class="nmf-plus-tag-chip"><span style="color:var(--nmf-accent)">+</span>${esc(t)}<button type="button" style="background:none;border:none;color:var(--nmf-text-muted);cursor:pointer;padding:0 0 0 3px;font-weight:700" data-act="gacha-remove-tag" data-idx="${idx}" title="Убрать тег">×</button></span>`).join('')
+                        : `<button type="button" class="nmf-chip" data-act="gacha-preset-tags" data-tags="босс синдиката + шрам + сухая ирония + ночной мегаполис">Пример: Мафия</button>
+                           <button type="button" class="nmf-chip" data-act="gacha-preset-tags" data-tags="паладин-отступник + серебряный клинок + клятва + пепел">Пример: Дарк-фэнтези</button>
+                           <button type="button" class="nmf-chip" data-act="gacha-preset-tags" data-tags="нейрохирург + бессонница + острый ум + закрытая клиника">Пример: Драма</button>`;
+                }
+                const b1 = document.getElementById('nmf-wish-btn-1');
+                if (b1) b1.disabled = Boolean(state.busy || sess.frozen || !valid || b1.dataset.canpull !== '1');
+                const b3 = document.getElementById('nmf-wish-btn-3');
+                if (b3) b3.disabled = Boolean(state.busy || sess.frozen || !valid || b3.dataset.canpull !== '1');
+                refreshLiveTagAssistBoxInDom(win, 'gacha_tagsInput', el.value, sess, getSettings());
+            }
+            return;
+        }
+        if (el.dataset.artrefDesc) {
+            if (!sess.artRefCustom) sess.artRefCustom = { avatarId: '', avatarDataUrl: '', description: '' };
+            sess.artRefCustom.description = el.value;
+            saveSettings();
+            return;
+        }
+        if (el.id === 'nmf-lightbox-appearance' && state.lightboxInfo) {
+            state.lightboxInfo.appearance = el.value;
+            return;
+        }
+        if (el.id === 'nmf-lightbox-prompt' && state.lightboxInfo) {
+            state.lightboxInfo.imagePrompt = el.value;
+            return;
+        }
+        if (el.dataset.builtinTplInstr) {
+            const cfg = getSettings();
+            const fmtId = el.dataset.builtinTplInstr;
+            if (!cfg.builtinPromptOverrides || typeof cfg.builtinPromptOverrides !== 'object') {
+                cfg.builtinPromptOverrides = { formats: {}, storyModes: {}, greetingStyles: {} };
+            }
+            if (!cfg.builtinPromptOverrides.formats) cfg.builtinPromptOverrides.formats = {};
+            const defInstr = getBuiltinFormatDefaultInstructions(fmtId);
+            const nextVal = String(el.value || '').trim();
+            if (!nextVal || nextVal === defInstr.trim()) {
+                delete cfg.builtinPromptOverrides.formats[fmtId];
+            } else {
+                cfg.builtinPromptOverrides.formats[fmtId] = el.value;
+            }
+            cfg.builtinPromptOverrides = setActiveBuiltinPromptOverrides(cfg.builtinPromptOverrides);
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.builtinGstylePrompt) {
+            const cfg = getSettings();
+            const stId = el.dataset.builtinGstylePrompt;
+            if (!cfg.builtinPromptOverrides || typeof cfg.builtinPromptOverrides !== 'object') {
+                cfg.builtinPromptOverrides = { formats: {}, storyModes: {}, greetingStyles: {} };
+            }
+            if (!cfg.builtinPromptOverrides.greetingStyles) cfg.builtinPromptOverrides.greetingStyles = {};
+            const defPr = getBuiltinGreetingStyleDefaultPrompt(stId);
+            const nextVal = String(el.value || '').trim();
+            if (!nextVal || nextVal === defPr.trim()) {
+                delete cfg.builtinPromptOverrides.greetingStyles[stId];
+            } else {
+                cfg.builtinPromptOverrides.greetingStyles[stId] = el.value;
+            }
+            cfg.builtinPromptOverrides = setActiveBuiltinPromptOverrides(cfg.builtinPromptOverrides);
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.customTplField) {
+            const cfg = getSettings();
+            const fmtId = el.dataset.fmt || '';
+            const hit = (cfg.customCardFormats || []).find((f) => f.id === fmtId);
+            if (hit) {
+                hit[el.dataset.customTplField] = el.value;
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.newTpl) {
+            if (!state.newTplDraft) state.newTplDraft = { shortBtn: '', desc: '', instructions: '' };
+            state.newTplDraft[el.dataset.newTpl] = el.value;
+            return;
+        }
+        if (el.dataset.tplRosterFilter) {
+            state.tplExtractFilter = el.value;
+            const selEl = typeof win.querySelector === 'function' ? win.querySelector('select[data-tpl-extract-avatar="1"]') : null;
+            if (selEl) {
+                const q = String(el.value || '').trim().toLowerCase();
+                const allChars = Array.isArray(state.rosterChars) ? state.rosterChars : [];
+                const filtered = q
+                    ? allChars.filter((c) => String(c.name || '').toLowerCase().includes(q) || String(c.avatar || '').toLowerCase().includes(q))
+                    : allChars;
+                selEl.innerHTML = `<option value="">${esc(tx('— Выберите карточку из списка Таверны —', '— Choose a character from Tavern —'))}</option>`
+                    + filtered.slice(0, 250).map((c) => `<option value="${esc(c.avatar)}" ${state.tplExtractAvatar === c.avatar ? 'selected' : ''}>${esc(c.name)} (${esc(c.avatar)})</option>`).join('');
+            }
+            return;
+        }
+        if (el.dataset.tplExtractHint) {
+            state.tplExtractHint = el.value;
+            return;
+        }
+        if (el.dataset.photoLab && sess) {
+            if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+            sess.photoLab[el.dataset.photoLab] = el.value;
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.conceptAppendBrief !== undefined) {
+            state.conceptAppendBrief = el.value;
+            return;
+        }
+        if (el.dataset.concept && sess) {
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            sess.conceptLab[el.dataset.concept] = el.value;
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.conceptSingle && sess) {
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            sess.conceptLab.singleSheet[el.dataset.conceptSingle] = el.value;
+            upsertConceptVaultEntry(sess);
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.conceptQAns !== undefined && sess) {
+            const qIdx = Number(el.dataset.conceptQAns);
+            if (Array.isArray(sess.conceptLab?.questions) && sess.conceptLab.questions[qIdx]) {
+                sess.conceptLab.questions[qIdx].answer = el.value;
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.conceptFrameTitle !== undefined && sess) {
+            const fIdx = Number(el.dataset.conceptFrameTitle);
+            if (sess.conceptLab?.seriesFrames?.[fIdx]) {
+                sess.conceptLab.seriesFrames[fIdx].title = el.value;
+                upsertConceptVaultEntry(sess);
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.conceptFrameCap !== undefined && sess) {
+            const fIdx = Number(el.dataset.conceptFrameCap);
+            if (sess.conceptLab?.seriesFrames?.[fIdx]) {
+                sess.conceptLab.seriesFrames[fIdx].caption = el.value;
+                upsertConceptVaultEntry(sess);
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.conceptFramePrompt !== undefined && sess) {
+            const fIdx = Number(el.dataset.conceptFramePrompt);
+            if (sess.conceptLab?.seriesFrames?.[fIdx]) {
+                sess.conceptLab.seriesFrames[fIdx].visualPrompt = el.value;
+                upsertConceptVaultEntry(sess);
+                scheduleSaveSettings();
+            }
+            return;
+        }
+    });
+
+    win.addEventListener('change', async (e) => {
+        const el = e.target;
+        const cfg = getSettings();
+        const sess = getActiveSession();
+
+        if (el.dataset.card && sess) {
+            const field = el.dataset.card;
+            sess.card[field] = el.value;
+            markCardFieldDirty(sess.card, field);
+            saveSettings();
+            if (el.tagName === 'SELECT') {
+                renderWindow();
+            }
+            return;
+        }
+        if (el.dataset.styleProfDraft === 'makeDefault') {
+            state.styleProfileMakeDefault = Boolean(el.checked);
+            return;
+        }
+        if (el.dataset.styleProfileSelect && sess) {
+            const chosenId = String(el.value || '').trim();
+            state.styleProfileDraftMode = '';
+            if (!chosenId) {
+                sess.intake.activeStyleProfileId = '';
+                saveSettings();
+                renderWindow();
+                return;
+            }
+            const found = (cfg.styleProfiles || []).find((p) => p.id === chosenId);
+            if (found) {
+                applyStyleProfileToIntake(sess.intake, found, cfg);
+                syncExtSettingsPanel();
+                saveSettings();
+                notifySuccessToast(tx(`Применён профиль «${found.name}»!`, `Applied profile "${found.name}"!`));
+                renderWindow();
+            }
+            return;
+        }
+        if (el.id === 'nmf-profile-tavern-select') {
+            state.profilePickAvatar = el.value || '';
+            return;
+        }
+        if (el.dataset.altLangIdx !== undefined && sess) {
+            const idx = Number(el.dataset.altLangIdx);
+            if (!Array.isArray(sess.intake.altGreetingLangs)) sess.intake.altGreetingLangs = [];
+            if (el.value === '__custom__') {
+                sess.intake.altGreetingLangs[idx] = 'Español';
+                saveSettings();
+                renderWindow();
+                return;
+            }
+            sess.intake.altGreetingLangs[idx] = el.value || 'same_as_card';
+            saveSettings();
+            renderWindow();
+            return;
+        }
+        if (el.dataset.cardLangPreset && sess) {
+            if (el.value === '__custom__') {
+                sess.intake.cardLanguage = '__custom__';
+                if (!sess.intake.cardLanguageCustom) sess.intake.cardLanguageCustom = 'Свой язык';
+            } else {
+                sess.intake.cardLanguage = el.value;
+            }
+            saveSettings();
+            renderWindow();
+            return;
+        }
+        if (el.dataset.fmLangPreset && sess) {
+            if (el.value === '__custom__') {
+                sess.intake.firstMesLanguage = '__custom__';
+                if (!sess.intake.firstMesLanguageCustom) sess.intake.firstMesLanguageCustom = 'Свой язык';
+            } else {
+                sess.intake.firstMesLanguage = el.value;
+            }
+            saveSettings();
+            renderWindow();
+            return;
+        }
+        if (el.dataset.intake && sess) {
+            const k = el.dataset.intake;
+            const nextVal = el.type === 'number' ? Number(el.value) : el.value;
+            sess.intake[k] = nextVal;
+            if (k === 'originType') {
+                if (el.value === 'world_sandbox') sess.intake.cardFormat = 'world_sandbox';
+                else if (el.value === 'rpg_gm') {
+                    sess.intake.cardFormat = 'rpg_gm_engine';
+                    sess.intake.greetingStyle = 'rpg_hud';
+                    sess.intake.greetingPov = 'second_gm';
+                } else if (el.value === 'duo_group') {
+                    sess.intake.cardFormat = 'cast_hub';
+                } else if (['world_sandbox', 'rpg_gm_engine'].includes(sess.intake.cardFormat)) {
+                    sess.intake.cardFormat = 'dossier_19';
+                }
+            }
+            saveSettings();
+            syncLiveIntakeIndicatorsInDom(win, sess);
+            if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio') {
+                renderWindow();
+            }
+            return;
+        }
+        if (el.dataset.tinder && sess) {
+            const k = el.dataset.tinder;
+            sess.tinder[k] = (el.type === 'number' || k === 'batchSize' || k === 'passedAntiMatchesCount')
+                ? Number(el.value)
+                : el.value;
+            saveSettings();
+            if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio') {
+                renderWindow();
+            }
+            return;
+        }
+        if (el.dataset.rework && sess) {
+            const rk = el.dataset.rework;
+            const prevAvatar = sess.rework.sourceAvatar;
+            sess.rework[rk] = el.value;
+            if (rk === 'sourceAvatar' && el.value !== prevAvatar) {
+                sess.rework.questions = [];
+            }
+            saveSettings();
+            if (el.tagName === 'SELECT') {
+                renderWindow();
+            }
+            return;
+        }
+        if (el.dataset.gacha && sess) {
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            sess.gacha[el.dataset.gacha] = el.value;
+            saveSettings();
+            if (el.tagName === 'SELECT') {
+                renderWindow();
+            }
+            return;
+        }
+        if (el.dataset.gachaCardAspect && sess) {
+            const cid = el.dataset.gachaCardAspect;
+            const colItem = (sess.gacha?.collection || []).find((x) => x.id === cid);
+            const revItem = (sess.gacha?.lastRevealBatch || []).find((x) => x.id === cid);
+            if (colItem) colItem.gachaAspectOverride = el.value;
+            if (revItem) revItem.gachaAspectOverride = el.value;
+            saveSettings();
+            return;
+        }
+        if (el.dataset.storyModeSingle && sess) {
+            const scope = el.dataset.storyModeSingle === 'gacha' ? 'gacha' : 'intake';
+            const holder = getStoryModeTargetContainer(sess, scope);
+            const chosen = String(el.value || 'natural_story').trim() || 'natural_story';
+            holder.storyModeCombo = false;
+            holder.storyModes = [chosen];
+            saveSettings();
+            renderWindow();
+            return;
+        }
+        if (el.dataset.gachaPref && sess) {
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            if (!sess.gacha.wishPrefs) sess.gacha.wishPrefs = createDefaultGachaWishPrefs();
+            const pk = el.dataset.gachaPref;
+            sess.gacha.wishPrefs[pk] = el.value;
+            saveSettings();
+            if (['targetType', 'userGender', 'targetGender', 'rating'].includes(pk)) {
+                renderWindow();
+            }
+            return;
+        }
+        if (el.dataset.gridSort) {
+            state.gridSortMode = el.value;
+            renderWindow();
+            return;
+        }
+        if (el.dataset.cardRefineScope) {
+            state.cardRefineScope = el.value || 'auto';
+            renderWindow();
+            return;
+        }
+        if (el.dataset.blitzCand && sess) {
+            const pickedRef = el.value || '__none__';
+            sess.blitz.selectedCandidateRef = pickedRef;
+            if (pickedRef && pickedRef !== '__none__') {
+                if (pickedRef.startsWith('gacha:') && sess.blitz.sourceMode === 'story') {
+                    sess.blitz.sourceMode = 'gacha';
+                    sess.blitz.useTinderContext = false;
+                    sess.blitz.useGachaContext = true;
+                } else if ((pickedRef.startsWith('liked:') || pickedRef.startsWith('queue:')) && sess.blitz.sourceMode === 'gacha') {
+                    sess.blitz.sourceMode = 'story';
+                    sess.blitz.useTinderContext = true;
+                    sess.blitz.useGachaContext = false;
+                } else if (!['story', 'gacha', 'none'].includes(sess.blitz.sourceMode)) {
+                    sess.blitz.sourceMode = pickedRef.startsWith('gacha:') ? 'gacha' : 'story';
+                }
+            }
+            saveSettings();
+            renderWindow();
+            return;
+        }
+        if (el.dataset.cfgLive && el.tagName === 'SELECT') {
+            cfg[el.dataset.cfgLive] = el.value;
+            if (el.dataset.cfgLive === 'imageProfileId' || el.dataset.cfgLive === 'imageSource') {
+                const nextAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+                cfg.imageAspectRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', nextAspectInfo.supportedIds);
+            }
+            saveSettings();
+            renderWindow();
+            return;
+        }
+        if (el.dataset.tplExtractAvatar) {
+            state.tplExtractAvatar = el.value || '';
+            state.tplExtractUploadedCard = null;
+            return;
+        }
+        if (el.dataset.conceptCand && sess) {
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            const nextRef = el.value || '__none__';
+            if (nextRef !== '__none__') {
+                const existingVault = (sess.conceptLab.vault || []).find((v) => v.sourceRef === nextRef);
+                if (existingVault) {
+                    loadConceptVaultItemIntoWorkspace(sess, existingVault);
+                } else {
+                    resetConceptLabDesk(sess);
+                    sess.conceptLab.linkedCandidateRef = nextRef;
+                    const hit = resolveConceptSeedCandidate(sess);
+                    if (hit?.entity) {
+                        const seedUrl = resolveEntityAvatarUrl(hit.entity);
+                        if (seedUrl) {
+                            await assignEntityMediaWithFallback(sess.conceptLab.anchorPhoto, seedUrl, '');
+                            sess.conceptLab.anchorMode = 'upload';
+                        } else if (hit.entity.imagePrompt || hit.entity.appearance) {
+                            sess.conceptLab.anchorMode = 'generate';
+                            sess.conceptLab.anchorPrompt = hit.entity.imagePrompt || hit.entity.appearance || '';
+                        }
+                    }
+                }
+            } else {
+                resetConceptLabDesk(sess);
+            }
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            saveSettings();
+            renderWindow();
+            return;
+        }
+        if (el.dataset.concept && sess) {
+            if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+            sess.conceptLab[el.dataset.concept] = el.value;
+            saveSettings();
+            if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio') {
+                renderWindow();
+            }
+            return;
+        }
+        if (el.dataset.conceptFrameAspect !== undefined && sess) {
+            const fIdx = Number(el.dataset.conceptFrameAspect);
+            if (sess.conceptLab?.seriesFrames?.[fIdx]) {
+                sess.conceptLab.seriesFrames[fIdx].aspectRatio = el.value;
+                saveSettings();
+            }
+            return;
+        }
+        if (el.dataset.langPreset && sess) {
+            const field = el.dataset.langPreset;
+            const prevScenario = field === 'userLanguage' ? resolveSimpleLangScenarioId(sess.intake) : '';
+            if (el.value === '__custom__') {
+                sess.intake[field] = 'Свой язык';
+            } else {
+                sess.intake[field] = el.value;
+            }
+            if (field === 'userLanguage' && prevScenario === 'all_my_lang') {
+                sess.intake.cardLanguage = sess.intake.userLanguage;
+            }
+            saveSettings();
+            renderWindow();
+            return;
+        }
+        if (el.dataset.trPreset) {
+            state.translateTargetLang = el.value === '__custom__' ? 'Свой язык' : el.value;
+            renderWindow();
+            return;
+        }
+        if (el.dataset.cfg) {
+            cfg[el.dataset.cfg] = el.value;
+            if (el.dataset.cfg === 'imageSource') {
+                cfg.imageProfileId = '';
+                cfg.imageStyleId = '';
+            }
+            if (el.dataset.cfg === 'imageSource' || el.dataset.cfg === 'imageProfileId') {
+                const nextAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+                cfg.imageAspectRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', nextAspectInfo.supportedIds);
+                if (sess?.gacha?.aspectRatio && sess.gacha.aspectRatio !== 'sillyimages_default') {
+                    sess.gacha.aspectRatio = coerceAspectToSupported(sess.gacha.aspectRatio, nextAspectInfo.supportedIds);
+                }
+            }
+            saveSettings();
+            if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio') {
+                renderWindow();
+            }
+            syncExtSettingsPanel();
+            return;
+        }
+        if (el.id === 'nmf-custom-ref-upload' && el.files?.[0] && sess) {
+            try {
+                if (!sess.artRefCustom) sess.artRefCustom = { avatarId: '', avatarDataUrl: '', description: '' };
+                const rawRefDataUrl = await readLosslessImageFileAsDataUrl(el.files[0]);
+                await assignEntityMediaWithFallback(sess.artRefCustom, rawRefDataUrl, sess.artRefCustom.avatarId || '');
+                saveSettings();
+                notifyToast('Референс внешности загружен.');
+                renderWindow();
+            } catch (err) {
+                notifyToast('Не удалось загрузить референс: ' + err.message, true);
+            } finally {
+                el.value = '';
+            }
+            return;
+        }
+        if (el.id === 'nmf-cand-photo-upload' && el.files?.[0] && sess && state.candUploadTarget) {
+            try {
+                const { pool, idx } = state.candUploadTarget;
+                const cand = resolveEntityFromPoolRef(sess, pool, idx);
+                if (cand) {
+                    const rawDataUrl = await readLosslessImageFileAsDataUrl(el.files[0]);
+                    cand.originalAvatarId = '';
+                    cand.croppedAspect = '';
+                    const dims = await probeImageDimensionsFromDataUrl(rawDataUrl);
+                    if (dims.w && dims.h) cand.artNaturalRatio = dims.w / dims.h;
+                    state.artErrors.delete(cand.id);
+                    state.unseenArtIds.delete(String(cand.id));
+                    await assignEntityMediaWithFallback(cand, rawDataUrl, cand.avatarId || '');
+                    saveSettings();
+                    notifySuccessToast(tx(`Свой арт прикреплён к «${cand.name}»!`, `Custom art attached to "${cand.name}"!`));
+                }
+                renderWindow();
+            } catch (err) {
+                notifyToast('Не удалось прочитать файл: ' + err.message, true);
+            } finally {
+                state.candUploadTarget = null;
+                el.value = '';
+            }
+            return;
+        }
+        if (el.id === 'nmf-avatar-upload' && el.files?.[0] && sess) {
+            try {
+                const rawLosslessDataUrl = await readLosslessImageFileAsDataUrl(el.files[0]);
+                sess.card.originalAvatarId = '';
+                sess.card.croppedAspect = '';
+                const upDims = await probeImageDimensionsFromDataUrl(rawLosslessDataUrl);
+                if (upDims.w && upDims.h) sess.card.artNaturalRatio = upDims.w / upDims.h;
+                state.editorArtError = '';
+                state.unseenArtIds.delete(sess.id + ':' + sess.activeCardSlot);
+                const mediaRes = await assignEntityMediaWithFallback(sess.card, rawLosslessDataUrl, sess.card.avatarId || '');
+                sess.card.avatarDirty = true;
+                saveSettings();
+                if (!mediaRes.durable) {
+                    notifyToast('IndexedDB недоступна: фото удержано в резервном буфере — рекомендуем экспортировать PNG.', true);
+                } else {
+                    notifyToast('Изображение прикреплено.');
+                }
+                renderWindow();
+            } catch (err) {
+                notifyToast('Не удалось прочитать файл: ' + err.message, true);
+            } finally {
+                el.value = '';
+            }
+            return;
+        }
+        if (el.id === 'nmf-photo-lab-upload' && el.files?.[0] && sess) {
+            try {
+                if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+                const rawDataUrl = await readLosslessImageFileAsDataUrl(el.files[0]);
+                await assignEntityMediaWithFallback(sess.photoLab.photo, rawDataUrl, sess.photoLab.photo.avatarId || '');
+                saveSettings();
+                notifySuccessToast(tx('Фото прикреплено без сжатия!', 'Photo attached losslessly!'));
+                renderWindow();
+            } catch (err) {
+                notifyToast('Не удалось прочитать фото: ' + err.message, true);
+            } finally {
+                el.value = '';
+            }
+            return;
+        }
+        if (el.id === 'nmf-concept-anchor-upload' && el.files?.[0] && sess) {
+            try {
+                if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+                const rawDataUrl = await readLosslessImageFileAsDataUrl(el.files[0]);
+                await assignEntityMediaWithFallback(sess.conceptLab.anchorPhoto, rawDataUrl, sess.conceptLab.anchorPhoto.avatarId || '');
+                saveSettings();
+                notifySuccessToast(tx('Опорное фото Концепта прикреплено!', 'Anchor photo attached!'));
+                renderWindow();
+            } catch (err) {
+                notifyToast('Не удалось прочитать опорное фото: ' + err.message, true);
+            } finally {
+                el.value = '';
+            }
+            return;
+        }
+        if (el.id === 'nmf-tpl-card-upload' && el.files?.[0]) {
+            try {
+                const file = el.files[0];
+                let rawCardObj = null;
+                if (file.name.toLowerCase().endsWith('.png') || file.type === 'image/png') {
+                    const buf = new Uint8Array(await file.arrayBuffer());
+                    rawCardObj = extractCharaJsonFromPng(buf);
+                } else {
+                    rawCardObj = JSON.parse(await file.text());
+                }
+                const cardState = createCardStateFromImportedJson(rawCardObj);
+                state.tplExtractUploadedCard = cardState;
+                state.tplExtractAvatar = '';
+                notifySuccessToast(tx(`Карточка «${cardState.name}» прочитана для извлечения шаблона!`, `Card "${cardState.name}" loaded for template extraction!`));
+                renderWindow();
+            } catch (err) {
+                notifyToast('Не удалось прочитать карточку: ' + err.message, true);
+            } finally {
+                el.value = '';
+            }
+            return;
+        }
+        if (el.id === 'nmf-json-import' && el.files?.[0] && sess) {
+            try {
+                const txt = await el.files[0].text();
+                const obj = JSON.parse(txt);
+                // Strictly resets sourceAvatarId, previous avatar, and previous imagePrompt! (fixes NMF-004 & NMF-003)
+                assignCardIntoSessionSlot(sess, 'manual', createCardStateFromImportedJson(obj));
+                state.lastOverwriteAlert = null;
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                saveSettings();
+                notifyToast('JSON-карточка загружена как независимый черновик.');
+                renderWindow();
+            } catch (err) {
+                notifyToast('Ошибка JSON: ' + err.message, true);
+            } finally {
+                el.value = '';
+            }
+        }
+    });
+
+    win.addEventListener('click', async (e) => {
+        if (e.target?.id === 'nmf-intake-backdrop') {
+            state.intakeSheetOpen = false;
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-sessions-sheet-backdrop') {
+            state.sessionsSheetOpen = false;
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-cand-edit-backdrop') {
+            state.editingCandRef = null;
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-overwrite-backdrop') {
+            state.overwriteConfirmInfo = null;
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-settings-backdrop') {
+            state.settingsModalOpen = false;
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-guide-backdrop') {
+            state.guideModalOpen = false;
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-translate-backdrop') {
+            state.translateModalOpen = false;
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-help-pop-backdrop') {
+            state.helpPopoverKey = '';
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-cand-dossier-backdrop') {
+            state.viewingCandRef = null;
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-cropper-backdrop') {
+            if (!state.cropSaving) state.cropModalInfo = null;
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-sacrifice-ritual-backdrop') {
+            state.pendingSacrifice = null;
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-fs-field-backdrop') {
+            state.fullscreenFieldEditor = null;
+            saveSettings();
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-post-save-backdrop') {
+            state.postSavePromptInfo = null;
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-req-log-backdrop') {
+            state.reqInspectorOpen = false;
+            return renderWindow();
+        }
+
+        const btn = e.target.closest('[data-act]');
+        if (!btn) {
+            if (state.openArtMenuKey) {
+                state.openArtMenuKey = '';
+                renderWindow();
+            }
+            return;
+        }
+        const act = btn.dataset.act;
+        if (act === 'toggle-art-overlay-menu') {
+            e.stopPropagation();
+            const key = String(btn.dataset.menuKey || '').trim();
+            state.openArtMenuKey = state.openArtMenuKey === key ? '' : key;
+            return renderWindow();
+        }
+        if (state.openArtMenuKey) {
+            state.openArtMenuKey = '';
+        }
+        const cfg = getSettings();
+        const sess = getActiveSession();
+
+        const needsLock = EXCLUSIVE_ASYNC_CLICK_ACTS.has(act);
+        if (needsLock) {
+            if (inFlightAsyncActs.has(act)) return;
+            inFlightAsyncActs.add(act);
+        }
+        try {
+            await handleStudioAndGachaClick({ e, win, btn, act, cfg, sess });
+            await handleLabsAndCardsClick({ e, win, btn, act, cfg, sess });
+        } finally {
+            if (needsLock) inFlightAsyncActs.delete(act);
+        }
+    });
+}

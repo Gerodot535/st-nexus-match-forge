@@ -3,8 +3,8 @@
 // Strictly zero emojis in code/UI/prompts, zero pill radius, explicit SVG dimensions.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx1nth4r';
-import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mx1nth4r';
+import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx1qkfu4';
+import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
 import {
     CARD_FORMAT_HUMAN_GUIDES,
     CONCEPT_SERIES_COUNT_OPTIONS,
@@ -16,13 +16,13 @@ import {
     hasActiveConceptCaptions,
     formatQuestionUserDecision,
     isWorldOrRpgMode,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1nth4r';
-import { resolveEntityDisplayUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mx1nth4r';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+import { resolveEntityDisplayUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
 import {
     detectImageExtensions,
     listImageExtensionBuckets,
     getSupportedAspectRatiosForImageConfig,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1nth4r';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
 
 export function renderTemplateManagerWidgetHtml({
     sess,
@@ -157,10 +157,10 @@ export function renderTemplateManagerWidgetHtml({
                 ${esc(tx('ИИ прочитает анкету выбранного персонажа, уберёт чужие имена и сюжет, приведет заголовки к чистому виду «## Заголовок» и сохранит готовый шаблон для будущих генераций.', 'AI analyzes the selected character card, removes specific names/lore, converts headers to clean "## Heading" style, and saves a reusable template.'))}
             </div>
             <div class="nmf-field">
-                <label class="nmf-label">
+                <div class="nmf-label">
                     <span>${esc(tx('Выберите персонажа из Таверны', 'Pick Character from Tavern'))}</span>
                     <button type="button" class="nmf-chip" data-act="trigger-tpl-card-upload">${NMF_ICONS.upload} <span>${esc(tx('Или файл PNG/JSON', 'Or Upload PNG/JSON'))}</span></button>
-                </label>
+                </div>
                 ${rosterChars.length > 6 ? `
                 <input type="text" class="nmf-input" data-tpl-roster-filter="1" value="${esc(state.tplExtractFilter || '')}" placeholder="${esc(tx('Поиск по имени карточки...', 'Filter characters by name...'))}"/>` : ''}
                 <select class="nmf-select" data-tpl-extract-avatar="1">
@@ -370,10 +370,10 @@ export function renderConceptLabTabHtml({
     <!-- COMPACT SUBJECT & ANCHOR CARD -->
     <div class="nmf-panel" style="gap:10px">
         <div class="nmf-field">
-            <label class="nmf-label">
+            <div class="nmf-label">
                 <span>${esc(tx('Основа концепта', 'Subject Source'))}</span>
                 ${seedEntity ? `<button type="button" class="nmf-chip" data-act="open-concept-seed-card">${NMF_ICONS.eyeOpen} <span>${esc(tx('Открыть карточку', 'View Card'))}</span></button>` : ''}
-            </label>
+            </div>
             <select class="nmf-select" data-concept-cand="1" ${sess.frozen ? 'disabled' : ''}>
                 <option value="__none__" ${curSelRef === '__none__' ? 'selected' : ''}>${esc(tx('— С нуля (новый персонаж или мир) —', '— From scratch (new character or world) —'))}</option>
                 ${candidatesList.map((item) => `

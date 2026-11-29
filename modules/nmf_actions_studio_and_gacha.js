@@ -1,0 +1,2449 @@
+import {
+    harvestTagsIntoLibrary,
+    togglePhraseInCommaField,
+    applyChosenTagToInputValue,
+    populateSessionFromPresetTemplate,
+    syncPresetSessionsToUiLanguage,
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    getUiLang,
+    setUiLang,
+    isEn,
+    tx,
+    getThemedSacrificeFailMessage,
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    MAX_GACHA_COLLECTION,
+    MAX_SAVED_VAULT,
+    STORY_DYNAMIC_OPTIONS,
+    setActiveCustomStoryModes,
+    setActiveBuiltinPromptOverrides,
+    getBuiltinStoryModeDefaultPrompt,
+    getEffectiveBuiltinStoryModePrompt,
+    normalizeStoryModeIds,
+    DEFAULT_PRESET_CORRECTION_PROMPT,
+    createDefaultGachaWishPrefs,
+    createDefaultGachaWallet,
+    detectUserLocaleLanguage,
+    stripAccidentalLanguageBraces,
+    hasIntakeTranslatedAlt,
+    getIntakeExtraSceneAltsCount,
+    setIntakeTranslatedAltAndExtras,
+    normalizeStyleProfiles,
+    extractStyleProfileFromIntake,
+    applyStyleProfileToIntake,
+    createBlankCardSlot,
+    createDefaultSession,
+    parseGachaPlusTags,
+    rollGachaCycleRarities,
+    rollSacrificeOutcome,
+    computeSacrificeWishGain,
+    spendGachaWalletWishes,
+    buildGachaSummonRequest,
+    parseGachaSummonResponse,
+    buildGachaFusionRequest,
+    parseGachaFusionResponse,
+    buildVisualPromptRefinementRequest,
+    parseVisualPromptRefinementResponse,
+    buildCardTranslationRequest,
+    parseCardTranslationResponse,
+    getDefaultAntiSlopPreset,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    markCardFieldDirty,
+    createCardStateFromTavernChar,
+    buildCardPngBlob,
+    getSupportedAspectRatiosForImageConfig,
+    coerceAspectToSupported,
+    triggerDownload,
+    dataUrlToPureBlob,
+    importCardIntoTavern,
+    fetchFullTavernCharacter,
+    restoreCardFromBackupVault,
+    urlToDataUrl,
+    detectImageExtensions,
+    listSillyImagesReferenceCatalog,
+    getActiveImageModelReferenceInfo,
+    resolveAutoImageSourceSummary,
+    computeLosslessCropGeometry,
+    cropImageDataUrlLossless,
+    runLlmGeneration,
+    lastRequestDiagnostics,
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    base64ToBytes,
+    resolveEntityAvatarUrl,
+    resolveOriginalEntityMediaUrl,
+    resolveEntityDisplayUrl,
+    loadMediaDataUrl,
+    saveMediaDataUrl,
+    assignEntityMediaWithFallback,
+    hydrateSessionsMedia,
+    pruneOrphanedMedia,
+    getCardBackupById,
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    state,
+    reconcileGachaWalletFromLocalStorage,
+    persistGachaWalletImmediately,
+    isForgeDialogVisible,
+    resetTransientSessionModals,
+    saveSettings,
+    syncSessionActiveSlot,
+    assignCardIntoSessionSlot,
+    getActiveSession,
+    getThemeColor,
+    notifyToast,
+    notifySuccessToast,
+    refreshRosterData,
+    refreshBackupsList,
+    probeImageDimensionsFromDataUrl,
+    resetSessionStoryIntake,
+    openMatchSignalReveal,
+    displaySessionTitle,
+    recordSessionTagsIntoUserLibrary,
+    refreshLiveTagAssistBoxInDom,
+    findLinkedConceptForCandidate,
+    resolveEntityFromPoolRef,
+    formatRemainingMs,
+    syncGachaWallClockCooldown,
+    syncExtSettingsPanel,
+    renderWindow,
+    closeForgeDialog,
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    humanizeImageSourceLabel,
+    syncLiveIntakeIndicatorsInDom,
+    getStoryModeTargetContainer,
+    formatDiagnosticReportText,
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    openArtCropperForTarget,
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    clearDanglingCandidateRefs,
+    generateImmediateArtForEntity,
+    triggerCandidateArtInBackground,
+    openWishRevealAnimation,
+    startWishCometAndFlip,
+    resolveCardExportAspectRatio,
+    requestCancelBusyTask,
+    withBusy,
+    resolveEntityAvatarUrlAsync,
+    openPostSaveAskPrompt,
+    clearActiveProfileSlotNow,
+    executeOverwriteFlow,
+    expandCandidateIntoFullCard,
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx1qkfu4';
+
+export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
+        if (act === 'close-modal') return closeForgeDialog();
+        if (act === 'open-req-log') {
+            const artTs = lastRequestDiagnostics.art?.startedAt || 0;
+            const llmTs = lastRequestDiagnostics.llm?.startedAt || 0;
+            state.reqInspectorTab = artTs >= llmTs ? 'art' : 'llm';
+            state.reqInspectorOpen = true;
+            return renderWindow();
+        }
+        if (act === 'close-req-log') {
+            state.reqInspectorOpen = false;
+            return renderWindow();
+        }
+        if (act === 'set-req-log-tab') {
+            state.reqInspectorTab = btn.dataset.rtab === 'llm' ? 'llm' : 'art';
+            return renderWindow();
+        }
+        if (act === 'refresh-req-log') {
+            return renderWindow();
+        }
+        if (act === 'toggle-attached-photo-as-ref') {
+            state.useAttachedPhotoAsRef = !Boolean(state.useAttachedPhotoAsRef);
+            notifyToast(
+                state.useAttachedPhotoAsRef
+                    ? tx('Включено: текущее прикреплённое фото карточки будет отправлено как референс при генерации Арта!', 'Enabled: attached card photo will be sent as visual reference when generating Art!')
+                    : tx('Отправка прикреплённого фото карточки как референса отключена.', 'Attached card photo reference disabled.'),
+            );
+            return renderWindow();
+        }
+        if (act === 'refresh-sillyimages-sync') {
+            const nextAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+            const nextSummary = resolveAutoImageSourceSummary(cfg.imageSource, cfg.imageProfileId);
+            cfg.imageAspectRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', nextAspectInfo.supportedIds);
+            if (sess?.gacha?.aspectRatio && sess.gacha.aspectRatio !== 'sillyimages_default') {
+                sess.gacha.aspectRatio = coerceAspectToSupported(sess.gacha.aspectRatio, nextAspectInfo.supportedIds);
+            }
+            saveSettings();
+            notifySuccessToast(nextSummary.mode === 'st_sd'
+                ? tx('Статус, провайдер и размеры перечитаны из родного Image Generation (SD) Таверны!', 'Status, provider, and dimensions reloaded from native Tavern Image Generation (SD)!')
+                : tx('Профили, стили, пропорции модели и референсы перечитаны из SillyImages!', 'Profiles, styles, model aspect ratios, and references reloaded from SillyImages!'));
+            return renderWindow();
+        }
+        if (act === 'toggle-pick-silly-ref') {
+            const uid = String(btn.dataset.uid || '').trim();
+            const maxCnt = Math.max(1, Number(btn.dataset.max) || 5);
+            if (!uid) return;
+            const validSet = new Set(listSillyImagesReferenceCatalog(cfg.imageSource, { includeDisabled: true }).map((r) => r.uid));
+            const rawCur = Array.isArray(cfg.imagePickedRefUids) && cfg.imagePickedRefUids.length > 0
+                ? cfg.imagePickedRefUids
+                : (cfg.imagePickedRefUid ? [cfg.imagePickedRefUid] : []);
+            const cur = [...new Set(rawCur.map((u) => String(u || '').trim()).filter((u) => u && validSet.has(u)))];
+            const idx = cur.indexOf(uid);
+            if (idx >= 0) {
+                cur.splice(idx, 1);
+            } else {
+                if (cur.length >= maxCnt) {
+                    notifyToast(tx(`Для текущей модели лимит референсов — ${maxCnt} шт. Сначала снимите один реф или смените модель.`, `Current model limit is ${maxCnt} references. Uncheck one first or switch models.`), true);
+                    return;
+                }
+                cur.push(uid);
+            }
+            cfg.imagePickedRefUids = cur;
+            cfg.imagePickedRefUid = cur[0] || '';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'pick-all-always-refs') {
+            const cat = listSillyImagesReferenceCatalog(cfg.imageSource);
+            const mInfo = getActiveImageModelReferenceInfo(cfg.imageSource, cfg.imageProfileId);
+            const maxCnt = mInfo.maxRefs > 0 ? mInfo.maxRefs : 5;
+            const alwaysUids = cat
+                .filter((r) => r.kind === 'lorebook' && r.bookEnabled && r.matchMode === 'always')
+                .slice(0, maxCnt)
+                .map((r) => r.uid);
+            cfg.imagePickedRefUids = alwaysUids;
+            cfg.imagePickedRefUid = alwaysUids[0] || '';
+            saveSettings();
+            notifySuccessToast(tx(`Выбрано постоянных референсов: ${alwaysUids.length}`, `Selected ${alwaysUids.length} "Always" references`));
+            return renderWindow();
+        }
+        if (act === 'clear-picked-silly-refs') {
+            cfg.imagePickedRefUids = [];
+            cfg.imagePickedRefUid = '';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'copy-req-log') {
+            const diag = state.reqInspectorTab === 'llm' ? lastRequestDiagnostics.llm : lastRequestDiagnostics.art;
+            const txt = formatDiagnosticReportText(diag);
+            if (txt && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(txt).catch(() => {});
+                notifySuccessToast(tx('Отчёт о запросе скопирован в буфер!', 'Request diagnostic copied to clipboard!'));
+            }
+            return;
+        }
+        if (act === 'open-fs-field') {
+            state.fullscreenFieldEditor = {
+                kind: String(btn.dataset.fsKind || 'card'),
+                field: String(btn.dataset.fsField || 'description'),
+                altIdx: Number(btn.dataset.fsAltIdx || 0),
+                title: String(btn.dataset.fsTitle || ''),
+                placeholder: String(btn.dataset.fsPh || ''),
+            };
+            renderWindow();
+            setTimeout(() => {
+                const ta = document.getElementById('nmf-fs-field-textarea');
+                if (ta && !ta.disabled) ta.focus({ preventScroll: true });
+            }, 30);
+            return;
+        }
+        if (act === 'close-fs-field') {
+            state.fullscreenFieldEditor = null;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-profile-card') {
+            const key = String(btn.dataset.pcard || '');
+            if (!state.profileOpenCards || typeof state.profileOpenCards !== 'object') {
+                state.profileOpenCards = {};
+            }
+            const rowPairs = {
+                description: 'first_mes',
+                first_mes: 'description',
+                alt_greetings: 'personality',
+                personality: 'alt_greetings',
+                scenario: 'mes_example',
+                mes_example: 'scenario',
+                meta_notes: 'lore_sys',
+                lore_sys: 'meta_notes',
+            };
+            if (key) {
+                const nextOpen = !Boolean(state.profileOpenCards[key]);
+                if (nextOpen && rowPairs[key]) {
+                    state.profileOpenCards[rowPairs[key]] = false;
+                }
+                state.profileOpenCards[key] = nextOpen;
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-profile-tavern-picker') {
+            state.profileTavernPickerOpen = !Boolean(state.profileTavernPickerOpen);
+            renderWindow();
+            if (state.profileTavernPickerOpen && state.rosterChars.length === 0) {
+                await refreshRosterData();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'profile-open-tavern-char') {
+            const selEl = win.querySelector('#nmf-profile-tavern-select');
+            const chosenAvatar = String(selEl?.value || state.profilePickAvatar || '').trim();
+            if (!chosenAvatar) {
+                notifyToast(tx('Сначала выберите карточку из списка Таверны.', 'Select a Tavern card from the list first.'), true);
+                return;
+            }
+            state.profilePickAvatar = chosenAvatar;
+            await withBusy(tx('Открываем карточку из SillyTavern в Профиле', 'Loading card from SillyTavern into Profile'), async (signal) => {
+                const { fullChar } = await fetchFullTavernCharacter(chosenAvatar, { signal });
+                let previewAvatarId = '';
+                let naturalRatio = 0;
+                try {
+                    const srcDataUrl = await urlToDataUrl(`/characters/${encodeURIComponent(chosenAvatar)}`, signal);
+                    const dims = await probeImageDimensionsFromDataUrl(srcDataUrl);
+                    if (dims.w && dims.h) naturalRatio = dims.w / dims.h;
+                    previewAvatarId = await saveMediaDataUrl(srcDataUrl);
+                } catch {
+                    previewAvatarId = '';
+                }
+                const nextCard = createCardStateFromTavernChar(fullChar, { avatarId: previewAvatarId });
+                if (naturalRatio > 0) nextCard.artNaturalRatio = naturalRatio;
+                assignCardIntoSessionSlot(sess, 'manual', nextCard);
+                state.profileTavernPickerOpen = false;
+                state.lastOverwriteAlert = null;
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                saveSettings();
+                notifySuccessToast(tx(`«${nextCard.name}» открыта в Профиле для редактуры!`, `"${nextCard.name}" opened in Profile for editing!`));
+            }, { taskType: 'load', cancellable: true });
+            return;
+        }
+        if (act === 'start-manual-new-card') {
+            if (sess.frozen) return;
+            assignCardIntoSessionSlot(sess, 'manual', createBlankCardSlot());
+            state.activeTab = 'editor';
+            state.profileOpenCards.description = true;
+            state.lastOverwriteAlert = null;
+            saveSettings();
+            renderWindow();
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            return;
+        }
+        if (act === 'toggle-all-profile-cubes') {
+            const keys = ['description', 'first_mes', 'alt_greetings', 'personality', 'scenario', 'mes_example', 'meta_notes', 'lore_sys', 'ai_regen'];
+            const anyOpen = keys.some((k) => Boolean(state.profileOpenCards?.[k]));
+            const nextState = !anyOpen;
+            if (!state.profileOpenCards || typeof state.profileOpenCards !== 'object') {
+                state.profileOpenCards = {};
+            }
+            keys.forEach((k) => { state.profileOpenCards[k] = nextState; });
+            return renderWindow();
+        }
+        if (act === 'open-intake-greeting-langs') {
+            state.fullscreenFieldEditor = null;
+            state.intakeSheetOpen = false;
+            state.activeTab = 'home';
+            state.homeOpenCards.mandatory = false;
+            state.homeOpenCards.setup = true;
+            state.homeOpenCards.langStyle = true;
+            renderWindow();
+            setTimeout(() => {
+                document.getElementById('nmf-home-langstyle-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, 40);
+            return;
+        }
+        if (act === 'open-new-style-profile') {
+            if (sess.frozen) return;
+            state.styleProfileDraftMode = 'create';
+            const nextNum = ((cfg.styleProfiles || []).length || 0) + 1;
+            state.styleProfileDraftName = tx(`Мой профиль ${nextNum}`, `My Profile ${nextNum}`);
+            state.styleProfileMakeDefault = !cfg.defaultStyleProfileId || (cfg.styleProfiles || []).length === 0;
+            renderWindow();
+            setTimeout(() => {
+                const inp = document.getElementById('nmf-style-prof-name-input');
+                if (inp) {
+                    inp.focus({ preventScroll: true });
+                    inp.select();
+                }
+            }, 30);
+            return;
+        }
+        if (act === 'open-rename-style-profile') {
+            if (sess.frozen) return;
+            const curProf = (cfg.styleProfiles || []).find((p) => p.id === sess.intake?.activeStyleProfileId);
+            if (!curProf) return;
+            state.styleProfileDraftMode = 'rename';
+            state.styleProfileDraftName = curProf.name;
+            renderWindow();
+            setTimeout(() => {
+                const inp = document.getElementById('nmf-style-prof-name-input');
+                if (inp) {
+                    inp.focus({ preventScroll: true });
+                    inp.select();
+                }
+            }, 30);
+            return;
+        }
+        if (act === 'cancel-style-profile-draft') {
+            state.styleProfileDraftMode = '';
+            state.styleProfileDraftName = '';
+            return renderWindow();
+        }
+        if (act === 'save-style-profile-draft') {
+            if (sess.frozen) return;
+            const inpEl = win.querySelector('#nmf-style-prof-name-input');
+            const cleanName = String(inpEl?.value ?? state.styleProfileDraftName ?? '').trim() || tx('Мой профиль', 'My Profile');
+            if (!Array.isArray(cfg.styleProfiles)) cfg.styleProfiles = [];
+
+            if (state.styleProfileDraftMode === 'rename') {
+                const curProf = cfg.styleProfiles.find((p) => p.id === sess.intake?.activeStyleProfileId);
+                if (curProf) {
+                    curProf.name = cleanName.slice(0, 60);
+                    curProf.updatedAt = Date.now();
+                    notifySuccessToast(tx(`Профиль переименован в «${curProf.name}»`, `Profile renamed to "${curProf.name}"`));
+                }
+            } else {
+                const created = extractStyleProfileFromIntake(sess.intake, cleanName, '', cfg);
+                cfg.styleProfiles = normalizeStyleProfiles([...cfg.styleProfiles, created]);
+                sess.intake.activeStyleProfileId = created.id;
+                if (state.styleProfileMakeDefault) {
+                    cfg.defaultStyleProfileId = created.id;
+                }
+                notifySuccessToast(tx(`Профиль «${created.name}» сохранён!`, `Profile "${created.name}" saved!`));
+            }
+            state.styleProfileDraftMode = '';
+            state.styleProfileDraftName = '';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'update-active-style-profile') {
+            if (sess.frozen) return;
+            if (!Array.isArray(cfg.styleProfiles)) cfg.styleProfiles = [];
+            const idx = cfg.styleProfiles.findIndex((p) => p.id === sess.intake?.activeStyleProfileId);
+            if (idx >= 0) {
+                const prev = cfg.styleProfiles[idx];
+                cfg.styleProfiles[idx] = extractStyleProfileFromIntake(sess.intake, prev.name, prev.id, cfg);
+                saveSettings();
+                notifySuccessToast(tx(`Изменения сохранены в профиль «${prev.name}»!`, `Saved changes to profile "${prev.name}"!`));
+                return renderWindow();
+            }
+            return;
+        }
+        if (act === 'toggle-default-style-profile') {
+            const curProf = (cfg.styleProfiles || []).find((p) => p.id === sess.intake?.activeStyleProfileId);
+            if (!curProf) return;
+            if (cfg.defaultStyleProfileId === curProf.id) {
+                cfg.defaultStyleProfileId = '';
+                notifyToast(tx(`«${curProf.name}» больше не стоит по умолчанию.`, `"${curProf.name}" removed as default.`));
+            } else {
+                cfg.defaultStyleProfileId = curProf.id;
+                notifySuccessToast(tx(`«${curProf.name}» теперь подставляется во все новые сессии!`, `"${curProf.name}" is now default for new sessions!`));
+            }
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'delete-active-style-profile') {
+            const curId = String(sess.intake?.activeStyleProfileId || '');
+            const curProf = (cfg.styleProfiles || []).find((p) => p.id === curId);
+            if (!curProf) return;
+            cfg.styleProfiles = (cfg.styleProfiles || []).filter((p) => p.id !== curId);
+            if (cfg.defaultStyleProfileId === curId) cfg.defaultStyleProfileId = '';
+            for (const s of cfg.sessions || []) {
+                if (s?.intake?.activeStyleProfileId === curId) {
+                    s.intake.activeStyleProfileId = '';
+                }
+            }
+            state.styleProfileDraftMode = '';
+            saveSettings();
+            notifyToast(tx(`Профиль «${curProf.name}» удалён.`, `Profile "${curProf.name}" deleted.`));
+            return renderWindow();
+        }
+        if (act === 'set-translated-alt-toggle') {
+            if (sess.frozen) return;
+            const wantTr = String(btn.dataset.val || '0') === '1';
+            const extraCnt = getIntakeExtraSceneAltsCount(sess.intake);
+            setIntakeTranslatedAltAndExtras(sess.intake, wantTr, extraCnt);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'set-extra-scene-alts') {
+            if (sess.frozen) return;
+            const wantTr = hasIntakeTranslatedAlt(sess.intake);
+            const extraCnt = Math.max(0, Math.min(3, Math.round(Number(btn.dataset.cnt || 0))));
+            setIntakeTranslatedAltAndExtras(sess.intake, wantTr, extraCnt);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'shuffle-session-tags') {
+            sess.tagSeed = ((Number(sess.tagSeed) || 1) + Math.floor(Math.random() * 97) + 1) % 999999 + 1;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'pick-tag-suggestion') {
+            if (sess.frozen) return;
+            const tkey = String(btn.dataset.tkey || '');
+            const chosen = String(btn.dataset.tag || '').trim();
+            const sep = String(btn.dataset.sep || ', ');
+            if (!chosen) return;
+
+            if (tkey === 'manual_ban') {
+                if (!sess.tinder.dislikedNotes.includes(chosen) && !sess.tinder.dislikedTags.includes(chosen)) {
+                    sess.tinder.dislikedNotes.push(chosen);
+                }
+                state.manualBanDraft = '';
+                saveSettings();
+                return renderWindow();
+            }
+
+            cfg.userTagLibrary = harvestTagsIntoLibrary([chosen], cfg.userTagLibrary);
+
+            if (tkey === 'tinder_promptHint') {
+                sess.tinder.promptHint = applyChosenTagToInputValue(sess.tinder.promptHint, chosen, sep);
+                const inp = win.querySelector('input[data-tinder="promptHint"]');
+                if (inp) {
+                    inp.value = sess.tinder.promptHint;
+                    refreshLiveTagAssistBoxInDom(win, tkey, inp.value, sess, cfg);
+                    saveSettings();
+                    return;
+                }
+            } else if (tkey === 'gacha_tagsInput') {
+                if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+                sess.gacha.tagsInput = applyChosenTagToInputValue(sess.gacha.tagsInput, chosen, ' + ');
+                saveSettings();
+                return renderWindow();
+            } else if (tkey.startsWith('intake_')) {
+                const field = tkey.slice('intake_'.length);
+                sess.intake[field] = applyChosenTagToInputValue(sess.intake[field], chosen, sep);
+                const inp = win.querySelector(`input[data-intake="${field}"]`);
+                if (inp) {
+                    inp.value = sess.intake[field];
+                    refreshLiveTagAssistBoxInDom(win, tkey, inp.value, sess, cfg);
+                    syncLiveIntakeIndicatorsInDom(win, sess);
+                    saveSettings();
+                    return;
+                }
+            }
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'set-intake-alt-count') {
+            if (sess.frozen) return;
+            const nextCnt = Math.max(0, Math.min(4, Math.round(Number(btn.dataset.cnt || 0))));
+            sess.intake.altGreetingsCount = nextCnt;
+            const prevArr = Array.isArray(sess.intake.altGreetingLangs) ? sess.intake.altGreetingLangs : [];
+            sess.intake.altGreetingLangs = Array.from(
+                { length: nextCnt },
+                (_, i) => prevArr[i] || 'same_as_fm',
+            );
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'clear-active-profile-slot') {
+            if (sess.frozen) return;
+            syncSessionActiveSlot(sess);
+            const curSlot = sess.activeCardSlot || 'manual';
+            state.cardUndoSnapshots.delete(`${sess.id}:${curSlot}`);
+            state.unseenArtIds.delete(`${sess.id}:${curSlot}`);
+            state.lastOverwriteAlert = null;
+            assignCardIntoSessionSlot(sess, curSlot, createBlankCardSlot());
+            saveSettings();
+            renderWindow();
+            notifyToast(tx('Рабочий лист карточки очищен.', 'Card sheet cleared.'));
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            return;
+        }
+        if (act === 'close-post-save-modal') {
+            state.postSavePromptInfo = null;
+            return renderWindow();
+        }
+        if (act === 'post-save-open-vault') {
+            state.postSavePromptInfo = null;
+            state.activeTab = 'matches';
+            state.matchesSubTab = 'vault';
+            return renderWindow();
+        }
+        if (act === 'toggle-gacha-drawer') {
+            state.gachaDrawerOpen = !Boolean(state.gachaDrawerOpen);
+            return renderWindow();
+        }
+        if (act === 'set-gacha-drawer-tab') {
+            state.gachaDrawerTab = btn.dataset.gtab === 'rules' ? 'rules' : 'wishes';
+            state.gachaDrawerOpen = true;
+            return renderWindow();
+        }
+        if (act === 'open-guide-from-settings') {
+            state.settingsModalOpen = false;
+            state.guideModalOpen = true;
+            return renderWindow();
+        }
+        if (act === 'open-req-from-settings') {
+            state.settingsModalOpen = false;
+            state.reqInspectorOpen = true;
+            return renderWindow();
+        }
+        if (act === 'post-save-clear-sheet') {
+            state.postSavePromptInfo = null;
+            await clearActiveProfileSlotNow(sess, cfg);
+            notifyToast(tx('Рабочий лист карточки в Профиле очищен.', 'Profile card sheet cleared.'));
+            return renderWindow();
+        }
+        if (act === 'post-save-clear-both' || act === 'post-save-clear-intake') {
+            state.postSavePromptInfo = null;
+            await clearActiveProfileSlotNow(sess, cfg);
+            resetSessionStoryIntake(sess);
+            state.activeTab = 'home';
+            saveSettings();
+            notifySuccessToast(tx('Лист Профиля и Сюжетная анкета очищены! Можно начинать нового героя.', 'Profile sheet & Story questionnaire cleared! Ready for a new character.'));
+            return renderWindow();
+        }
+        if (act === 'open-home-tab') {
+            state.activeTab = 'home';
+            state.sessionTitleDraft = sess.title || '';
+            return renderWindow();
+        }
+        if (act === 'open-sessions-sheet') {
+            state.sessionTitleDraft = displaySessionTitle(sess.title) || '';
+            state.sessionsSheetOpen = true;
+            return renderWindow();
+        }
+        if (act === 'close-sessions-sheet') {
+            state.sessionsSheetOpen = false;
+            return renderWindow();
+        }
+        if (act === 'resume-draft-slot') {
+            const targetSlot = String(btn.dataset.slot || sess.activeCardSlot || 'manual');
+            syncSessionActiveSlot(sess, targetSlot);
+            sess.homeCompleted = true;
+            state.activeTab = 'editor';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'open-passed-archive') {
+            sess.homeCompleted = true;
+            state.activeTab = 'matches';
+            state.matchesSubTab = 'passed';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'open-gacha-collection-tab') {
+            sess.homeCompleted = true;
+            state.activeTab = 'matches';
+            state.matchesSubTab = 'gacha_collection';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-home-card') {
+            const rawKey = String(btn.dataset.hcard || '');
+            const key = (rawKey === 'mandatory' || rawKey === 'langStyle') ? 'setup' : rawKey;
+            if (!state.homeOpenCards || typeof state.homeOpenCards !== 'object') {
+                state.homeOpenCards = { intake: false, setup: false };
+            }
+            if (key) {
+                const nextOpen = !Boolean(state.homeOpenCards[key]);
+                if (key === 'intake' && nextOpen) state.homeOpenCards.setup = false;
+                if (key === 'setup' && nextOpen) {
+                    state.homeOpenCards.intake = false;
+                    state.homeOpenCards.mandatory = false;
+                    state.homeOpenCards.langStyle = false;
+                }
+                state.homeOpenCards[key] = nextOpen;
+            }
+            return renderWindow();
+        }
+        if (act === 'save-inline-session-title') {
+            const inp = typeof document !== 'undefined' ? document.getElementById('nmf-home-sess-title-input') : null;
+            const rawTitle = String((inp ? inp.value : state.sessionTitleDraft) || '').trim();
+            if (rawTitle) {
+                sess.title = rawTitle.slice(0, 36);
+                state.sessionTitleDraft = sess.title;
+                state.homeOpenCards.sessions = false;
+                state.sessionsSheetOpen = false;
+                saveSettings();
+                notifySuccessToast(tx(`Сессия переименована в «${sess.title}»!`, `Session renamed to "${sess.title}"!`));
+            }
+            return renderWindow();
+        }
+        if (act === 'set-ui-lang' || act === 'toggle-ui-lang') {
+            const nextLang = act === 'set-ui-lang'
+                ? (btn.dataset.lang === 'en' ? 'en' : 'ru')
+                : (getUiLang() === 'en' ? 'ru' : 'en');
+            cfg.uiLang = setUiLang(nextLang);
+            syncPresetSessionsToUiLanguage(cfg.sessions, cfg.uiLang);
+            state.sessionTitleDraft = sess.title || '';
+            saveSettings();
+            syncExtSettingsPanel();
+            return renderWindow();
+        }
+        if (act === 'toggle-sacrifice-fail-cfg') {
+            cfg.gachaSacrificeFailEnabled = !cfg.gachaSacrificeFailEnabled;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'set-sacrifice-fail-pct') {
+            const pct = Math.max(5, Math.min(90, Math.round(Number(btn.dataset.pct) || 25)));
+            cfg.gachaSacrificeFailChance = pct;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'dismiss-sacrifice-fail') {
+            state.lastSacrificeFailAlert = '';
+            return renderWindow();
+        }
+        if (act === 'unveil-fresh-art') {
+            e.stopPropagation();
+            const k = String(btn.dataset.artkey || '');
+            if (k) {
+                state.unseenArtIds.delete(k);
+                state.justUnveiledArtIds.add(k);
+            }
+            return renderWindow();
+        }
+        if (act === 'unpack-wish-cards') {
+            if (state.wishRevealState) {
+                startWishCometAndFlip(state.wishRevealState.maxStars || 4, Boolean(state.wishRevealState.isFusion));
+            }
+            return renderWindow();
+        }
+        if (act === 'set-grid-filter') {
+            state.gridFilterMode = btn.dataset.flt || 'all';
+            return renderWindow();
+        }
+        if (act === 'open-pending-wish-stage') {
+            const pw = state.pendingWishReveal;
+            state.pendingWishReveal = null;
+            if (pw?.sessionId && cfg.sessions.some((s) => s.id === pw.sessionId) && cfg.activeSessionId !== pw.sessionId) {
+                cfg.activeSessionId = pw.sessionId;
+                saveSettings();
+                await hydrateSessionsMedia(cfg.sessions, [], cfg.savedVault || []);
+            }
+            const targetSess = getActiveSession();
+            targetSess.homeCompleted = true;
+            if (pw?.isFusion) {
+                state.activeTab = 'matches';
+                state.matchesSubTab = 'gacha_collection';
+            } else {
+                state.activeTab = 'swipe';
+                state.discoverSubMode = 'gacha';
+            }
+            const batch = targetSess.gacha?.lastRevealBatch || [];
+            const maxSt = pw?.maxStars || (batch.length ? Math.max(...batch.map((x) => Number(x.stars) || 3)) : 4);
+            startWishCometAndFlip(maxSt, Boolean(pw?.isFusion));
+            return renderWindow();
+        }
+        if (act === 'unpack-match-cards') {
+            if (!sess.tinder?.queue?.length) {
+                state.matchRevealState = null;
+                state.pendingMatchReveal = false;
+                return renderWindow();
+            }
+            if (state.matchRevealState) {
+                state.matchRevealState.phase = 'unpacked';
+            }
+            return renderWindow();
+        }
+        if (act === 'open-pending-match-stage') {
+            const pm = state.pendingMatchReveal;
+            state.pendingMatchReveal = false;
+            const cnt = typeof pm === 'object' ? (Number(pm.count) || 1) : (Number(pm) || 1);
+            if (pm?.sessionId && cfg.sessions.some((s) => s.id === pm.sessionId) && cfg.activeSessionId !== pm.sessionId) {
+                cfg.activeSessionId = pm.sessionId;
+                saveSettings();
+                await hydrateSessionsMedia(cfg.sessions, [], cfg.savedVault || []);
+            }
+            const targetSess = getActiveSession();
+            targetSess.homeCompleted = true;
+            state.activeTab = 'swipe';
+            state.discoverSubMode = 'swipe';
+            if (targetSess.tinder?.queue?.length) {
+                openMatchSignalReveal(cnt);
+                if (state.matchRevealState) state.matchRevealState.phase = 'unpacked';
+            } else {
+                state.matchRevealState = null;
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-home-mandatory') {
+            state.homeOpenCards.mandatory = !state.homeOpenCards.mandatory;
+            return renderWindow();
+        }
+        if (act === 'pick-home-transport') {
+            cfg.transportMode = btn.dataset.mode === 'json_schema' ? 'json_schema' : 'prefill_user_msg';
+            saveSettings();
+            syncExtSettingsPanel();
+            return renderWindow();
+        }
+        if (act === 'pick-home-format') {
+            if (sess.frozen) return;
+            sess.intake.cardFormat = btn.dataset.fmt || 'dossier_19';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'trigger-cand-upload') {
+            state.candUploadTarget = { pool: btn.dataset.pool || 'queue', idx: Number(btn.dataset.idx) || 0 };
+            win.querySelector('#nmf-cand-photo-upload')?.click();
+            return;
+        }
+        if (act === 'open-settings-modal') {
+            state.settingsOpenSection = '';
+            state.settingsModalOpen = true;
+            state.themeDrawerOpen = false;
+            state.sessionsDrawerOpen = false;
+            return renderWindow();
+        }
+        if (act === 'open-settings-template') {
+            state.settingsOpenSection = 'template';
+            state.settingsModalOpen = true;
+            state.themeDrawerOpen = false;
+            state.sessionsDrawerOpen = false;
+            return renderWindow();
+        }
+        if (act === 'clear-session-intake') {
+            if (sess.frozen) return;
+            resetSessionStoryIntake(sess);
+            saveSettings();
+            notifySuccessToast('Сюжетная Анкета сессии очищена!');
+            return renderWindow();
+        }
+        if (act === 'launch-mode-from-home') {
+            sess.homeCompleted = true;
+            const m = btn.dataset.mode || 'swipe';
+            if (m === 'gacha') {
+                state.activeTab = 'swipe';
+                state.discoverSubMode = 'gacha';
+            } else if (m === 'swipe') {
+                state.activeTab = 'swipe';
+                state.discoverSubMode = 'swipe';
+            } else {
+                state.activeTab = m;
+            }
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'close-match-reveal') {
+            if (state.matchRevealState?.timerId) clearTimeout(state.matchRevealState.timerId);
+            state.matchRevealState = null;
+            return renderWindow();
+        }
+        if (act === 'toggle-art-refine') {
+            const rk = String(btn.dataset.rkey || '');
+            state.artRefineOpenKey = state.artRefineOpenKey === rk ? '' : rk;
+            return renderWindow();
+        }
+        if (act === 'run-refine-prompt-and-art') {
+            const rk = String(btn.dataset.rkey || 'editor');
+            const hint = String(state.artRefineHint || '').trim();
+            let targetEntity = sess.card;
+            let candRef = null;
+            if (rk === 'dossier' && state.viewingCandRef) {
+                candRef = state.viewingCandRef;
+                targetEntity = resolveEntityFromPoolRef(sess, candRef.pool, candRef.idx);
+            } else if (rk === 'lightbox' && state.lightboxInfo?.targetKind === 'cand') {
+                candRef = { pool: state.lightboxInfo.pool, idx: state.lightboxInfo.idx };
+                targetEntity = resolveEntityFromPoolRef(sess, candRef.pool, candRef.idx);
+            }
+            if (!targetEntity) return;
+
+            let updatedPrompt = '';
+            const ok = await withBusy('Обновляем промпт внешности с вашим уточнением', async (signal) => {
+                const req = buildVisualPromptRefinementRequest(targetEntity, hint, sess.intake, cfg.transportMode, {
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                });
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                const nextP = parseVisualPromptRefinementResponse(raw);
+                if (!nextP) throw new Error('Модель вернула пустой промпт изображения.');
+                updatedPrompt = nextP;
+                targetEntity.imagePrompt = nextP;
+                if (targetEntity === sess.card) markCardFieldDirty(sess.card, 'imagePrompt');
+                if (state.lightboxInfo) state.lightboxInfo.imagePrompt = nextP;
+                state.artRefineOpenKey = '';
+                state.artRefineHint = '';
+                saveSettings();
+            }, { taskType: 'llm', cancellable: true });
+
+            if (ok && updatedPrompt) {
+                if (rk === 'lightbox') state.lightboxInfo = null;
+                if (targetEntity === sess.card) {
+                    win.querySelector('[data-act="gen-editor-art"]')?.click();
+                } else {
+                    triggerCandidateArtInBackground(targetEntity, true);
+                }
+            }
+            return;
+        }
+        if (act === 'close-settings-modal') {
+            state.settingsModalOpen = false;
+            return renderWindow();
+        }
+        if (act === 'open-guide-modal') {
+            state.guideModalOpen = true;
+            return renderWindow();
+        }
+        if (act === 'close-guide-modal') {
+            state.guideModalOpen = false;
+            return renderWindow();
+        }
+        if (act === 'open-help') {
+            state.helpPopoverKey = String(btn.dataset.help || '');
+            return renderWindow();
+        }
+        if (act === 'close-help-pop') {
+            state.helpPopoverKey = '';
+            return renderWindow();
+        }
+        if (act === 'open-full-guide-from-help') {
+            state.helpPopoverKey = '';
+            state.guideModalOpen = true;
+            return renderWindow();
+        }
+        if (act === 'toggle-anti-slop') {
+            if (sess.frozen) return;
+            sess.intake.antiSlopEnabled = !(sess.intake.antiSlopEnabled !== false);
+            if (sess.intake.antiSlopEnabled && !String(sess.intake.antiSlopRules || '').trim()) {
+                sess.intake.antiSlopRules = getDefaultAntiSlopPreset();
+            }
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'reset-anti-slop') {
+            if (sess.frozen) return;
+            sess.intake.antiSlopEnabled = true;
+            sess.intake.antiSlopRules = getDefaultAntiSlopPreset();
+            saveSettings();
+            notifySuccessToast(tx('Стандартный пресет Анти-Слопа восстановлен!', 'Default Anti-Slop preset restored!'));
+            return renderWindow();
+        }
+        if (act === 'toggle-ext-streaming') {
+            cfg.enableStreaming = !Boolean(cfg.enableStreaming);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-ext-reasoning') {
+            cfg.overrideReasoningEffort = !(cfg.overrideReasoningEffort !== false);
+            if (!cfg.reasoningEffort) cfg.reasoningEffort = 'auto';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-strip-active-char') {
+            cfg.stripActiveCharFromPreset = !(cfg.stripActiveCharFromPreset !== false);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-gacha-timer-cfg') {
+            cfg.gachaTimerEnabled = !(cfg.gachaTimerEnabled !== false);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'switch-card-slot') {
+            syncSessionActiveSlot(sess, btn.dataset.slot);
+            state.lastOverwriteAlert = null;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'open-translate-modal') {
+            state.translateModalOpen = true;
+            return renderWindow();
+        }
+        if (act === 'close-translate-modal') {
+            state.translateModalOpen = false;
+            return renderWindow();
+        }
+        if (act === 'run-card-translation') {
+            const c = sess.card;
+            if (!c.description && !c.first_mes) {
+                notifyToast('Сначала заполните или сгенерируйте карточку для перевода.', true);
+                return;
+            }
+            const rawLang = state.translateTargetLang || sess.intake?.userLanguage || 'Русский';
+            const targetLang = rawLang === '{{language}}' ? detectUserLocaleLanguage() : (stripAccidentalLanguageBraces(rawLang) || 'Русский');
+            await withBusy(`Переводим карточку на ${targetLang}`, async (signal) => {
+                const req = buildCardTranslationRequest(c, targetLang, cfg.transportMode, sess.intake);
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                c.savedTranslation = parseCardTranslationResponse(raw, c, targetLang, sess.intake.playerNameMode || 'macro');
+                saveSettings();
+                notifySuccessToast(`Перевод (${targetLang}) готов для просмотра!`);
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'apply-translation-to-card') {
+            const tr = sess.card.savedTranslation;
+            if (!tr) return;
+            sess.card.name = tr.name || sess.card.name;
+            sess.card.description = tr.description || sess.card.description;
+            sess.card.personality = tr.personality || sess.card.personality;
+            sess.card.scenario = tr.scenario || sess.card.scenario;
+            sess.card.first_mes = tr.first_mes || sess.card.first_mes;
+            if (Array.isArray(tr.alternate_greetings) && tr.alternate_greetings.length) {
+                sess.card.alternate_greetings = [...tr.alternate_greetings];
+            }
+            if (tr.mes_example) sess.card.mes_example = tr.mes_example;
+            if (tr.system_prompt) sess.card.system_prompt = tr.system_prompt;
+            if (tr.post_history_instructions) sess.card.post_history_instructions = tr.post_history_instructions;
+            if (tr.creator_notes) sess.card.creator_notes = tr.creator_notes;
+            for (const f of ['name', 'description', 'personality', 'scenario', 'first_mes', 'alternate_greetings', 'mes_example', 'system_prompt', 'post_history_instructions', 'creator_notes']) {
+                markCardFieldDirty(sess.card, f);
+            }
+            state.translateModalOpen = false;
+            saveSettings();
+            notifySuccessToast(`Карточка переведена на ${tr.lang}!`);
+            return renderWindow();
+        }
+        if (act === 'save-translation-to-vault' || act === 'save-card-to-vault') {
+            const useTr = act === 'save-translation-to-vault' && sess.card.savedTranslation;
+            const srcCard = sess.card;
+            if (!srcCard.name && !srcCard.description && !srcCard.first_mes) {
+                notifyToast(tx('Карточка пуста — нечего отправлять в Хранилище.', 'Card is empty — nothing to save to Vault.'), true);
+                return;
+            }
+            if (!Array.isArray(cfg.savedVault)) cfg.savedVault = [];
+            const clone = structuredClone(srcCard);
+            clone.vaultId = `vault_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+            clone.originMethod = sess.activeCardSlot || 'manual';
+            clone.savedAt = Date.now();
+            clone.sourceAvatarId = '';
+            clone.sourceLoadedFromTavern = false;
+            clone.originalCardData = null;
+            // Allocate independent media IDs so clearing/editing Profile NEVER mutates this saved Vault card!
+            clone.avatarId = '';
+            clone.originalAvatarId = '';
+            clone.avatarDataUrl = '';
+            if (useTr) {
+                const tr = srcCard.savedTranslation;
+                clone.name = tr.name || clone.name;
+                clone.description = tr.description || clone.description;
+                clone.personality = tr.personality || clone.personality;
+                clone.scenario = tr.scenario || clone.scenario;
+                clone.first_mes = tr.first_mes || clone.first_mes;
+                if (tr.alternate_greetings?.length) clone.alternate_greetings = [...tr.alternate_greetings];
+                if (tr.mes_example) clone.mes_example = tr.mes_example;
+                if (tr.system_prompt) clone.system_prompt = tr.system_prompt;
+                if (tr.post_history_instructions) clone.post_history_instructions = tr.post_history_instructions;
+                if (tr.creator_notes) clone.creator_notes = tr.creator_notes;
+            }
+            const curImg = await resolveEntityAvatarUrlAsync(srcCard);
+            const origUncroppedImg = srcCard.originalAvatarId
+                ? (resolveOriginalEntityMediaUrl(srcCard) || await loadMediaDataUrl(srcCard.originalAvatarId))
+                : '';
+            if (curImg) {
+                if (!Number(clone.artNaturalRatio)) {
+                    const dims = await probeImageDimensionsFromDataUrl(curImg);
+                    if (dims.w && dims.h) clone.artNaturalRatio = dims.w / dims.h;
+                }
+                await assignEntityMediaWithFallback(clone, curImg, '');
+                if (origUncroppedImg && origUncroppedImg !== curImg) {
+                    const savedOrigId = await saveMediaDataUrl(origUncroppedImg);
+                    if (savedOrigId) clone.originalAvatarId = savedOrigId;
+                }
+            }
+            const savedTitle = clone.name || tx('Карточка', 'Card');
+            cfg.savedVault.unshift(clone);
+            if (cfg.savedVault.length > MAX_SAVED_VAULT) {
+                cfg.savedVault.length = MAX_SAVED_VAULT;
+            }
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault);
+            if (useTr) {
+                state.translateModalOpen = false;
+                saveSettings();
+                notifySuccessToast(tx(`Перевод «${savedTitle}» сохранён в Хранилище!`, `Translation of "${savedTitle}" saved to Vault!`));
+                return renderWindow();
+            }
+            openPostSaveAskPrompt(savedTitle, 'vault');
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'save-vault-to-tavern') {
+            const v = cfg.savedVault?.[Number(btn.dataset.idx)];
+            if (!v) return;
+            const safeCard = String(v.name || '').trim()
+                ? v
+                : { ...v, name: tx('Персонаж из Хранилища', 'Vault Character') };
+            await withBusy(tx(`Отправляем «${safeCard.name}» из Хранилища в SillyTavern`, `Sending "${safeCard.name}" from Vault to SillyTavern`), async () => {
+                const avatarUrl = await resolveEntityAvatarUrlAsync(v);
+                await importCardIntoTavern(safeCard, {
+                    avatarDataUrl: avatarUrl,
+                    accentHex: getThemeColor(),
+                    aspectRatio: resolveCardExportAspectRatio(v, cfg),
+                    cropFocus: cfg.imageCropFocus || 'top',
+                });
+                await refreshRosterData();
+                notifySuccessToast(tx(`«${safeCard.name}» из Хранилища добавлена в SillyTavern!`, `"${safeCard.name}" added to SillyTavern from Vault!`));
+            }, { taskType: 'save', cancellable: false });
+            return;
+        }
+        if (act === 'load-vault-to-editor') {
+            const v = cfg.savedVault?.[Number(btn.dataset.idx)];
+            if (!v) return;
+            const copy = structuredClone(v);
+            delete copy.vaultId;
+            copy.avatarId = '';
+            copy.originalAvatarId = '';
+            copy.avatarDataUrl = '';
+            const vImg = await resolveEntityAvatarUrlAsync(v);
+            const vOrigImg = v.originalAvatarId
+                ? (resolveOriginalEntityMediaUrl(v) || await loadMediaDataUrl(v.originalAvatarId))
+                : '';
+            if (vImg) {
+                if (!Number(copy.artNaturalRatio)) {
+                    const dims = await probeImageDimensionsFromDataUrl(vImg);
+                    if (dims.w && dims.h) copy.artNaturalRatio = dims.w / dims.h;
+                }
+                await assignEntityMediaWithFallback(copy, vImg, '');
+                if (vOrigImg && vOrigImg !== vImg) {
+                    const origCopyId = await saveMediaDataUrl(vOrigImg);
+                    if (origCopyId) copy.originalAvatarId = origCopyId;
+                }
+            }
+            assignCardIntoSessionSlot(sess, 'manual', copy);
+            state.activeTab = 'editor';
+            state.profileOpenCards.description = true;
+            saveSettings();
+            notifyToast(tx(`«${copy.name}» распакована в Профиль (слот «Ручной»)!`, `"${copy.name}" unpacked into Profile (Manual slot)!`));
+            return renderWindow();
+        }
+        if (act === 'open-vault-lightbox') {
+            const v = cfg.savedVault?.[Number(btn.dataset.idx)];
+            if (!v) return;
+            const fullUrl = await resolveEntityAvatarUrlAsync(v);
+            state.lightboxInfo = {
+                name: v.name || 'Хранилище',
+                imageUrl: fullUrl,
+                displayUrl: resolveEntityDisplayUrl(v) || fullUrl,
+                appearance: '',
+                imagePrompt: String(v.imagePrompt || '').trim(),
+            };
+            return renderWindow();
+        }
+        if (act === 'export-vault-png') {
+            const v = cfg.savedVault?.[Number(btn.dataset.idx)];
+            if (!v) return;
+            const fullUrl = await resolveEntityAvatarUrlAsync(v);
+            const blob = await buildCardPngBlob(v, getThemeColor(), {
+                aspectRatio: resolveCardExportAspectRatio(v, cfg),
+                cropFocus: cfg.imageCropFocus || 'top',
+            }, fullUrl);
+            const slug = (v.name || 'Character').trim().replace(/[\\/:*?"<>|]+/g, '_') || 'Character';
+            triggerDownload(blob, `${slug}.png`);
+            notifySuccessToast(`«${slug}.png» скачан из Хранилища!`);
+            return;
+        }
+        if (act === 'del-vault-item') {
+            cfg.savedVault?.splice(Number(btn.dataset.idx), 1);
+            saveSettings();
+            renderWindow();
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            return;
+        }
+        if (act === 'minimize-busy') {
+            state.busyMinimized = true;
+            return renderWindow();
+        }
+        if (act === 'expand-busy') {
+            state.busyMinimized = false;
+            return renderWindow();
+        }
+        if (act === 'minimize-art-vis') {
+            state.artVisualizerMinimized = true;
+            for (const st of state.artStatuses.values()) {
+                st.userExpanded = false;
+                st.minimizedByDefault = true;
+            }
+            return renderWindow();
+        }
+        if (act === 'expand-art-vis') {
+            state.artVisualizerMinimized = false;
+            for (const st of state.artStatuses.values()) {
+                st.userExpanded = true;
+            }
+            return renderWindow();
+        }
+        if (act === 'open-cand-dossier') {
+            state.viewingCandRef = { pool: btn.dataset.pool || 'liked', idx: Number(btn.dataset.idx) || 0 };
+            return renderWindow();
+        }
+        if (act === 'close-cand-dossier') {
+            state.viewingCandRef = null;
+            return renderWindow();
+        }
+        if (act === 'gen-dossier-art') {
+            const cand = resolveEntityFromPoolRef(sess, btn.dataset.pool || 'liked', Number(btn.dataset.idx) || 0);
+            if (cand) triggerCandidateArtInBackground(cand, true);
+            return;
+        }
+        if (act === 'expand-from-dossier') {
+            const ref = state.viewingCandRef;
+            if (!ref) return;
+            const rawCand = resolveEntityFromPoolRef(sess, ref.pool, ref.idx);
+            state.viewingCandRef = null;
+            if (!rawCand) return;
+            const linkedConcept = findLinkedConceptForCandidate(sess, ref.pool, rawCand);
+            if (ref.pool === 'photo_collection' && !linkedConcept && rawCand.cardDraft) {
+                const cloneCard = structuredClone(rawCand.cardDraft);
+                const mediaUrl = resolveEntityAvatarUrl(rawCand);
+                if (mediaUrl) {
+                    await assignEntityMediaWithFallback(cloneCard, mediaUrl, cloneCard.avatarId || '');
+                    cloneCard.avatarDirty = true;
+                }
+                assignCardIntoSessionSlot(sess, 'photo', cloneCard);
+                state.activeTab = 'editor';
+                state.editorSubTab = 'main';
+                saveSettings();
+                return renderWindow();
+            }
+            const entityToExpand = linkedConcept || rawCand;
+            const slotHint = ref.pool === 'vault'
+                ? 'vault'
+                : (ref.pool === 'concept_collection'
+                    ? 'concept'
+                    : (ref.pool === 'photo_collection' ? 'photo' : (ref.pool === 'gacha_collection' ? 'gacha' : '')));
+            await expandCandidateIntoFullCard(sess, entityToExpand, cfg.transportMode, slotHint);
+            return;
+        }
+        if (act === 'open-crop-editor') {
+            await openArtCropperForTarget(sess, 'editor');
+            return;
+        }
+        if (act === 'open-crop-cand') {
+            await openArtCropperForTarget(sess, 'cand', btn.dataset.pool || 'queue', Number(btn.dataset.idx) || 0);
+            return;
+        }
+        if (act === 'open-crop-from-lightbox') {
+            const lb = state.lightboxInfo;
+            state.lightboxInfo = null;
+            if (lb?.targetKind === 'cand') {
+                await openArtCropperForTarget(sess, 'cand', lb.pool, lb.idx);
+            } else {
+                await openArtCropperForTarget(sess, 'editor');
+            }
+            return;
+        }
+        if (act === 'close-cropper') {
+            state.cropModalInfo = null;
+            return renderWindow();
+        }
+        if (act === 'crop-set-ratio') {
+            if (state.cropModalInfo) {
+                state.cropModalInfo.aspectRatio = btn.dataset.ratio || '1:1';
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'crop-preset-face') {
+            if (state.cropModalInfo) {
+                state.cropModalInfo.zoom = 1.15;
+                state.cropModalInfo.panX = 50;
+                state.cropModalInfo.panY = 8;
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'crop-preset-center') {
+            if (state.cropModalInfo) {
+                state.cropModalInfo.zoom = 1;
+                state.cropModalInfo.panX = 50;
+                state.cropModalInfo.panY = 50;
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'restore-uncropped-art') {
+            const ci = state.cropModalInfo;
+            if (!ci) return;
+            const entity = ci.targetKind === 'editor' ? sess.card : resolveEntityFromPoolRef(sess, ci.pool, ci.idx);
+            if (entity && entity.originalAvatarId) {
+                const origUrl = resolveOriginalEntityMediaUrl(entity);
+                if (origUrl) {
+                    await assignEntityMediaWithFallback(entity, origUrl, entity.avatarId || '');
+                    entity.originalAvatarId = '';
+                    entity.croppedAspect = '';
+                    const rDims = await probeImageDimensionsFromDataUrl(origUrl);
+                    if (rDims.w && rDims.h) entity.artNaturalRatio = rDims.w / rDims.h;
+                    if (ci.targetKind === 'editor') entity.avatarDirty = true;
+                    state.cropModalInfo = null;
+                    await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                    saveSettings();
+                    notifySuccessToast('Полный необрезанный оригинал арта восстановлен!');
+                    return renderWindow();
+                }
+            }
+            return;
+        }
+        if (act === 'apply-art-crop') {
+            const ci = state.cropModalInfo;
+            if (!ci || state.cropSaving) return;
+            const entity = ci.targetKind === 'editor' ? sess.card : resolveEntityFromPoolRef(sess, ci.pool, ci.idx);
+            if (!entity) return;
+            state.cropSaving = true;
+            const applyBtn = document.getElementById('nmf-apply-crop-btn');
+            if (applyBtn) {
+                applyBtn.disabled = true;
+                applyBtn.textContent = 'Сохраняем кадр без потери качества, подождите...';
+            }
+            // Yield 1 paint frame so the user immediately sees the waiting indicator before 4K canvas encoding!
+            await new Promise((r) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => setTimeout(r, 18)) : setTimeout(r, 18)));
+            try {
+                const geom = computeLosslessCropGeometry(ci.imgW, ci.imgH, ci);
+                const croppedDataUrl = await cropImageDataUrlLossless(ci.sourceDataUrl, ci);
+                if (!entity.originalAvatarId) {
+                    const backupMasterUrl = resolveEntityAvatarUrl(entity) || ci.sourceDataUrl;
+                    if (backupMasterUrl) {
+                        const origId = await saveMediaDataUrl(backupMasterUrl);
+                        if (origId) entity.originalAvatarId = origId;
+                    }
+                }
+                const newCroppedId = (entity.avatarId && entity.avatarId !== entity.originalAvatarId) ? entity.avatarId : '';
+                await assignEntityMediaWithFallback(entity, croppedDataUrl, newCroppedId);
+                entity.croppedAspect = ci.aspectRatio || '1:1';
+                entity.artNaturalRatio = geom.outW / Math.max(1, geom.outH);
+                if (ci.targetKind === 'editor') entity.avatarDirty = true;
+                state.cropSaving = false;
+                state.cropModalInfo = null;
+                saveSettings();
+                notifySuccessToast('Кадрирование применено в полном разрешении (оригинал сохранён в запасе)!');
+                return renderWindow();
+            } catch (err) {
+                state.cropSaving = false;
+                renderWindow();
+                notifyToast('Не удалось обрезать арт: ' + err.message, true);
+                return;
+            }
+        }
+        if (act === 'open-cand-lightbox') {
+            const poolName = btn.dataset.pool || 'queue';
+            const idx = Number(btn.dataset.idx) || 0;
+            const cand = resolveEntityFromPoolRef(sess, poolName, idx);
+            if (!cand) return;
+            state.lightboxInfo = {
+                targetKind: 'cand',
+                pool: poolName,
+                idx,
+                name: cand.name || 'Анкета',
+                imageUrl: resolveEntityAvatarUrl(cand),
+                displayUrl: resolveEntityDisplayUrl(cand),
+                appearance: String(cand.appearance || '').trim(),
+                imagePrompt: String(cand.imagePrompt || '').trim(),
+            };
+            return renderWindow();
+        }
+        if (act === 'open-editor-lightbox') {
+            state.lightboxInfo = {
+                targetKind: 'editor',
+                pool: '',
+                idx: 0,
+                name: sess.card.name || 'Профиль',
+                imageUrl: resolveEntityAvatarUrl(sess.card),
+                displayUrl: resolveEntityDisplayUrl(sess.card),
+                appearance: '',
+                imagePrompt: String(sess.card.imagePrompt || '').trim(),
+            };
+            return renderWindow();
+        }
+        if (act === 'close-lightbox') {
+            state.lightboxInfo = null;
+            return renderWindow();
+        }
+        if (act === 'lightbox-download-img') {
+            if (!state.lightboxInfo?.imageUrl) return;
+            try {
+                const { blob, ext } = dataUrlToPureBlob(state.lightboxInfo.imageUrl);
+                const slug = String(state.lightboxInfo.name || 'Artwork').trim().replace(/[\\/:*?"<>|]+/g, '_');
+                triggerDownload(blob, `${slug}_art.${ext}`);
+                notifySuccessToast(`Чистый арт «${slug}_art.${ext}» отправлен в Загрузки!`);
+            } catch (err) {
+                notifyToast('Не удалось скачать арт: ' + err.message, true);
+            }
+            return;
+        }
+        if (act === 'lightbox-copy-looks') {
+            if (!state.lightboxInfo) return;
+            const lines = [
+                state.lightboxInfo.name ? `Имя / Образ: ${state.lightboxInfo.name}` : '',
+                state.lightboxInfo.appearance ? `Внешность:\n${state.lightboxInfo.appearance}` : '',
+                state.lightboxInfo.imagePrompt ? `Image Prompt (EN):\n${state.lightboxInfo.imagePrompt}` : '',
+            ].filter(Boolean).join('\n\n');
+            if (!lines) {
+                notifyToast('Поле внешности пока пустое.', true);
+                return;
+            }
+            try {
+                await navigator.clipboard.writeText(lines);
+                notifySuccessToast('Описание внешности и промпт скопированы в буфер!');
+            } catch {
+                notifyToast('Буфер недоступен — нажмите «Внешность .TXT» для сохранения файла.', true);
+            }
+            return;
+        }
+        if (act === 'lightbox-save-txt') {
+            if (!state.lightboxInfo) return;
+            const slug = String(state.lightboxInfo.name || 'Appearance').trim().replace(/[\\/:*?"<>|]+/g, '_');
+            const bodyTxt = [
+                `=== NEXUSMATCH FORGE // SAVED APPEARANCE ===`,
+                `Образ: ${state.lightboxInfo.name || 'Без имени'}`,
+                ``,
+                `[ОПИСАНИЕ ВНЕШНОСТИ]`,
+                state.lightboxInfo.appearance || '(не заполнено)',
+                ``,
+                `[IMAGE PROMPT (EN)]`,
+                state.lightboxInfo.imagePrompt || '(не заполнено)',
+                ``,
+            ].join('\n');
+            triggerDownload(new Blob([bodyTxt], { type: 'text/plain;charset=utf-8' }), `${slug}_appearance.txt`);
+            notifySuccessToast(`Описание внешности «${slug}_appearance.txt» скачано!`);
+            return;
+        }
+        if (act === 'lightbox-apply-to-editor') {
+            if (!state.lightboxInfo) return;
+            const info = state.lightboxInfo;
+            if (info.imageUrl) {
+                await assignEntityMediaWithFallback(sess.card, info.imageUrl, sess.card.avatarId || '');
+                sess.card.avatarDirty = true;
+            }
+            if (info.imagePrompt) {
+                sess.card.imagePrompt = info.imagePrompt;
+                markCardFieldDirty(sess.card, 'imagePrompt');
+            }
+            if (info.appearance && !sess.card.description.includes(info.appearance)) {
+                const block = `[Внешность / Образ]:\n${info.appearance.trim()}`;
+                sess.card.description = sess.card.description.trim()
+                    ? `${block}\n\n${sess.card.description.trim()}`
+                    : block;
+                markCardFieldDirty(sess.card, 'description');
+            }
+            state.lightboxInfo = null;
+            state.activeTab = 'editor';
+            state.editorSubTab = 'main';
+            saveSettings();
+            notifySuccessToast('Внешность и арт перенесены в ваш Профиль!');
+            return renderWindow();
+        }
+        if (act === 'cancel-busy') {
+            requestCancelBusyTask();
+            return;
+        }
+        if (act === 'cancel-overwrite-confirm') {
+            state.overwriteConfirmInfo = null;
+            return renderWindow();
+        }
+        if (act === 'confirm-overwrite-execute') {
+            const allowOverride = Boolean(state.overwriteConfirmInfo?.externalWarning);
+            await executeOverwriteFlow(sess, cfg, allowOverride);
+            return;
+        }
+        if (act === 'dismiss-overwrite-alert') {
+            state.lastOverwriteAlert = null;
+            return renderWindow();
+        }
+        if (act === 'restore-card-backup' || act === 'force-restore-card-backup') {
+            const bid = btn.dataset.bid;
+            if (!bid) return;
+            const isForced = act === 'force-restore-card-backup';
+            const expectedHash = isForced
+                ? ''
+                : String(btn.dataset.ehash || state.lastOverwriteAlert?.observedSnapshotHash || sess.card.sourceSnapshotHash || '');
+
+            await withBusy('Восстанавливаем карточку из страховочного бэкапа', async () => {
+                try {
+                    const res = await restoreCardFromBackupVault(bid, {
+                        allowExternalChangeOverride: isForced,
+                        expectedSnapshotHash: expectedHash,
+                    });
+                    const restoredState = createCardStateFromTavernChar(res.restoredChar, { avatarId: '' });
+                    try {
+                        const srcDataUrl = await urlToDataUrl(`/characters/${encodeURIComponent(res.fileName)}`);
+                        await assignEntityMediaWithFallback(restoredState, srcDataUrl);
+                    } catch {
+                        restoredState.avatarId = '';
+                    }
+                    assignCardIntoSessionSlot(sess, sess.activeCardSlot || 'manual', restoredState);
+                    state.lastOverwriteAlert = null;
+                    await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                    saveSettings();
+                    await Promise.all([refreshRosterData(), refreshBackupsList()]);
+                    notifySuccessToast(`Оригинал «${sess.card.name}» полностью восстановлен из бэкапа!`);
+                } catch (err) {
+                    if (err?.code === 'EXTERNAL_CARD_MODIFIED' && !isForced) {
+                        state.lastOverwriteAlert = {
+                            code: 'RESTORE_CONFLICT',
+                            message: err.message,
+                            backupId: bid,
+                            observedSnapshotHash: String(err.currentSnapshotHash || ''),
+                            restoreConflictWarning: true,
+                            targetAvatar: sess.card.sourceAvatarId || '',
+                        };
+                        return;
+                    }
+                    state.lastOverwriteAlert = {
+                        code: String(err?.code || 'RESTORE_ERROR'),
+                        message: String(err?.message || err),
+                        backupId: bid,
+                        observedSnapshotHash: expectedHash,
+                        restoreConflictWarning: false,
+                        targetAvatar: sess.card.sourceAvatarId || '',
+                    };
+                    throw err;
+                }
+            }, { taskType: 'save', cancellable: false });
+            return;
+        }
+        if (act === 'download-card-backup') {
+            const bak = await getCardBackupById(btn.dataset.bid);
+            if (!bak) {
+                notifyToast('Резервная копия не найдена.', true);
+                return;
+            }
+            if (bak.pngBase64) {
+                const bytes = base64ToBytes(bak.pngBase64);
+                triggerDownload(new Blob([bytes], { type: 'image/png' }), `BACKUP_${bak.avatarFileName || 'card.png'}`);
+            } else if (bak.cardJson) {
+                const v2Blob = new Blob([JSON.stringify(bak.cardJson, null, 2)], { type: 'application/json' });
+                triggerDownload(v2Blob, `BACKUP_${(bak.avatarFileName || 'card').replace(/\.png$/i, '')}.json`);
+            }
+            return;
+        }
+        if (act === 'open-intake-sheet') {
+            state.intakeSheetOpen = true;
+            return renderWindow();
+        }
+        if (act === 'close-intake-sheet') {
+            recordSessionTagsIntoUserLibrary(sess, cfg);
+            state.intakeSheetOpen = false;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'open-gacha-prefs') {
+            state.gachaPrefsOpen = true;
+            return renderWindow();
+        }
+        if (act === 'close-gacha-prefs') {
+            state.gachaPrefsOpen = false;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-story-mode-combo') {
+            if (sess.frozen) return;
+            const scope = btn.dataset.scope === 'gacha' ? 'gacha' : 'intake';
+            const holder = getStoryModeTargetContainer(sess, scope);
+            const currentIds = normalizeStoryModeIds(holder.storyModes, cfg.customStoryModes);
+            const nextCombo = !Boolean(holder.storyModeCombo);
+            holder.storyModeCombo = nextCombo;
+            holder.storyModes = nextCombo ? currentIds : [currentIds[0] || 'natural_story'];
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-story-mode-chip') {
+            if (sess.frozen) return;
+            const scope = btn.dataset.scope === 'gacha' ? 'gacha' : 'intake';
+            const modeId = String(btn.dataset.modeId || '').trim();
+            if (!modeId) return;
+            const holder = getStoryModeTargetContainer(sess, scope);
+            const currentIds = normalizeStoryModeIds(holder.storyModes, cfg.customStoryModes);
+            const exists = currentIds.includes(modeId);
+            let nextIds = exists
+                ? currentIds.filter((id) => id !== modeId)
+                : [...currentIds, modeId];
+            if (nextIds.length === 0) {
+                nextIds = ['natural_story'];
+            }
+            holder.storyModeCombo = true;
+            holder.storyModes = nextIds;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'open-custom-story-mode') {
+            if (sess.frozen) return;
+            const scope = btn.dataset.scope === 'gacha' ? 'gacha' : 'intake';
+            if (state.customStoryModeDraft?.openScope === scope && !state.customStoryModeDraft?.editId) {
+                state.customStoryModeDraft = { openScope: '', editId: '', isBuiltin: false, name: '', prompt: '' };
+            } else {
+                state.customStoryModeDraft = { openScope: scope, editId: '', isBuiltin: false, name: '', prompt: '' };
+            }
+            return renderWindow();
+        }
+        if (act === 'edit-builtin-story-mode') {
+            if (sess.frozen) return;
+            const scope = btn.dataset.scope === 'gacha' ? 'gacha' : 'intake';
+            const modeId = String(btn.dataset.modeId || '').trim();
+            const builtIn = STORY_DYNAMIC_OPTIONS.find((m) => m.id === modeId);
+            if (!builtIn) return;
+            if (state.customStoryModeDraft?.openScope === scope && state.customStoryModeDraft?.editId === modeId) {
+                state.customStoryModeDraft = { openScope: '', editId: '', isBuiltin: false, name: '', prompt: '' };
+            } else {
+                state.customStoryModeDraft = {
+                    openScope: scope,
+                    editId: builtIn.id,
+                    isBuiltin: true,
+                    name: isEn() ? builtIn.labelEn : builtIn.label,
+                    prompt: getEffectiveBuiltinStoryModePrompt(builtIn.id),
+                };
+            }
+            return renderWindow();
+        }
+        if (act === 'reset-builtin-story-mode') {
+            if (sess.frozen) return;
+            const scope = btn.dataset.scope === 'gacha' ? 'gacha' : 'intake';
+            const modeId = String(btn.dataset.modeId || '').trim();
+            if (!modeId) return;
+            if (cfg.builtinPromptOverrides?.storyModes) {
+                delete cfg.builtinPromptOverrides.storyModes[modeId];
+                cfg.builtinPromptOverrides = setActiveBuiltinPromptOverrides(cfg.builtinPromptOverrides);
+            }
+            const builtIn = STORY_DYNAMIC_OPTIONS.find((m) => m.id === modeId);
+            if (builtIn && state.customStoryModeDraft?.editId === modeId) {
+                state.customStoryModeDraft.prompt = getBuiltinStoryModeDefaultPrompt(modeId);
+            }
+            saveSettings();
+            notifySuccessToast(tx('Промпт режима сброшен к стандарту!', 'Mode prompt reset to default!'));
+            return renderWindow();
+        }
+        if (act === 'edit-custom-story-mode') {
+            if (sess.frozen) return;
+            const scope = btn.dataset.scope === 'gacha' ? 'gacha' : 'intake';
+            const modeId = String(btn.dataset.modeId || '').trim();
+            const found = (cfg.customStoryModes || []).find((m) => m.id === modeId);
+            if (!found) return;
+            state.customStoryModeDraft = {
+                openScope: scope,
+                editId: found.id,
+                isBuiltin: false,
+                name: found.name,
+                prompt: found.prompt,
+            };
+            return renderWindow();
+        }
+        if (act === 'cancel-custom-story-mode') {
+            state.customStoryModeDraft = { openScope: '', editId: '', isBuiltin: false, name: '', prompt: '' };
+            return renderWindow();
+        }
+        if (act === 'save-custom-story-mode') {
+            if (sess.frozen) return;
+            const scope = btn.dataset.scope === 'gacha' ? 'gacha' : 'intake';
+            const draft = state.customStoryModeDraft || {};
+            const prompt = String(draft.prompt || '').trim().slice(0, 2000);
+            if (draft.isBuiltin && draft.editId) {
+                if (!prompt) {
+                    notifyToast(tx('Текст промпта не может быть пустым!', 'Prompt text cannot be empty!'), true);
+                    return;
+                }
+                if (!cfg.builtinPromptOverrides || typeof cfg.builtinPromptOverrides !== 'object') {
+                    cfg.builtinPromptOverrides = { formats: {}, storyModes: {}, greetingStyles: {} };
+                }
+                if (!cfg.builtinPromptOverrides.storyModes) cfg.builtinPromptOverrides.storyModes = {};
+                const defPr = getBuiltinStoryModeDefaultPrompt(draft.editId);
+                if (prompt === defPr.trim()) {
+                    delete cfg.builtinPromptOverrides.storyModes[draft.editId];
+                } else {
+                    cfg.builtinPromptOverrides.storyModes[draft.editId] = prompt;
+                }
+                cfg.builtinPromptOverrides = setActiveBuiltinPromptOverrides(cfg.builtinPromptOverrides);
+                state.customStoryModeDraft = { openScope: '', editId: '', isBuiltin: false, name: '', prompt: '' };
+                saveSettings();
+                notifySuccessToast(tx('Промпт режима сохранён!', 'Mode prompt saved!'));
+                return renderWindow();
+            }
+            const name = String(draft.name || '').trim().slice(0, 80);
+            if (!name || !prompt) {
+                notifyToast(tx('Укажите и название режима, и текст промпта!', 'Please enter both mode title and prompt!'), true);
+                return;
+            }
+            const list = Array.isArray(cfg.customStoryModes) ? [...cfg.customStoryModes] : [];
+            let savedId = String(draft.editId || '').trim();
+            if (savedId) {
+                const idx = list.findIndex((m) => m.id === savedId);
+                if (idx >= 0) {
+                    list[idx] = { id: savedId, name, prompt };
+                } else {
+                    savedId = 'csm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+                    list.push({ id: savedId, name, prompt });
+                }
+            } else {
+                savedId = 'csm_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+                list.push({ id: savedId, name, prompt });
+            }
+            cfg.customStoryModes = setActiveCustomStoryModes(list);
+            const holder = getStoryModeTargetContainer(sess, scope);
+            if (holder.storyModeCombo) {
+                const cur = normalizeStoryModeIds(holder.storyModes, cfg.customStoryModes);
+                if (!cur.includes(savedId)) cur.push(savedId);
+                holder.storyModes = cur;
+            } else {
+                holder.storyModes = [savedId];
+            }
+            state.customStoryModeDraft = { openScope: '', editId: '', isBuiltin: false, name: '', prompt: '' };
+            saveSettings();
+            notifySuccessToast(tx(`Свой режим «${name}» сохранён!`, `Custom mode "${name}" saved!`));
+            return renderWindow();
+        }
+        if (act === 'delete-custom-story-mode') {
+            if (sess.frozen) return;
+            const modeId = String(btn.dataset.modeId || '').trim();
+            if (!modeId) return;
+            const found = (cfg.customStoryModes || []).find((m) => m.id === modeId);
+            cfg.customStoryModes = setActiveCustomStoryModes(
+                (cfg.customStoryModes || []).filter((m) => m.id !== modeId),
+            );
+            for (const s of (cfg.sessions || [])) {
+                if (s?.intake && Array.isArray(s.intake.storyModes)) {
+                    const filtered = s.intake.storyModes.filter((id) => id !== modeId);
+                    s.intake.storyModes = filtered.length > 0 ? filtered : ['natural_story'];
+                }
+                if (s?.gacha?.wishPrefs && Array.isArray(s.gacha.wishPrefs.storyModes)) {
+                    const filteredG = s.gacha.wishPrefs.storyModes.filter((id) => id !== modeId);
+                    s.gacha.wishPrefs.storyModes = filteredG.length > 0 ? filteredG : ['natural_story'];
+                }
+            }
+            if (state.customStoryModeDraft?.editId === modeId) {
+                state.customStoryModeDraft = { openScope: '', editId: '', name: '', prompt: '' };
+            }
+            saveSettings();
+            if (found) {
+                notifySuccessToast(tx(`Режим «${found.name}» удалён.`, `Mode "${found.name}" deleted.`));
+            }
+            return renderWindow();
+        }
+        if (act === 'clear-gacha-prefs') {
+            if (sess.frozen) return;
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            sess.gacha.wishPrefs = createDefaultGachaWishPrefs();
+            saveSettings();
+            notifySuccessToast(tx('Анкета Гачи очищена — включена максимальная рандомизация!', 'Gacha Questionnaire cleared — maximum randomization active!'));
+            return renderWindow();
+        }
+        if (act === 'intake-step') {
+            state.intakeStep = btn.dataset.step;
+            return renderWindow();
+        }
+        if (act === 'matches-sub') {
+            state.matchesSubTab = btn.dataset.sub;
+            return renderWindow();
+        }
+        if (act === 'discover-sub') {
+            state.discoverSubMode = btn.dataset.sub === 'gacha' ? 'gacha' : 'swipe';
+            return renderWindow();
+        }
+        if (act === 'open-gacha-collection') {
+            if (state.wishRevealState?.timerId) clearTimeout(state.wishRevealState.timerId);
+            state.wishRevealState = null;
+            state.activeTab = 'matches';
+            state.matchesSubTab = 'gacha_collection';
+            return renderWindow();
+        }
+        if (act === 'go-to-gacha-banner') {
+            state.activeTab = 'swipe';
+            state.discoverSubMode = 'gacha';
+            return renderWindow();
+        }
+        if (act === 'reopen-last-wish') {
+            const batch = sess.gacha?.lastRevealBatch || [];
+            if (batch.length) {
+                const maxSt = Math.max(...batch.map((x) => Number(x.stars) || 3));
+                state.wishRevealState = { phase: 'sealed', maxStars: maxSt, isFusion: false, timerId: null };
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'wish-skip-comet') {
+            if (state.wishRevealState) {
+                if (state.wishRevealState.timerId) clearTimeout(state.wishRevealState.timerId);
+                state.wishRevealState.phase = 'cards';
+                state.wishRevealState.timerId = null;
+            }
+            return renderWindow();
+        }
+        if (act === 'close-wish-reveal') {
+            if (state.wishRevealState?.timerId) clearTimeout(state.wishRevealState.timerId);
+            state.wishRevealState = null;
+            return renderWindow();
+        }
+        if (act === 'gacha-preset-tags') {
+            if (sess.frozen) return;
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            sess.gacha.tagsInput = String(btn.dataset.tags || '');
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'gacha-remove-tag') {
+            if (sess.frozen || !sess.gacha) return;
+            const curTags = parseGachaPlusTags(sess.gacha.tagsInput);
+            curTags.splice(Number(btn.dataset.idx), 1);
+            sess.gacha.tagsInput = curTags.join(' + ');
+            saveSettings();
+            return renderWindow();
+        }
+        const executePermanentSacrifice = async (targetId) => {
+            if (!sess.gacha) return;
+            const idx = (sess.gacha.collection || []).findIndex((x) => x.id === targetId);
+            if (idx < 0 || !sess.gacha.collection?.[idx]) return;
+            const target = sess.gacha.collection[idx];
+            const gain = computeSacrificeWishGain(target.stars);
+            sess.gacha.collection.splice(idx, 1);
+            sess.gacha.lastRevealBatch = (sess.gacha.lastRevealBatch || []).filter((x) => x.id !== target.id);
+            sess.gacha.fusionSlotIds = (sess.gacha.fusionSlotIds || []).filter((id) => id !== target.id);
+            if (sess.blitz?.selectedCandidateRef === `gacha:${target.id}`) {
+                sess.blitz.selectedCandidateRef = '__none__';
+            }
+            if (!cfg.gachaWallet) cfg.gachaWallet = createDefaultGachaWallet();
+
+            const outcome = rollSacrificeOutcome({
+                sacrificeFailEnabled: Boolean(cfg.gachaSacrificeFailEnabled),
+                sacrificeFailChance: Number(cfg.gachaSacrificeFailChance) || 25,
+            });
+
+            if (!sess.gacha.lastRevealBatch.length && state.wishRevealState) {
+                state.wishRevealState = null;
+            }
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+
+            if (outcome.failed) {
+                const failMsg = getThemedSacrificeFailMessage(cfg.theme, target.name);
+                state.lastSacrificeFailAlert = failMsg;
+                persistGachaWalletImmediately(cfg);
+                notifyToast(failMsg, true);
+                return;
+            }
+
+            state.lastSacrificeFailAlert = '';
+            cfg.gachaWallet.bonusWishes = Math.min(999, Math.max(0, Number(cfg.gachaWallet.bonusWishes) || 0) + gain);
+            persistGachaWalletImmediately(cfg);
+            const walletNow = syncGachaWallClockCooldown(sess, cfg);
+            notifySuccessToast(
+                tx(
+                    `«${target.name}» (${target.stars} зв.) принесена в жертву навсегда: +${gain} Молитв (доступно: ${walletNow.totalWishes})!`,
+                    `"${target.name}" (${target.stars} stars) sacrificed forever: +${gain} Prayers (available: ${walletNow.totalWishes})!`,
+                ),
+            );
+        };
+
+        if (act === 'cancel-sacrifice-ritual') {
+            state.pendingSacrifice = null;
+            return renderWindow();
+        }
+        if (act === 'confirm-sacrifice-ritual') {
+            const pending = state.pendingSacrifice;
+            state.pendingSacrifice = null;
+            if (!pending) return renderWindow();
+            if (!cfg.gachaWallet) cfg.gachaWallet = createDefaultGachaWallet();
+            cfg.gachaWallet.firstSacrificeConfirmed = true;
+            await executePermanentSacrifice(pending.id);
+            return renderWindow();
+        }
+        if (act === 'sacrifice-gacha-idx' || act === 'sacrifice-gacha-id') {
+            if (!sess.gacha) return;
+            const idx = act === 'sacrifice-gacha-idx'
+                ? Number(btn.dataset.idx)
+                : (sess.gacha.collection || []).findIndex((x) => x.id === btn.dataset.id);
+            if (idx < 0 || !sess.gacha.collection?.[idx]) return;
+            const target = sess.gacha.collection[idx];
+            const gain = computeSacrificeWishGain(target.stars);
+
+            reconcileGachaWalletFromLocalStorage(cfg);
+            // Always show irreversible destruction confirmation modal on EVERY sacrifice!
+            state.pendingSacrifice = {
+                id: target.id,
+                name: target.name || tx('Незнакомец', 'Stranger'),
+                stars: Number(target.stars) || 3,
+                wishGain: gain,
+            };
+            return renderWindow();
+        }
+        if (act === 'gacha-wish') {
+            if (sess.frozen) return;
+            recordSessionTagsIntoUserLibrary(sess, cfg);
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            const walletInfo = syncGachaWallClockCooldown(sess, cfg);
+            const { coolingDown, leftMs, maxCap, totalWishes } = walletInfo;
+            const wantedCount = Number(btn.dataset.count) === 3 ? 3 : 1;
+
+            if (cfg.gachaTimerEnabled !== false && totalWishes < wantedCount) {
+                const msg = coolingDown
+                    ? tx(
+                        `Недостаточно Молитв (${totalWishes}/${wantedCount}). Пул восстановится через ${formatRemainingMs(leftMs)} — или принесите карту в жертву!`,
+                        `Not enough Prayers (${totalWishes}/${wantedCount}). Pool recharges in ${formatRemainingMs(leftMs)} — or sacrifice a card!`,
+                    )
+                    : tx(
+                        `Доступно Молитв: ${totalWishes} (нужно ${wantedCount}).`,
+                        `Available Prayers: ${totalWishes} (${wantedCount} needed).`,
+                    );
+                notifyToast(msg, true);
+                return renderWindow();
+            }
+
+            const liveTextarea = typeof document !== 'undefined' ? document.getElementById('nmf-gacha-tags-textarea') : null;
+            if (liveTextarea) sess.gacha.tagsInput = liveTextarea.value;
+            const plusTags = parseGachaPlusTags(sess.gacha.tagsInput);
+            if (plusTags.length < 3 || plusTags.length > 10) {
+                notifyToast(tx('Впишите от 3 до 10 тегов через знак «+» или запятую.', 'Enter 3 to 10 tags separated by "+" or comma.'), true);
+                return;
+            }
+            const count = cfg.gachaTimerEnabled === false ? wantedCount : Math.min(wantedCount, totalWishes);
+
+            // External cryptographic randomizer with optional user Luck Rigging!
+            const roll = rollGachaCycleRarities(count, Number(cfg.gachaWallet?.freeSpentInCycle) || 0, undefined, {
+                maxCycleLimit: maxCap,
+                startPitySince4Plus: Number(cfg.gachaWallet?.pitySince4Plus) || 0,
+                luckMode: cfg.gachaLuckMode || 'fair',
+            });
+
+            await withBusy(count > 1 ? tx(`Молитва Призыва ×${count}`, `Summon Prayer ×${count}`) : tx('Молитва Призыва ×1', 'Summon Prayer ×1'), async (signal) => {
+                const req = buildGachaSummonRequest(sess, plusTags, roll.rarities, cfg.transportMode, {
+                    savedVault: cfg.savedVault || [],
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                });
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                const drops = parseGachaSummonResponse(raw, roll.rarities, plusTags, sess.intake.playerNameMode || 'macro').slice(0, count);
+                if (!drops.length) throw new Error(tx('Не удалось распознать выбитых героев.', 'Could not parse summoned characters.'));
+
+                if (cfg.autoArtWithCards && cfg.imageSource !== 'off' && detectImageExtensions().hasAny) {
+                    for (let i = 0; i < drops.length; i += 1) {
+                        if (signal.aborted) throw new Error('Cancelled');
+                        await generateImmediateArtForEntity(drops[i], {
+                            sess,
+                            cfg,
+                            signal,
+                            isGacha: true,
+                            index: i,
+                            total: drops.length,
+                        });
+                    }
+                }
+                if (signal.aborted) throw new Error('Cancelled');
+
+                spendGachaWalletWishes(cfg.gachaWallet, drops.length, {
+                    maxCap,
+                    timerEnabled: cfg.gachaTimerEnabled !== false,
+                    cooldownMinutes: Number(cfg.gachaCooldownMinutes) || 120,
+                    nowMs: Date.now(),
+                });
+                cfg.gachaWallet.pitySince4Plus = roll.nextPitySince4Plus;
+                sess.gacha.totalPulls = (Number(sess.gacha.totalPulls) || 0) + drops.length;
+
+                for (const d of drops) {
+                    const shortN = String(d.name || '').split(',')[0].trim();
+                    if (shortN) {
+                        sess.gacha.recentNamesPool = (sess.gacha.recentNamesPool || []).filter((x) => x !== shortN);
+                        sess.gacha.recentNamesPool.push(shortN);
+                        if (sess.gacha.recentNamesPool.length > 20) {
+                            sess.gacha.recentNamesPool = sess.gacha.recentNamesPool.slice(-20);
+                        }
+                    }
+                }
+                sess.gacha.collection.unshift(...drops);
+                if (sess.gacha.collection.length > MAX_GACHA_COLLECTION) {
+                    sess.gacha.collection.length = MAX_GACHA_COLLECTION;
+                    await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                }
+                sess.gacha.lastRevealBatch = drops;
+                persistGachaWalletImmediately(cfg);
+
+                const maxSt = Math.max(...drops.map((x) => Number(x.stars) || 3));
+                if (!isForgeDialogVisible() || state.busyMinimized || state.activeTab !== 'swipe' || state.discoverSubMode !== 'gacha') {
+                    state.pendingWishReveal = { sessionId: sess.id, maxStars: maxSt, isFusion: false };
+                } else {
+                    openWishRevealAnimation(maxSt, false);
+                }
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'gacha-toggle-fusion-slot') {
+            if (!sess.gacha) return;
+            const cid = String(btn.dataset.id || '');
+            if (!Array.isArray(sess.gacha.fusionSlotIds)) sess.gacha.fusionSlotIds = [];
+            const idx = sess.gacha.fusionSlotIds.indexOf(cid);
+            if (idx >= 0) {
+                sess.gacha.fusionSlotIds.splice(idx, 1);
+            } else {
+                if (sess.gacha.fusionSlotIds.length >= 3) {
+                    notifyToast(tx('В Алтарь Слияния можно поместить максимум 3 карточки.', 'You can place at most 3 cards on the Altar.'), true);
+                    return;
+                }
+                sess.gacha.fusionSlotIds.push(cid);
+            }
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'gacha-clear-fusion') {
+            if (sess.gacha) {
+                sess.gacha.fusionSlotIds = [];
+                saveSettings();
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-gacha-fusion-artrefs') {
+            if (sess.gacha) {
+                sess.gacha.fusionArtRefs = !sess.gacha.fusionArtRefs;
+                saveSettings();
+            }
+            return renderWindow();
+        }
+        if (act === 'gacha-run-fusion') {
+            if (sess.frozen || !sess.gacha) return;
+            const col = sess.gacha.collection || [];
+            const donors = (sess.gacha.fusionSlotIds || []).map((id) => col.find((x) => x.id === id)).filter(Boolean);
+            if (donors.length < 2) {
+                notifyToast(tx('Выберите минимум 2 карточки из Коллекции для Слияния.', 'Select at least 2 cards from Collection for Fusion.'), true);
+                return;
+            }
+            let synthesizedDrop = null;
+            const donorRefUrls = sess.gacha.fusionArtRefs
+                ? donors.map((d) => resolveEntityAvatarUrl(d)).filter(Boolean)
+                : null;
+
+            state.altarFusionBusy = true;
+            state.altarDonorSnapshot = donors.map((d) => ({ name: d.name, stars: d.stars }));
+            renderWindow();
+
+            try {
+                const ok = await withBusy(tx('Синтез Алтаря: рождение героя', 'Altar Synthesis: forging new hero'), async (signal) => {
+                    const hintUsed = sess.gacha.fusionHint || '';
+                    const req = buildGachaFusionRequest(sess, donors, hintUsed, cfg.transportMode, {
+                        safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    });
+                    const raw = await runLlmGeneration({
+                        ...req,
+                        transportMode: cfg.transportMode,
+                        presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                        stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                        signal,
+                    });
+                    const born = parseGachaFusionResponse(raw, donors, sess.intake.playerNameMode || 'macro', hintUsed);
+                    if (cfg.autoArtWithCards && cfg.imageSource !== 'off' && detectImageExtensions().hasAny) {
+                        await generateImmediateArtForEntity(born, {
+                            sess,
+                            cfg,
+                            signal,
+                            isGacha: true,
+                            explicitFusionRefUrls: donorRefUrls && donorRefUrls.length > 0 ? donorRefUrls : null,
+                            index: 0,
+                            total: 1,
+                        });
+                    }
+                    if (signal.aborted) throw new Error('Cancelled');
+                    // True Altar Absorption: consume & permanently remove donor cards now that the new hero is born!
+                    const consumedIds = new Set(donors.map((d) => d.id));
+                    sess.gacha.collection = (sess.gacha.collection || []).filter((x) => !consumedIds.has(x.id));
+                    sess.gacha.lastRevealBatch = (sess.gacha.lastRevealBatch || []).filter((x) => !consumedIds.has(x.id));
+                    for (const cid of consumedIds) {
+                        clearDanglingCandidateRefs(sess, `gacha:${cid}`);
+                    }
+                    sess.gacha.collection.unshift(born);
+                    if (sess.gacha.collection.length > MAX_GACHA_COLLECTION) {
+                        sess.gacha.collection.length = MAX_GACHA_COLLECTION;
+                    }
+                    await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                    sess.gacha.lastRevealBatch = [born];
+                    sess.gacha.fusionSlotIds = [];
+                    sess.gacha.fusionHint = '';
+                    synthesizedDrop = born;
+                    saveSettings();
+                    const stillWatchingAltar = isForgeDialogVisible()
+                        && !state.busyMinimized
+                        && state.activeTab === 'matches'
+                        && state.matchesSubTab === 'gacha_collection';
+                    // User is watching the Altar right now -> immediately launch Comet + 3D Card Flip!
+                    if (!stillWatchingAltar) {
+                        state.pendingWishReveal = { sessionId: sess.id, maxStars: Number(born.stars) || 5, isFusion: true };
+                    } else {
+                        startWishCometAndFlip(Number(born.stars) || 5, true);
+                    }
+                }, { taskType: 'llm', cancellable: true });
+
+                if (ok && synthesizedDrop && !cfg.autoArtWithCards && donorRefUrls && donorRefUrls.length > 0 && cfg.imageSource !== 'off' && detectImageExtensions().hasAny) {
+                    // Run silently in background without stealing overlay focus from the Fusion reveal!
+                    triggerCandidateArtInBackground(synthesizedDrop, false, donorRefUrls);
+                }
+            } finally {
+                state.altarFusionBusy = false;
+                state.altarDonorSnapshot = [];
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'regen-altar-char') {
+            if (sess.frozen || !sess.gacha) return;
+            const cid = String(btn.dataset.id || '');
+            const colIdx = (sess.gacha.collection || []).findIndex((x) => x.id === cid);
+            const target = colIdx >= 0
+                ? sess.gacha.collection[colIdx]
+                : (sess.gacha.lastRevealBatch || []).find((x) => x.id === cid);
+            if (!target || !target.fusedFromNames?.length) return;
+
+            const savedDonors = Array.isArray(target.fusedFromDonors) && target.fusedFromDonors.length >= 2
+                ? target.fusedFromDonors
+                : target.fusedFromNames.map((nm) => ({
+                    name: nm,
+                    stars: target.stars || 4,
+                    archetype: target.archetype || '',
+                    pitch: '',
+                    appearance: '',
+                    tags: target.tags || [],
+                }));
+            const savedHint = [
+                target.fusionHintUsed || '',
+                `IMPORTANT: Create a COMPLETELY DIFFERENT character and concept from "${target.name}" while fusing these donor souls anew!`,
+            ].filter(Boolean).join(' — ');
+
+            await withBusy(tx('Перерождение героя на Алтаре', 'Reforging Altar hero'), async (signal) => {
+                const req = buildGachaFusionRequest(sess, savedDonors, savedHint, cfg.transportMode, {
+                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                });
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                const reborn = parseGachaFusionResponse(raw, savedDonors, sess.intake.playerNameMode || 'macro', target.fusionHintUsed || '');
+                reborn.id = target.id;
+                reborn.stars = target.stars || reborn.stars;
+                reborn.fusedFromNames = [...target.fusedFromNames];
+                reborn.fusedFromDonors = savedDonors;
+                reborn.fusionHintUsed = target.fusionHintUsed || '';
+
+                if (cfg.autoArtWithCards && cfg.imageSource !== 'off' && detectImageExtensions().hasAny) {
+                    await generateImmediateArtForEntity(reborn, {
+                        sess,
+                        cfg,
+                        signal,
+                        isGacha: true,
+                        index: 0,
+                        total: 1,
+                    });
+                }
+                if (signal.aborted) throw new Error('Cancelled');
+
+                state.unseenArtIds.delete(String(target.id));
+                if (colIdx >= 0) sess.gacha.collection[colIdx] = reborn;
+                const revIdx = (sess.gacha.lastRevealBatch || []).findIndex((x) => x.id === cid);
+                if (revIdx >= 0) sess.gacha.lastRevealBatch[revIdx] = reborn;
+
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                saveSettings();
+                notifySuccessToast(tx(`Алтарь переродил героя: «${reborn.name}»!`, `Altar reforged hero: "${reborn.name}"!`));
+            }, { taskType: 'llm', cancellable: true });
+            return;
+        }
+        if (act === 'gen-gacha-item-art') {
+            const cid = String(btn.dataset.id || '');
+            const item = (sess.gacha?.collection || []).find((x) => x.id === cid)
+                || (sess.gacha?.lastRevealBatch || []).find((x) => x.id === cid);
+            if (item) triggerCandidateArtInBackground(item, true);
+            return;
+        }
+        if (act === 'expand-gacha') {
+            const item = sess.gacha?.collection?.[Number(btn.dataset.idx)];
+            if (item) {
+                state.wishRevealState = null;
+                await expandCandidateIntoFullCard(sess, item, cfg.transportMode);
+            }
+            return;
+        }
+        if (act === 'expand-gacha-id') {
+            const cid = String(btn.dataset.id || '');
+            const item = (sess.gacha?.collection || []).find((x) => x.id === cid)
+                || (sess.gacha?.lastRevealBatch || []).find((x) => x.id === cid);
+            if (item) {
+                if (state.wishRevealState?.timerId) clearTimeout(state.wishRevealState.timerId);
+                state.wishRevealState = null;
+                await expandCandidateIntoFullCard(sess, item, cfg.transportMode);
+            }
+            return;
+        }
+        if (act === 'del-gacha') {
+            const idx = Number(btn.dataset.idx);
+            const removed = sess.gacha?.collection?.splice(idx, 1)?.[0];
+            if (removed) {
+                if (Array.isArray(sess.gacha?.fusionSlotIds)) {
+                    sess.gacha.fusionSlotIds = sess.gacha.fusionSlotIds.filter((id) => id !== removed.id);
+                }
+                if (Array.isArray(sess.gacha?.lastRevealBatch)) {
+                    sess.gacha.lastRevealBatch = sess.gacha.lastRevealBatch.filter((x) => x.id !== removed.id);
+                }
+                clearDanglingCandidateRefs(sess, `gacha:${removed.id}`);
+            }
+            saveSettings();
+            renderWindow();
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            return;
+        }
+        if (act === 'use-card-avatar-as-ref') {
+            const curImg = resolveEntityAvatarUrl(sess.card);
+            if (curImg) {
+                if (!sess.artRefCustom) sess.artRefCustom = { avatarId: '', avatarDataUrl: '', description: '' };
+                await assignEntityMediaWithFallback(sess.artRefCustom, curImg, sess.artRefCustom.avatarId || '');
+                saveSettings();
+                notifyToast('Аватар текущего Профиля установлен как референс внешности.');
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'clear-custom-ref') {
+            if (sess.artRefCustom) {
+                sess.artRefCustom.avatarId = '';
+                sess.artRefCustom.avatarDataUrl = '';
+                sess.artRefCustom.description = '';
+                saveSettings();
+                renderWindow();
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                return;
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-sessions-drawer') {
+            state.sessionsDrawerOpen = !state.sessionsDrawerOpen;
+            if (state.sessionsDrawerOpen) {
+                state.themeDrawerOpen = false;
+                state.settingsDrawerOpen = false;
+                state.thoughtsDrawerOpen = false;
+            }
+            return renderWindow();
+        }
+        if (act === 'editor-sub') {
+            state.editorSubTab = btn.dataset.sub;
+            return renderWindow();
+        }
+        if (act === 'create-submode') {
+            sess.architect.subMode = btn.dataset.sub;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'create-submode-nav' || act === 'switch-tab') {
+            sess.homeCompleted = true;
+            saveSettings();
+            state.activeTab = btn.dataset.tab;
+            return renderWindow();
+        }
+        if (act === 'toggle-swipe-opts') {
+            state.swipeControlsOpen = !state.swipeControlsOpen;
+            return renderWindow();
+        }
+        if (act === 'toggle-thoughts') {
+            state.thoughtsDrawerOpen = !state.thoughtsDrawerOpen;
+            if (state.thoughtsDrawerOpen) {
+                state.themeDrawerOpen = false;
+                state.settingsDrawerOpen = false;
+                state.sessionsDrawerOpen = false;
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-themes') {
+            state.themeDrawerOpen = !state.themeDrawerOpen;
+            if (state.themeDrawerOpen) {
+                state.settingsDrawerOpen = false;
+                state.thoughtsDrawerOpen = false;
+                state.sessionsDrawerOpen = false;
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-settings') {
+            state.settingsDrawerOpen = !state.settingsDrawerOpen;
+            if (state.settingsDrawerOpen) {
+                state.themeDrawerOpen = false;
+                state.thoughtsDrawerOpen = false;
+                state.sessionsDrawerOpen = false;
+            }
+            return renderWindow();
+        }
+        if (act === 'pick-theme') {
+            cfg.theme = btn.dataset.theme;
+            saveSettings();
+            syncExtSettingsPanel();
+            return renderWindow();
+        }
+        if (act === 'reset-correction-prompt') {
+            cfg.presetCorrectionPrompt = DEFAULT_PRESET_CORRECTION_PROMPT;
+            saveSettings();
+            notifyToast('Промпт коррекции сброшен к стандартному.');
+            return renderWindow();
+        }
+        if (act === 'new-session') {
+            recordSessionTagsIntoUserLibrary(sess, cfg);
+            resetTransientSessionModals();
+            state.homeOpenCards.sessions = false;
+            state.sessionsSheetOpen = false;
+            state.activeTab = 'home';
+            state.sessionsDrawerOpen = false;
+            const ns = createDefaultSession(cfg.sessions.length + 1);
+            const defProf = cfg.defaultStyleProfileId
+                ? (cfg.styleProfiles || []).find((p) => p.id === cfg.defaultStyleProfileId)
+                : null;
+            if (defProf) {
+                applyStyleProfileToIntake(ns.intake, defProf, cfg);
+                syncExtSettingsPanel();
+            }
+            cfg.sessions.push(ns);
+            cfg.activeSessionId = ns.id;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'create-preset-session') {
+            recordSessionTagsIntoUserLibrary(sess, cfg);
+            resetTransientSessionModals();
+            const tplId = String(btn.dataset.tpl || '');
+            const ns = populateSessionFromPresetTemplate(
+                createDefaultSession(cfg.sessions.length + 1),
+                tplId,
+                getUiLang(),
+            );
+            const defProf = cfg.defaultStyleProfileId
+                ? (cfg.styleProfiles || []).find((p) => p.id === cfg.defaultStyleProfileId)
+                : null;
+            if (defProf) {
+                applyStyleProfileToIntake(ns.intake, defProf, cfg);
+                syncExtSettingsPanel();
+            }
+            cfg.sessions.push(ns);
+            cfg.activeSessionId = ns.id;
+            state.homeOpenCards.sessions = false;
+            state.sessionsSheetOpen = false;
+            state.activeTab = 'home';
+            saveSettings();
+            notifySuccessToast(tx(`Создана готовая сессия «${ns.title}» (под язык Таверны)!`, `Created preset session "${ns.title}" (tuned to Tavern language)!`));
+            return renderWindow();
+        }
+        if (act === 'switch-session') {
+            resetTransientSessionModals();
+            state.homeOpenCards.sessions = false;
+            state.sessionsSheetOpen = false;
+            cfg.activeSessionId = btn.dataset.sid;
+            saveSettings();
+            renderWindow();
+            await hydrateSessionsMedia(cfg.sessions, [], cfg.savedVault || []);
+            return renderWindow();
+        }
+        if (act === 'toggle-freeze') {
+            sess.frozen = !sess.frozen;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'rename-session') {
+            const nextName = window.prompt('Новое название сессии:', sess.title);
+            if (nextName && nextName.trim()) {
+                sess.title = nextName.trim().slice(0, 32);
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'delete-session') {
+            if (cfg.sessions.length <= 1) return;
+            if (state.busy || state.altarFusionBusy || state.editorArtLoading || state.loadingArtIds.size > 0) {
+                notifyToast(tx('Сначала дождитесь завершения или отмените активную генерацию.', 'Wait for or cancel active generation before deleting a session.'), true);
+                return;
+            }
+            if (!window.confirm(tx(`Удалить «${sess.title}»?`, `Delete "${sess.title}"?`))) return;
+            resetTransientSessionModals();
+            if (state.pendingWishReveal?.sessionId === sess.id) state.pendingWishReveal = null;
+            if (state.pendingMatchReveal?.sessionId === sess.id) state.pendingMatchReveal = false;
+            cfg.sessions = cfg.sessions.filter((s) => s.id !== sess.id);
+            cfg.activeSessionId = cfg.sessions[0].id;
+            saveSettings();
+            renderWindow();
+            await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+            return;
+        }
+        if (act === 'toggle-genre') {
+            if (sess.frozen) return;
+            const g = String(btn.dataset.genre || '').trim();
+            if (!g) return;
+            sess.intake.settingEra = togglePhraseInCommaField(sess.intake.settingEra || '', g, ', ');
+            const inp = win.querySelector('input[data-intake="settingEra"]');
+            if (inp) {
+                inp.value = sess.intake.settingEra;
+            }
+            syncLiveIntakeIndicatorsInDom(win, sess);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'open-art-studio-room') {
+            state.gachaPrefsOpen = false;
+            state.activeTab = 'art';
+            return renderWindow();
+        }
+        if (act === 'toggle-auto-art-cards' || act === 'toggle-tinder-autoart') {
+            cfg.autoArtWithCards = !Boolean(cfg.autoArtWithCards);
+            if (sess?.tinder) sess.tinder.autoArt = cfg.autoArtWithCards;
+            saveSettings();
+            if (cfg.autoArtWithCards) {
+                const hasGen = cfg.imageSource !== 'off' && detectImageExtensions().hasAny;
+                const srcSummary = humanizeImageSourceLabel(resolveAutoImageSourceSummary(cfg.imageSource, cfg.imageProfileId));
+                if (hasGen) {
+                    notifySuccessToast(tx(
+                        `Карточки сразу с артом: ВКЛ · Настройки генератора, пропорций и референсов берутся из «Арт-мастерской» (${srcSummary}).`,
+                        `Immediate Card Art: ON · Generator, aspect ratio & references are taken from Art Studio (${srcSummary}).`,
+                    ));
+                } else {
+                    notifyToast(tx(
+                        'Карточки сразу с артом: ВКЛ, но генератор картинок не активен — проверьте «Арт-мастерскую»!',
+                        'Immediate Card Art: ON, but no image generator is active — check Art Studio settings!',
+                    ), true);
+                }
+            } else {
+                notifyToast(tx(
+                    'Карточки сразу с артом: ВЫКЛ (иллюстрации можно создавать вручную по кнопке на карточке).',
+                    'Immediate Card Art: OFF (you can generate illustrations manually on any card).',
+                ));
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-safe-fandom-art') {
+            cfg.safeFandomArtPrompt = !Boolean(cfg.safeFandomArtPrompt);
+            saveSettings();
+            notifyToast(cfg.safeFandomArtPrompt
+                ? tx(
+                    'Арт-промпт без имён: ВКЛ · В запросе картинки убираются имена героев, фандомов и актёров (параметры рендера берутся из «Арт-мастерской»).',
+                    'Safe Art Prompt: ON · Character, franchise & actor names are omitted from image_prompt (render settings come from Art Studio).',
+                )
+                : tx(
+                    'Арт-промпт без имён: ВЫКЛ · Нейросеть снова может указывать имена героев в запросе картинки.',
+                    'Safe Art Prompt: OFF · AI may include canonical character names in image_prompt again.',
+                ));
+            return renderWindow();
+        }
+        if (act === 'toggle-blitz-choices') {
+            if (sess.frozen) return;
+            sess.blitz.includeChoices = !sess.blitz.includeChoices;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-swipe-auto-refill') {
+            if (sess.frozen) return;
+            sess.tinder.autoRefillDeck = !Boolean(sess.tinder.autoRefillDeck);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-swipe-same-names') {
+            if (sess.frozen) return;
+            sess.tinder.allowSameNames = !Boolean(sess.tinder.allowSameNames);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-swipe-anti-matches') {
+            if (sess.frozen) return;
+            sess.tinder.sendPassedAntiMatches = !Boolean(sess.tinder.sendPassedAntiMatches);
+            if (!Number.isFinite(Number(sess.tinder.passedAntiMatchesCount))) {
+                sess.tinder.passedAntiMatchesCount = 3;
+            }
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-gacha-same-names') {
+            if (sess.frozen) return;
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            sess.gacha.allowSameNames = !Boolean(sess.gacha.allowSameNames);
+            saveSettings();
+            return renderWindow();
+        }
+}

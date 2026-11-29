@@ -46,7 +46,7 @@ import {
     parseBlitzQuestionsResponse,
     buildAuReworkQuestionsRequest,
     buildReworkCardRequest,
-} from '../modules/nmf_templates_and_prompts.js?v=2.1.3';
+} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
 
 import {
     setTestTavernContext,
@@ -80,7 +80,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=2.1.3';
+} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
 
 import {
     saveMediaDataUrl,
@@ -95,9 +95,10 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     clearMemoryVaultForTests,
-} from '../modules/nmf_media_vault.js?v=2.1.3';
+} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
 
 import {
+    REVEAL_ASSET_URLS,
     state,
     esc,
     safeImgSrc,
@@ -234,6 +235,33 @@ globalThis.indexedDB = createMockIndexedDb();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
+
+const ENTRY_MODULAR_FILES = [
+    'nmf_entry.js',
+    'modules/nmf_core_state.js',
+    'modules/nmf_view_home_and_art.js',
+    'modules/nmf_view_swipes_and_gacha.js',
+    'modules/nmf_view_editor_and_collection.js',
+    'modules/nmf_runtime_actions.js',
+    'modules/nmf_actions_studio_and_gacha.js',
+    'modules/nmf_actions_labs_and_cards.js',
+    'modules/nmf_window_inputs.js',
+];
+
+const CARD_ART_MODULAR_FILES = [
+    'modules/nmf_card_io_and_art.js',
+    'modules/nmf_card_v2_io.js',
+    'modules/nmf_art_engine.js',
+    'modules/nmf_llm_runner.js',
+];
+
+function readEntryModularSources() {
+    return ENTRY_MODULAR_FILES.map((rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8')).join('\n');
+}
+
+function readCardArtModularSources() {
+    return CARD_ART_MODULAR_FILES.map((rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8')).join('\n');
+}
 
 function processUnsetSentinelsLikeTavern(obj) {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
@@ -480,9 +508,11 @@ async function createMockTavernHarness({ lazyLoadCharacters = false } = {}) {
 
 test('Static Audit Hygiene: no internal /script*.js imports, no stopGeneration(), no CHAT_COMPLETION_SETTINGS_READY, no emojis, no 999px', () => {
     const jsFiles = [
-        'nmf_entry.js',
-        'modules/nmf_card_io_and_art.js',
+        ...ENTRY_MODULAR_FILES,
+        ...CARD_ART_MODULAR_FILES,
         'modules/nmf_templates_and_prompts.js',
+        'modules/nmf_tags_and_presets.js',
+        'modules/nmf_labs_and_templates.js',
         'modules/nmf_i18n.js',
         'modules/nmf_themes_and_icons.js',
         'modules/nmf_media_vault.js',
@@ -502,6 +532,8 @@ test('Static Audit Hygiene: no internal /script*.js imports, no stopGeneration()
     }
     assert.equal(fs.existsSync(path.join(REPO_ROOT, 'LICENSE')), true, 'LICENSE file must exist');
     assert.equal(fs.existsSync(path.join(REPO_ROOT, 'CHANGELOG.md')), true, 'CHANGELOG.md must exist');
+    assert.equal(fs.existsSync(fileURLToPath(REVEAL_ASSET_URLS.match)), true, 'REVEAL_ASSET_URLS.match must resolve to existing asset');
+    assert.equal(fs.existsSync(fileURLToPath(REVEAL_ASSET_URLS.altar)), true, 'REVEAL_ASSET_URLS.altar must resolve to existing asset');
 });
 
 test('Scenario #1 & #21 (NMF-014): Clean init and crash-proof migration of broken/partial Beta sessions', () => {
@@ -2068,7 +2100,7 @@ test('Audit #3 P2-01 Regression: clear-avatar writes verified monogram placehold
 });
 
 test('Lossless 4K Pipeline: Zero image compression, no WebP/896px downscaling in code, and bit-exact 4K PNG pass-through', async () => {
-    const entrySrc = fs.readFileSync(path.join(REPO_ROOT, 'nmf_entry.js'), 'utf8');
+    const entrySrc = readEntryModularSources();
     assert.equal(entrySrc.includes('image/webp'), false, 'Extension must NEVER re-encode user photos to lossy WebP');
     assert.equal(entrySrc.includes('compressImageFileToDataUrl'), false, 'Legacy 896px downscaler must be completely removed');
 
@@ -2474,7 +2506,7 @@ test('v1.7.1 Real Tinder/Gacha -> Blitz Character Selection, Fast Blob Display U
 
     // 4. CSS & Entry checks: zero backdrop-filter blur, zero height:92% sheet double-frames, !important width lock, native/wide grid
     const cssSrc = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../modules/nmf_themes_and_icons.js'), 'utf8');
-    const entrySrc = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../nmf_entry.js'), 'utf8');
+    const entrySrc = readEntryModularSources();
     assert.equal(cssSrc.includes('backdrop-filter'), false, 'Zero GPU-heavy backdrop-filter blur layers allowed');
     assert.equal(entrySrc.includes('style="height:92%"'), false, 'Zero stacked 92% modal sheets creating double top frames');
     assert.ok(cssSrc.includes('nmf-ratio-native') && cssSrc.includes('nmf-ratio-wide'));
@@ -2667,7 +2699,7 @@ test('v1.8.0 Session Home, Live Tags (+ & comma), Visual Prompt Refinement & Mos
 });
 
 test('v1.8.1 Guided Home Screen, Procedural Cover Lifecycle, Zero Prefill/4K Labels & Zero-Bar Cropped CSS', () => {
-    const entryTxt = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../nmf_entry.js'), 'utf8');
+    const entryTxt = readEntryModularSources();
     const tplTxt = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../modules/nmf_templates_and_prompts.js'), 'utf8');
     const cssTxt = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../modules/nmf_themes_and_icons.js'), 'utf8');
 
@@ -2747,7 +2779,7 @@ test('v1.9.0 Bilingual UI (RU/EN), Dynamic Placeholder Cover Lang, 39 Themed Unp
     assert.equal(rollSacrificeOutcome({ sacrificeFailEnabled: true, sacrificeFailChance: 25, rngFn: () => 0.60 }).failed, false);
 
     // 5. Bundled Rikka Art Studio reveal assets exist and Aspect Ratio warning box is gone
-    const entryTxt = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../nmf_entry.js'), 'utf8');
+    const entryTxt = readEntryModularSources();
     assert.equal(entryTxt.includes('aspectWarnText'), false);
     assert.ok(entryTxt.includes('Арт-мастерская'));
     assert.ok(fs.existsSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../assets/reveal_match.webp')));
@@ -2755,7 +2787,7 @@ test('v1.9.0 Bilingual UI (RU/EN), Dynamic Placeholder Cover Lang, 39 Themed Unp
 });
 
 test('v1.9.1 Deep Audit Regression: Zero Auto-Skip on Minimized Gacha Shade, Vault Media Isolation Across Prune & Studio Home Layout', async () => {
-    const entryTxt = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../nmf_entry.js'), 'utf8');
+    const entryTxt = readEntryModularSources();
     const { collectReferencedMediaIds } = await import('../modules/nmf_media_vault.js?v=2.1.3');
 
     // 1. Studio showcases & Session Setup sections exist on Home Screen
@@ -2831,7 +2863,7 @@ test('v1.9.2 Start-First Launch, Clean Inner Tabs & 100% Zero Mixing Between Mai
 
 test('v1.9.5 Altar Donor Snapshot + Altar-Only Regenerate & Zero Secondary Double-Cropping', async () => {
     const { parseGachaFusionResponse } = await import('../modules/nmf_templates_and_prompts.js?v=2.1.3');
-    const entryTxt = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../nmf_entry.js'), 'utf8');
+    const entryTxt = readEntryModularSources();
     const cssTxt = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../modules/nmf_themes_and_icons.js'), 'utf8');
 
     // 1. Fusion stores full donor snapshots for Altar-only regeneration
@@ -3008,7 +3040,7 @@ test('v1.9.7-beta: per-greeting languages & count (0..4), cube-card Profile UI, 
         'Anti-truncation guard must reject partial snippet responses',
     );
 
-    const entrySrc = fs.readFileSync(new URL('../nmf_entry.js', import.meta.url), 'utf8');
+    const entrySrc = readEntryModularSources();
     const createBlock = entrySrc.slice(entrySrc.indexOf('function renderCreateTab'), entrySrc.indexOf('function summarizeProfileFieldSub'));
     assert.equal(createBlock.includes('renderCardAiRegenAndEditBox'), false, 'Create tab must not contain AI Regeneration box');
     assert.ok(createBlock.includes('data-sub="manual_new"') && createBlock.includes('data-sub="manual_edit"'), 'Create tab must expose all 4 mode cards');
@@ -3153,7 +3185,7 @@ test('v1.9.8-beta: 3 simple language presets, live similar-tag autocomplete + li
     assert.equal(presetSess.title, 'Пример: Босс Синдиката');
 
     // 5. Home button moved from header to bottom nav
-    const entrySrc = fs.readFileSync(new URL('../nmf_entry.js', import.meta.url), 'utf8');
+    const entrySrc = readEntryModularSources();
     const headerBlock = entrySrc.slice(entrySrc.indexOf('<div class="nmf-header-actions">'), entrySrc.indexOf('${renderBackgroundBusyStrip()}'));
     assert.equal(headerBlock.includes('data-act="open-home-tab"'), false, 'Home button must not be in top header');
     const bottomNavBlock = entrySrc.slice(entrySrc.indexOf('<div class="nmf-bottom-nav">'), entrySrc.indexOf('${renderIntakeSheetModal(sess)}'));
@@ -3163,7 +3195,7 @@ test('v1.9.8-beta: 3 simple language presets, live similar-tag autocomplete + li
 test('v2.0.0-beta: muted Calm Kit + Gustave Dore palettes, 4-pillar nav, 5 Studio showcases (with Art Studio room), and independent language selectors', async () => {
     const themesMod = await import('../modules/nmf_themes_and_icons.js?v=2.1.3');
     const mod = await import('../modules/nmf_templates_and_prompts.js?v=2.1.3');
-    const entrySrc = fs.readFileSync(new URL('../nmf_entry.js', import.meta.url), 'utf8');
+    const entrySrc = readEntryModularSources();
 
     // 1. Harsh neon accents removed from theme definitions & CSS
     assert.equal(themesMod.NMF_FULL_CSS.includes('#00f0ff'), false, 'Neon cyan removed');
@@ -3203,8 +3235,8 @@ test('v2.0.0-beta: muted Calm Kit + Gustave Dore palettes, 4-pillar nav, 5 Studi
 test('v2.0.2-beta: Manual Safe Fandom Art Prompt (A1) & Synced Immediate Card Art Toggles', async () => {
     const fs = await import('node:fs');
     const mod = await import('../modules/nmf_templates_and_prompts.js?v=2.1.3');
-    const cardArtSrc = fs.readFileSync(new URL('../modules/nmf_card_io_and_art.js', import.meta.url), 'utf8');
-    const entrySrc = fs.readFileSync(new URL('../nmf_entry.js', import.meta.url), 'utf8');
+    const cardArtSrc = readCardArtModularSources();
+    const entrySrc = readEntryModularSources();
 
     // 1. Default settings keep both toggles OFF (strictly manual control) + migrate legacy tinder.autoArt
     const freshRes = mod.normalizeAndMigrateSettings(null);
@@ -3366,7 +3398,7 @@ test('v2.1.0-beta: clean ## Headings across all templates, Custom Templates & AI
 test('v2.1.6-beta: Vibe-over-literalism tags, expressive art framing, Creator Notes in card language, +1 translated alt toggle & saved Style Profiles', async () => {
     const fs = await import('node:fs');
     const tMod = await import('../modules/nmf_templates_and_prompts.js?v=2.1.6');
-    const entrySrc = fs.readFileSync(new URL('../nmf_entry.js', import.meta.url), 'utf8');
+    const entrySrc = readEntryModularSources();
 
     // 1. Vibe over literalism in Gacha & Tinder + zero forced chest-up three-quarter bias
     const sess = tMod.createDefaultSession(1);
@@ -3419,7 +3451,7 @@ test('v2.1.6-beta: Vibe-over-literalism tags, expressive art framing, Creator No
 
 test('v2.1.15-beta: Zero unhandled buttons/fields, anti-sticking focus/tap guards, spoiler signature persistence & non-streaming default', async () => {
     const fs = await import('node:fs');
-    const entrySrc = fs.readFileSync(new URL('../nmf_entry.js', import.meta.url), 'utf8');
+    const entrySrc = readEntryModularSources();
     const labsSrc = fs.readFileSync(new URL('../modules/nmf_labs_and_templates.js', import.meta.url), 'utf8');
     const tMod = await import('../modules/nmf_templates_and_prompts.js');
     const allUi = `${entrySrc}\n${labsSrc}`;
@@ -3524,7 +3556,7 @@ test('v2.1.16-beta: Strict cross-mode prompt isolation & inheritance matrix acro
 test('v2.1.17-beta: Mutually-exclusive Blitz core (zero Mafia-boss hijack), Same-Name variation toggle (off by default), clean art prompt storage & swipe animations', async () => {
     const fs = await import('node:fs');
     const tMod = await import('../modules/nmf_templates_and_prompts.js');
-    const entrySrc = fs.readFileSync(new URL('../nmf_entry.js', import.meta.url), 'utf8');
+    const entrySrc = readEntryModularSources();
     const themeSrc = fs.readFileSync(new URL('../modules/nmf_themes_and_icons.js', import.meta.url), 'utf8');
 
     const sess = tMod.createDefaultSession(1);
@@ -3577,7 +3609,7 @@ test('v2.1.17-beta: Mutually-exclusive Blitz core (zero Mafia-boss hijack), Same
 test('v2.1.18-beta: Single-page Story Questionnaire (1B), direct genre/tag/ban text insertion without overwrite & clickable/auto-clearing reveal card', async () => {
     const fs = await import('node:fs');
     const tagsMod = await import('../modules/nmf_tags_and_presets.js');
-    const entrySrc = fs.readFileSync(new URL('../nmf_entry.js', import.meta.url), 'utf8');
+    const entrySrc = readEntryModularSources();
 
     // 1. Sequential chip clicks append cleanly without overwriting the first word, and clicking again toggles off
     const step1 = tagsMod.applyChosenTagToInputValue('', 'Фэнтези', ', ');
@@ -3647,7 +3679,7 @@ test('v2.1.20-beta: Controlled editable Anti-Slop preset in Profile inherits eve
 test('v2.1.26-beta: Variant 1A unified model-aware Studio aspect selector & 100% SillyImages v3.0 inheritance across GPT-Image, OpenRouter (Flux/Gemini), xAI, Naistera, NovelAI, A1111 & Pollinations', async () => {
     const fs = await import('node:fs');
     const aMod = await import('../modules/nmf_card_io_and_art.js?v=2.1.26');
-    const entrySrc = fs.readFileSync(new URL('../nmf_entry.js', import.meta.url), 'utf8');
+    const entrySrc = readEntryModularSources();
 
     // 1. Studio Step 2 uses dynamic studioAspectInfo (Variant 1A), not hardcoded IMAGE_ASPECT_OPTIONS.map
     assert.equal(entrySrc.includes('IMAGE_ASPECT_OPTIONS.map'), false, 'Main Studio aspect selector must be dynamically bound to connected model');
@@ -3825,7 +3857,7 @@ test('v2.1.29-beta: End-to-end prompt isolation audit — Blitz Full Regenerate 
 test('v2.1.30-beta: Full outgoing attachment audit — Swipe seen-names anti-clone, saved Concept Vault inspiration in Blitz/V2 & Concept Lab Vision attachment', async () => {
     const fs = await import('node:fs');
     const tMod = await import('../modules/nmf_templates_and_prompts.js?v=2.1.30');
-    const entrySrc = fs.readFileSync(new URL('../nmf_entry.js', import.meta.url), 'utf8');
+    const entrySrc = readEntryModularSources();
     const sess = tMod.createDefaultSession(1);
 
     // 1. Tinder Swipes attaches already-seen names from liked/passed/queue when allowSameNames === false, and omits restriction when allowSameNames === true

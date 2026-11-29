@@ -1,0 +1,1205 @@
+import {
+    NMF_THEMES,
+    NMF_ICONS,
+    NMF_FULL_CSS,
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    harvestTagsIntoLibrary,
+    getSessionRotatingTagSuggestions,
+    getLiveSimilarTagSuggestions,
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    getUiLang,
+    setUiLang,
+    isEn,
+    tx,
+    getThemeUnpackCopy,
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    CARD_SLOT_DEFS,
+    LANGUAGE_PRESET_OPTIONS,
+    CARD_DESCRIPTION_LANGUAGE_OPTIONS,
+    FIRST_MES_LANGUAGE_OPTIONS,
+    createDefaultGachaWallet,
+    normalizeGachaWallet,
+    stripAccidentalLanguageBraces,
+    createBlankCardSlot,
+    createDefaultSession,
+    normalizeAndMigrateSettings,
+    syncGachaWalletState,
+    listConceptSelectableCandidates,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    parseAspectRatioNumber,
+    fetchTavernRosterAndWorlds,
+    getTavernContext,
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+import {
+    resolveEntityAvatarUrl,
+    resolveEntityDisplayUrl,
+    enforceEmergencyInlineBudget,
+    migrateInlineSessionMediaToVault,
+    listCardBackups,
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+
+export const EXT_KEY = 'st_nexus_match_forge';
+
+
+export const REVEAL_ASSET_URLS = Object.freeze({
+    match: (() => {
+        try { return new URL('../assets/reveal_match.webp', import.meta.url).href; } catch { return ''; }
+    })(),
+    altar: (() => {
+        try { return new URL('../assets/reveal_altar.webp', import.meta.url).href; } catch { return ''; }
+    })(),
+});
+
+export const state = {
+    activeTab: 'home', // home | swipe | matches | blitz | create | art | editor | vault
+    discoverSubMode: 'swipe', // swipe | gacha
+    matchesSubTab: 'liked', // liked | gacha_collection | vault | passed
+    gridSortMode: 'stars_desc', // stars_desc | art_first | newest | name_asc
+    gridFilterMode: 'all', // all | s5 | s4plus | fused | with_art
+    settingsOpenSection: '',
+    sessionsSheetOpen: false,
+    homeOpenCards: {
+        intake: false,
+        setup: false,
+        fineLang: false,
+        sessions: false,
+        mandatory: false,
+        langStyle: false,
+        themeLang: false,
+        gacha: false,
+    },
+    gachaDrawerOpen: false,
+    gachaDrawerTab: 'wishes', // 'wishes' | 'rules'
+    customStoryModeDraft: {
+        openScope: '',
+        editId: '',
+        isBuiltin: false,
+        name: '',
+        prompt: '',
+    },
+    greetingStyleInspectorOpen: false,
+    openArtMenuKey: '',
+    profileOpenCards: {
+        description: false,
+        first_mes: false,
+        alt_greetings: false,
+        personality: false,
+        scenario: false,
+        mes_example: false,
+        meta_notes: false,
+        lore_sys: false,
+        ai_regen: false,
+    },
+    fullscreenFieldEditor: null, // { kind: 'card' | 'alt' | 'imagePrompt', field: string, altIdx: number, title: string, placeholder: string }
+    postSavePromptInfo: null, // { cardName: string, destination: 'tavern_new' | 'tavern_overwrite' | 'vault' }
+    profileTavernPickerOpen: false,
+    profilePickAvatar: '',
+    reqInspectorOpen: false,
+    reqInspectorTab: 'art', // 'art' | 'llm'
+    useAttachedPhotoAsRef: false,
+    sessionTitleDraft: '',
+    intakeSheetOpen: false,
+    pendingWishReveal: null, // { maxStars, isFusion } queued when minimized
+    pendingMatchReveal: false, // queued when Swipe generation finishes while minimized
+    matchRevealState: null, // { count, phase: 'sealed' | 'unpacked' }
+    unseenArtIds: new Set(), // sealed fresh art IDs waiting for manual "Open Image" click
+    justUnveiledArtIds: new Set(), // IDs currently playing smooth curtain-lift animation
+    altarFusionBusy: false,
+    altarDonorSnapshot: [], // [{ name, stars }] shown inside living Altar ritual while fusing
+    lastSacrificeFailAlert: '', // Dramatic message shown when Sacrifice Fails
+    homeMandatoryOpen: false,
+    homeArtSpoilerOpen: false,
+    candUploadTarget: null, // { pool, idx }
+    artRefineOpenKey: '', // 'editor' | 'dossier' | 'lightbox'
+    artRefineHint: '',
+    cropSaving: false,
+    gachaPrefsOpen: false,
+    pendingSacrifice: null, // { id, name, stars, wishGain }
+    viewingCandRef: null, // { pool: 'liked' | 'gacha_collection' | 'passed', idx: number }
+    cropModalInfo: null, // { targetKind: 'editor' | 'cand', pool, idx, name, sourceDataUrl, displayUrl, imgW, imgH, aspectRatio, zoom, panX, panY, hasOriginalBackup }
+    intakeStep: 'who', // who | vibe | style
+    settingsModalOpen: false,
+    guideModalOpen: false,
+    translateModalOpen: false,
+    translateTargetLang: '',
+    helpPopoverKey: '',
+    editorSubTab: 'main', // main | greet | meta
+    sessionsDrawerOpen: false,
+    themeDrawerOpen: false,
+    settingsDrawerOpen: false,
+    styleProfileDraftMode: '', // '' | 'create' | 'rename'
+    styleProfileDraftName: '',
+    styleProfileMakeDefault: true,
+    thoughtsDrawerOpen: false,
+    swipeControlsOpen: false,
+    manualBanDraft: '',
+    wishRevealState: null, // { phase: 'comet'|'cards', maxStars: number, isFusion: boolean, timerId: any }
+    editingCandRef: null, // { pool: 'queue'|'liked'|'passed'|'gacha_collection'|'gacha_reveal', idx: number }
+    lightboxInfo: null, // { name, imageUrl, appearance, imagePrompt }
+    overwriteConfirmInfo: null, // { targetAvatar, diff, externalWarning }
+    lastOverwriteAlert: null, // { code, message, backupId, targetAvatar }
+    cardRefineMode: 'surgical', // 'surgical' | 'full_regen'
+    cardRefineScope: 'auto',
+    cardRefinePrompt: '',
+    cardRefineUpdateArt: false,
+    cardUndoSnapshots: new Map(), // `${sessId}:${slotId}` -> cloned card before AI edit
+    tplInspectorOpen: false,
+    tplCreatorOpen: false,
+    tplExtractorOpen: false,
+    tplExtractFilter: '',
+    tplExtractAvatar: '',
+    tplExtractHint: '',
+    tplExtractUploadedCard: null,
+    newTplDraft: { shortBtn: '', desc: '', instructions: '' },
+    editingConceptKey: '',
+    conceptAppendOpen: false,
+    conceptAppendMode: '',
+    conceptAppendCount: 1,
+    conceptAppendBrief: '',
+    recentBackups: [],
+    busy: false,
+    busyMinimized: false,
+    artVisualizerMinimized: false,
+    busyCancellable: true,
+    busyCancelRequested: false,
+    busyTaskType: 'llm',
+    activeRunId: 0,
+    busyAbort: null,
+    busyTaskLabel: '',
+    busyQuip: '',
+    busyElapsedSec: 0,
+    busyTimerId: null,
+    loadingArtIds: new Set(),
+    artAborts: new Map(), // candId -> AbortController
+    artErrors: new Map(), // candId -> error message
+    artStatuses: new Map(), // candId -> live status
+    editorArtLoading: false,
+    editorArtAbort: null,
+    editorArtStatus: null,
+    editorArtError: '',
+    rosterChars: [],
+    worldNames: [],
+    historyEntryPushed: false,
+    closingViaHistorySync: false,
+};
+
+export function esc(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+export function safeImgSrc(url) {
+    const clean = String(url ?? '').trim();
+    if (!clean) return '';
+    if (/^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(clean)) {
+        const b64Idx = clean.indexOf(';base64,') + 8;
+        if (b64Idx < clean.length && !/[^A-Za-z0-9+/=\s]/.test(clean.slice(b64Idx))) {
+            return clean;
+        }
+        return '';
+    }
+    if (/^data:image\/svg\+xml;charset=utf-8,[A-Za-z0-9%._~!'()*-]+$/i.test(clean)) {
+        return clean;
+    }
+    if (/^blob:/i.test(clean)) {
+        return clean;
+    }
+    return '';
+}
+
+export function safeRefThumbSrc(url) {
+    const clean = String(url ?? '').trim();
+    if (!clean) return '';
+    const direct = safeImgSrc(clean);
+    if (direct) return direct;
+    // Allow local SillyTavern static/user image paths (e.g. /user/images/... or /characters/...)
+    if (/^\/(?!\/)[^\r\n<>"'`]+$/.test(clean)) {
+        return encodeURI(decodeURI(clean));
+    }
+    return '';
+}
+
+export function parseCleanQuote(q) {
+    return String(q || '').trim().replace(/^[«"„'“”]+|[»"“”'.]+$/g, '').trim();
+}
+
+export function countWords(str) {
+    const t = String(str || '').trim();
+    return t ? t.split(/\s+/).length : 0;
+}
+
+let fallbackStore = null;
+let lastMigratedRef = null;
+
+export function getFallbackStore() {
+    if (!fallbackStore) {
+        fallbackStore = normalizeAndMigrateSettings(null).settings;
+    }
+    return fallbackStore;
+}
+
+export const GACHA_WALLET_STORAGE_KEY = 'st_nmf_gacha_wallet_v2';
+
+export function isTavernSettingsLoaded(ctx) {
+    const ext = ctx?.extensionSettings;
+    if (!ext || typeof ext !== 'object') return false;
+    if (ext[EXT_KEY] && typeof ext[EXT_KEY] === 'object') return true;
+    // Before SillyTavern finishes fetching settings.json on boot, extensionSettings is an empty {}!
+    return Object.keys(ext).length > 0;
+}
+
+export function reconcileGachaWalletFromLocalStorage(cfg) {
+    if (!cfg || typeof cfg !== 'object') return false;
+    if (!cfg.gachaWallet || typeof cfg.gachaWallet !== 'object') {
+        cfg.gachaWallet = createDefaultGachaWallet();
+    }
+    try {
+        if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') return false;
+        const raw = localStorage.getItem(GACHA_WALLET_STORAGE_KEY);
+        if (!raw) {
+            if ((Number(cfg.gachaWallet.updatedAt) || 0) > 0 || (Number(cfg.gachaWallet.cooldownEndsAt) || 0) > 0 || (Number(cfg.gachaWallet.freeSpentInCycle) || 0) > 0 || (Number(cfg.gachaWallet.bonusWishes) || 0) > 0) {
+                localStorage.setItem(GACHA_WALLET_STORAGE_KEY, JSON.stringify(cfg.gachaWallet));
+            }
+            return false;
+        }
+        const now = Date.now();
+        const localW = normalizeGachaWallet(JSON.parse(raw));
+        const cfgW = cfg.gachaWallet;
+        const cfgTs = Number(cfgW.updatedAt) || 0;
+        const locTs = Number(localW.updatedAt) || 0;
+
+        // Strict anti-reset protection: an unexpired cooldown ALWAYS wins over an accidental 0-reset!
+        const locActiveCd = (Number(localW.cooldownEndsAt) || 0) > now ? Number(localW.cooldownEndsAt) : 0;
+        const cfgActiveCd = (Number(cfgW.cooldownEndsAt) || 0) > now ? Number(cfgW.cooldownEndsAt) : 0;
+        const bestActiveCd = Math.max(locActiveCd, cfgActiveCd);
+
+        if (locTs > cfgTs || (locActiveCd > cfgActiveCd)) {
+            cfg.gachaWallet = {
+                ...localW,
+                cooldownEndsAt: bestActiveCd > 0 ? bestActiveCd : (Number(localW.cooldownEndsAt) || 0),
+                firstSacrificeConfirmed: Boolean(cfgW.firstSacrificeConfirmed || localW.firstSacrificeConfirmed),
+            };
+            localStorage.setItem(GACHA_WALLET_STORAGE_KEY, JSON.stringify(cfg.gachaWallet));
+            return true;
+        }
+
+        if (cfgTs > locTs || (cfgActiveCd > locActiveCd)) {
+            if (bestActiveCd > 0 && (Number(cfgW.cooldownEndsAt) || 0) < bestActiveCd) {
+                cfg.gachaWallet.cooldownEndsAt = bestActiveCd;
+            }
+            localStorage.setItem(GACHA_WALLET_STORAGE_KEY, JSON.stringify(cfg.gachaWallet));
+        }
+    } catch {}
+    return false;
+}
+
+export function persistGachaWalletImmediately(cfg) {
+    if (!cfg || typeof cfg !== 'object') return;
+    if (!cfg.gachaWallet || typeof cfg.gachaWallet !== 'object') {
+        cfg.gachaWallet = createDefaultGachaWallet();
+    }
+    cfg.gachaWallet.updatedAt = Date.now();
+    try {
+        if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
+            localStorage.setItem(GACHA_WALLET_STORAGE_KEY, JSON.stringify(cfg.gachaWallet));
+        }
+    } catch {}
+    saveSettings();
+    const ctx = getTavernContext();
+    if (ctx && isTavernSettingsLoaded(ctx) && typeof ctx.saveSettings === 'function') {
+        try { ctx.saveSettings(); } catch {}
+    }
+}
+
+export function getSettings() {
+    const ctx = getTavernContext();
+    // CRITICAL BOOT GUARD: Never initialize/save blank default settings onto ctx.extensionSettings BEFORE SillyTavern loads settings.json!
+    if (!ctx || !isTavernSettingsLoaded(ctx)) {
+        const fb = getFallbackStore();
+        reconcileGachaWalletFromLocalStorage(fb);
+        setUiLang(fb.uiLang || 'ru');
+        return fb;
+    }
+
+    const codexTheme = ctx.extensionSettings?.st_pocket_codex?.theme || 'tavern';
+    if (!ctx.extensionSettings[EXT_KEY] || lastMigratedRef !== ctx.extensionSettings[EXT_KEY]) {
+        const { settings, migrated, recoveredFromCorruption } = normalizeAndMigrateSettings(
+            ctx.extensionSettings[EXT_KEY],
+            { defaultTheme: codexTheme }
+        );
+        const restoredFromLocal = reconcileGachaWalletFromLocalStorage(settings);
+        ctx.extensionSettings[EXT_KEY] = settings;
+        lastMigratedRef = settings;
+        setUiLang(settings.uiLang || 'ru');
+
+        if (recoveredFromCorruption) {
+            notifyToast(
+                tx(
+                    'Часть старых настроек сессии была повреждена и безопасно восстановлена.',
+                    'Some legacy session settings were corrupted and safely recovered.',
+                ),
+                true,
+            );
+        }
+        // Asynchronously move any legacy inline Base64 images out of extensionSettings into IndexedDB (fixes NMF-013 & P2-E)
+        migrateInlineSessionMediaToVault(settings.sessions, settings.savedVault || []).then((res) => {
+            if ((migrated || restoredFromLocal || res?.changed) && typeof ctx?.saveSettingsDebounced === 'function') {
+                stripResidualInlineImagesSync(settings);
+                ctx.saveSettingsDebounced();
+            }
+        }).catch(() => {});
+    } else {
+        setUiLang(ctx.extensionSettings[EXT_KEY].uiLang || 'ru');
+    }
+    return ctx.extensionSettings[EXT_KEY];
+}
+
+// Strips inline avatarDataUrl when durably persisted in IndexedDB, while enforcing a strict cap on emergency inline fallbacks (harmonizes NMF-013, P2-E & P1-02)
+export function stripResidualInlineImagesSync(cfg) {
+    if (!cfg || !Array.isArray(cfg.sessions)) return;
+    enforceEmergencyInlineBudget(cfg.sessions, cfg.activeSessionId || '', {
+        savedVault: cfg.savedVault || [],
+    });
+}
+
+export function isForgeDialogVisible() {
+    if (typeof document === 'undefined') return true;
+    const dlg = document.getElementById('nmf-dialog');
+    if (dlg && !dlg.open) return false;
+    if (document.hidden === true) return false;
+    return true;
+}
+
+export function resetTransientSessionModals() {
+    if (state.wishRevealState?.timerId) clearTimeout(state.wishRevealState.timerId);
+    state.wishRevealState = null;
+    state.matchRevealState = null;
+    state.viewingCandRef = null;
+    state.editingCandRef = null;
+    state.lightboxInfo = null;
+    state.intakeSheetOpen = false;
+    state.gachaIntakeSheetOpen = false;
+    state.editingConceptKey = '';
+    state.conceptAppendOpen = false;
+    state.conceptAppendBrief = '';
+    state.swipeAnimating = false;
+    state.resetScrollAndSpoilersOnce = true;
+    state.overwriteConfirmInfo = null;
+    state.lastOverwriteAlert = null;
+    if (!state.cropSaving) state.cropModalInfo = null;
+    state.pendingSacrifice = null;
+    state.fullscreenFieldEditor = null;
+    state.postSavePromptInfo = null;
+    state.sessionTitleDraft = '';
+}
+
+let pendingInputSaveTimer = null;
+
+export function saveSettings() {
+    if (pendingInputSaveTimer) {
+        clearTimeout(pendingInputSaveTimer);
+        pendingInputSaveTimer = null;
+    }
+    const ctx = getTavernContext();
+    if (!ctx || !isTavernSettingsLoaded(ctx)) return;
+    const cfg = getSettings();
+    stripResidualInlineImagesSync(cfg);
+    if (typeof ctx.saveSettingsDebounced === 'function') {
+        ctx.saveSettingsDebounced();
+    }
+}
+
+export function scheduleSaveSettings() {
+    if (pendingInputSaveTimer) clearTimeout(pendingInputSaveTimer);
+    pendingInputSaveTimer = setTimeout(() => {
+        pendingInputSaveTimer = null;
+        saveSettings();
+    }, 260);
+    if (typeof pendingInputSaveTimer?.unref === 'function') pendingInputSaveTimer.unref();
+}
+
+export function syncSessionActiveSlot(sess, slotId = '') {
+    if (!sess) return;
+    if (!sess.cardSlots || typeof sess.cardSlots !== 'object') {
+        sess.cardSlots = {
+            swipe: createBlankCardSlot(),
+            gacha: createBlankCardSlot(),
+            blitz: createBlankCardSlot(),
+            architect: createBlankCardSlot(),
+            manual: sess.card || createBlankCardSlot(),
+        };
+    }
+    const validIds = CARD_SLOT_DEFS.map((d) => d.id);
+    if (slotId && validIds.includes(slotId)) {
+        sess.activeCardSlot = slotId;
+    } else if (!validIds.includes(sess.activeCardSlot)) {
+        sess.activeCardSlot = 'manual';
+    }
+    if (!sess.cardSlots[sess.activeCardSlot]) {
+        sess.cardSlots[sess.activeCardSlot] = createBlankCardSlot();
+    }
+    sess.card = sess.cardSlots[sess.activeCardSlot];
+}
+
+export function assignCardIntoSessionSlot(sess, slotId, nextCardObj) {
+    syncSessionActiveSlot(sess, slotId);
+    sess.cardSlots[sess.activeCardSlot] = nextCardObj;
+    sess.card = nextCardObj;
+}
+
+export function getActiveSession() {
+    const cfg = getSettings();
+    const sess = cfg.sessions.find((s) => s.id === cfg.activeSessionId) || cfg.sessions[0];
+    syncSessionActiveSlot(sess);
+    return sess;
+}
+
+export function getThemeColor() {
+    const cfg = getSettings();
+    const th = NMF_THEMES.find((t) => t.id === cfg.theme) || NMF_THEMES[1];
+    return th.color || '#1de9b6';
+}
+
+export function notifyToast(msg, isError = false) {
+    if (typeof globalThis.window === 'undefined') return;
+    const safeMsg = String(msg ?? '');
+    if (isError) {
+        if (window.toastr?.error) window.toastr.error(safeMsg, 'NexusMatch', { timeOut: 2800, preventDuplicates: true, escapeHtml: true });
+    } else if (window.toastr?.info) {
+        window.toastr.info(safeMsg, 'NexusMatch', { timeOut: 1700, preventDuplicates: true, escapeHtml: true });
+    }
+}
+
+export function notifySuccessToast(msg) {
+    if (typeof globalThis.window === 'undefined') return;
+    if (window.toastr?.success) {
+        window.toastr.success(String(msg ?? ''), 'NexusMatch', { timeOut: 1800, preventDuplicates: true, escapeHtml: true });
+    }
+}
+
+// Reads uploaded image file 100% losslessly without resizing or WebP/JPEG re-compression
+export async function readLosslessImageFileAsDataUrl(file) {
+    return new Promise((res, rej) => {
+        const fr = new FileReader();
+        fr.onload = () => res(String(fr.result || ''));
+        fr.onerror = rej;
+        fr.readAsDataURL(file);
+    });
+}
+
+export async function refreshRosterData(signal = null) {
+    try {
+        const { characters, worlds } = await fetchTavernRosterAndWorlds({ signal });
+        state.rosterChars = characters;
+        state.worldNames = worlds;
+    } catch (err) {
+        if (!signal?.aborted) {
+            console.warn('[NexusMatch Forge] Roster fetch warning:', err);
+        }
+    }
+}
+
+export async function refreshBackupsList() {
+    try {
+        state.recentBackups = await listCardBackups();
+    } catch {
+        state.recentBackups = [];
+    }
+}
+
+export function ensureStylesMounted() {
+    if (typeof document === 'undefined') return;
+    let st = document.getElementById('nmf-core-style');
+    if (!st) {
+        st = document.createElement('style');
+        st.id = 'nmf-core-style';
+        document.head.appendChild(st);
+    }
+    st.textContent = NMF_FULL_CSS;
+}
+
+
+export async function backfillMissingNaturalRatios(cfg) {
+    if (typeof Image === 'undefined' || !cfg) return false;
+    let updated = false;
+    const visit = async (ent) => {
+        if (!ent || typeof ent !== 'object' || Number(ent.artNaturalRatio) > 0) return;
+        const url = resolveEntityDisplayUrl(ent) || resolveEntityAvatarUrl(ent);
+        if (!url) return;
+        const dims = await probeImageDimensionsFromDataUrl(url);
+        if (dims.w && dims.h) {
+            ent.artNaturalRatio = dims.w / dims.h;
+            updated = true;
+        }
+    };
+    const tasks = [];
+    for (const s of (cfg.sessions || [])) {
+        tasks.push(visit(s?.card));
+        if (s?.cardSlots && typeof s.cardSlots === 'object') {
+            for (const sc of Object.values(s.cardSlots)) tasks.push(visit(sc));
+        }
+        for (const p of ['queue', 'liked', 'passed']) {
+            for (const c of (s?.tinder?.[p] || [])) tasks.push(visit(c));
+        }
+        for (const g of (s?.gacha?.collection || [])) tasks.push(visit(g));
+    }
+    for (const v of (cfg.savedVault || [])) tasks.push(visit(v));
+    await Promise.all(tasks);
+    if (updated) saveSettings();
+    return updated;
+}
+
+
+export const RARITY_COLOR_PALETTE = Object.freeze({
+    1: { hex: '#94a3b8', glowClass: 'nmf-r1-glow', label: '1 ЗВ. · ИНЕЙ СУДЬБЫ' },
+    2: { hex: '#34d399', glowClass: 'nmf-r2-glow', label: '2 ЗВ. · ИЗУМРУДНЫЙ ОТБЛЕСК' },
+    3: { hex: '#38bdf8', glowClass: 'nmf-r3-glow', label: '3 ЗВ. · ЛАЗУРНАЯ КОМЕТА' },
+    4: { hex: '#c084fc', glowClass: 'nmf-r4-glow', label: '4 ЗВ. · АМЕТИСТОВОЕ СИЯНИЕ' },
+    5: { hex: '#f5c25b', glowClass: 'nmf-r5-glow', label: '5 ЗВ. · ЗОЛОТО СОЗВЕЗДИЯ' },
+});
+
+export function resolvePuzzleTileSpec(entity, hasThumb = false) {
+    if (!hasThumb) return { cls: 'nmf-tile-noart', style: '' };
+    const ca = String(entity?.croppedAspect || '').trim();
+    const caNum = ca ? parseAspectRatioNumber(ca) : null;
+    if (caNum !== null) {
+        const cssAr = ca.replace(':', '/');
+        if (caNum >= 1.24) return { cls: 'nmf-tile-wide', style: `--tile-aspect:${cssAr};` };
+        if (caNum <= 0.86) return { cls: 'nmf-tile-tall', style: `--tile-aspect:${cssAr};` };
+        return { cls: 'nmf-tile-square', style: `--tile-aspect:${cssAr};` };
+    }
+
+    const r = Number(entity?.artNaturalRatio) || 0;
+    if (r >= 1.28) return { cls: 'nmf-tile-wide', style: `--tile-aspect:${r.toFixed(3)} / 1;` };
+    if (r > 0 && r <= 0.86) return { cls: 'nmf-tile-tall', style: `--tile-aspect:${r.toFixed(3)} / 1;` };
+    if (r > 0.86 && r < 1.28) return { cls: 'nmf-tile-square', style: `--tile-aspect:${r.toFixed(3)} / 1;` };
+    return { cls: 'nmf-tile-square', style: '--tile-aspect:1/1;' };
+}
+
+export function consumeFreshArtClass(entityKey) {
+    const k = String(entityKey || '');
+    if (!k || !state.justUnveiledArtIds.has(k)) return '';
+    setTimeout(() => { state.justUnveiledArtIds.delete(k); }, 750);
+    return ' nmf-art-just-opened';
+}
+
+export function isArtWaitingToOpen(entityKey) {
+    const k = String(entityKey || '');
+    return Boolean(k && state.unseenArtIds.has(k));
+}
+
+export function renderSealedArtVeilHtml(entityKey) {
+    const k = String(entityKey || '');
+    if (!k || !state.unseenArtIds.has(k)) return '';
+    const cfg = getSettings();
+    const copy = getThemeUnpackCopy(cfg.theme);
+    return `
+    <div class="nmf-art-veil-layer" data-veil-guard="1">
+        <span style="color:var(--nmf-accent)">${NMF_ICONS.eyeOpen}</span>
+        <div style="font-size:11px;font-weight:600;color:#cbd5e1">${esc(tx('Арт готов к показу', 'Artwork is ready'))}</div>
+        <button type="button" class="nmf-art-open-btn" data-act="unveil-fresh-art" data-artkey="${esc(k)}">
+            ${NMF_ICONS.eyeOpen} <span>${esc(copy.artBtn)}</span>
+        </button>
+    </div>`;
+}
+
+export function probeImageDimensionsFromDataUrl(dataUrl) {
+    if (!dataUrl || typeof Image === 'undefined') return Promise.resolve({ w: 0, h: 0 });
+    return new Promise((resolve) => {
+        const im = new Image();
+        im.onload = () => resolve({ w: im.naturalWidth || 0, h: im.naturalHeight || 0 });
+        im.onerror = () => resolve({ w: 0, h: 0 });
+        im.src = dataUrl;
+    });
+}
+
+export function resetSessionStoryIntake(sess) {
+    if (!sess) return;
+    const fresh = createDefaultSession(1).intake;
+    // Preserve global-like formatting/word-budget, language, style & custom rules choices while clearing all story fields!
+    const keepFormat = sess.intake?.cardFormat || fresh.cardFormat;
+    const keepWords = sess.intake?.wordBudgetId || fresh.wordBudgetId;
+    const keepCustomWords = Number.isFinite(Number(sess.intake?.customWords)) ? Number(sess.intake.customWords) : fresh.customWords;
+    const keepGreetWords = sess.intake?.greetingBudgetId || fresh.greetingBudgetId;
+    const keepCustomGreetWords = Number.isFinite(Number(sess.intake?.customGreetingWords)) ? Number(sess.intake.customGreetingWords) : fresh.customGreetingWords;
+    const keepUserLang = sess.intake?.userLanguage || fresh.userLanguage;
+    const keepCardLang = sess.intake?.cardLanguage || fresh.cardLanguage;
+    const keepCardLangCustom = sess.intake?.cardLanguageCustom || '';
+    const keepFirstMesLang = sess.intake?.firstMesLanguage || fresh.firstMesLanguage;
+    const keepFirstMesLangCustom = sess.intake?.firstMesLanguageCustom || '';
+    const keepAltCnt = sess.intake?.altGreetingsCount !== undefined ? sess.intake.altGreetingsCount : fresh.altGreetingsCount;
+    const keepAltLangs = Array.isArray(sess.intake?.altGreetingLangs) ? [...sess.intake.altGreetingLangs] : [...fresh.altGreetingLangs];
+    const keepStyle = sess.intake?.greetingStyle || fresh.greetingStyle;
+    const keepPov = sess.intake?.greetingPov || fresh.greetingPov;
+    const keepPlayerMode = sess.intake?.playerNameMode || fresh.playerNameMode;
+    const keepCustomRules = sess.intake?.greetingCustomRules || '';
+    const keepAntiSlopEnabled = sess.intake?.antiSlopEnabled !== false;
+    const keepAntiSlopRules = sess.intake?.antiSlopRules !== undefined ? sess.intake.antiSlopRules : fresh.antiSlopRules;
+    const keepActiveProfId = sess.intake?.activeStyleProfileId || '';
+    sess.intake = {
+        ...fresh,
+        cardFormat: keepFormat,
+        wordBudgetId: keepWords,
+        customWords: keepCustomWords,
+        greetingBudgetId: keepGreetWords,
+        customGreetingWords: keepCustomGreetWords,
+        userLanguage: keepUserLang,
+        cardLanguage: keepCardLang,
+        cardLanguageCustom: keepCardLangCustom,
+        firstMesLanguage: keepFirstMesLang,
+        firstMesLanguageCustom: keepFirstMesLangCustom,
+        altGreetingsCount: keepAltCnt,
+        altGreetingLangs: keepAltLangs,
+        greetingStyle: keepStyle,
+        greetingPov: keepPov,
+        playerNameMode: keepPlayerMode,
+        greetingCustomRules: keepCustomRules,
+        antiSlopEnabled: keepAntiSlopEnabled,
+        antiSlopRules: keepAntiSlopRules,
+        activeStyleProfileId: keepActiveProfId,
+    };
+}
+
+export function openMatchSignalReveal(count = 1) {
+    state.matchRevealState = {
+        count: Math.max(1, Number(count) || 1),
+        phase: 'sealed',
+    };
+}
+
+export function renderMatchSignalRevealOverlay(sess) {
+    const mr = state.matchRevealState;
+    if (!mr) return '';
+    const topCand = sess.tinder?.queue?.[0];
+    if (!topCand) {
+        state.matchRevealState = null;
+        state.pendingMatchReveal = false;
+        return '';
+    }
+    const cfg = getSettings();
+    const copy = getThemeUnpackCopy(cfg.theme);
+    const bgStyle = REVEAL_ASSET_URLS.match
+        ? `background-image:url('${esc(REVEAL_ASSET_URLS.match)}');`
+        : '';
+
+    return `
+    <div class="nmf-unpack-stage-modal" style="${bgStyle}--seal-color:var(--nmf-accent);--seal-glow:rgba(240,198,116,0.28)">
+        <div class="nmf-unpack-stage-scrim"></div>
+        <div class="nmf-unpack-inner">
+            <div style="display:flex;justify-content:flex-end">
+                <button type="button" class="nmf-icon-btn nmf-sq" data-act="close-match-reveal" title="${esc(tx('Закрыть', 'Close'))}">${NMF_ICONS.close}</button>
+            </div>
+            <div class="nmf-sealed-center">
+                <div style="font-family:var(--nmf-font-mono);font-size:10.5px;letter-spacing:1.2px;text-transform:uppercase;color:#e2e8f0">
+                    ${esc(tx(`Найдено новых анкет: ${mr.count}`, `New Dossiers Found: ${mr.count}`))}
+                </div>
+                <div style="font-family:var(--nmf-font-title);font-size:19px;font-weight:700;color:#ffffff;max-width:340px;line-height:1.3">
+                    ${esc(copy.stageMatchTitle)}
+                </div>
+                ${mr.phase === 'unpacked' ? (() => {
+                    const topArtUrl = safeImgSrc(resolveEntityDisplayUrl(topCand));
+                    return `
+                <div class="nmf-unpacked-card-enter" style="width:min(100%,320px);padding:16px;border-radius:10px;border:1.5px solid var(--nmf-accent);background:rgba(12,15,24,0.92);box-shadow:0 16px 40px rgba(0,0,0,0.65);display:flex;flex-direction:column;gap:8px">
+                    ${topArtUrl ? `<div style="width:100%;max-height:220px;border-radius:7px;overflow:hidden;border:1px solid rgba(255,255,255,0.14);background:#090b12"><img src="${esc(topArtUrl)}" alt="Portrait" style="width:100%;height:100%;max-height:220px;object-fit:cover;object-position:50% 10%;display:block"/></div>` : ''}
+                    <div style="font-family:var(--nmf-font-mono);font-size:10px;color:var(--nmf-accent)">${Number(topCand.compatibility) || 92}% MATCH</div>
+                    <div style="font-family:var(--nmf-font-title);font-size:18px;font-weight:700;color:#fff">${esc(topCand.name)}</div>
+                    <div style="font-size:12px;color:#cbd5e1">${esc(topCand.archetype || '')}</div>
+                    <div style="font-size:12px;color:#94a3b8;line-height:1.42">${esc((topCand.pitch || '').slice(0, 140))}${(topCand.pitch || '').length > 140 ? '...' : ''}</div>
+                    <button type="button" class="nmf-btn-primary" style="margin-top:6px;width:100%" data-act="close-match-reveal">
+                        ${NMF_ICONS.heart} ${esc(tx('Перейти к свайпам', 'Proceed to Swipes'))}
+                    </button>
+                </div>`;
+                })() : `
+                <div class="nmf-sealed-card-totem" style="cursor:pointer" data-act="unpack-match-cards" title="${esc(copy.matchBtn)}">
+                    <div style="color:var(--nmf-accent);transform:scale(1.4)">${NMF_ICONS.heart}</div>
+                    <div style="font-family:var(--nmf-font-mono);font-size:10px;letter-spacing:1.4px;color:#e2e8f0;text-transform:uppercase">NEXUSMATCH</div>
+                </div>
+                <button type="button" class="nmf-unpack-cta-btn" data-act="unpack-match-cards">
+                    ${NMF_ICONS.unbox} <span>${esc(copy.matchBtn)}</span>
+                </button>`}
+            </div>
+        </div>
+    </div>`;
+}
+
+
+export function buildProceduralCoverDataUrl(entity = {}, { accentHex = '#e62e45', isError = false, errorText = '' } = {}) {
+    const rawName = String(entity?.name || 'NEXUS').trim();
+    const cleanWords = rawName.split(/[\s,'"-]+/).filter(Boolean);
+    const monogram = ((cleanWords[0]?.[0] || 'N') + (cleanWords[1]?.[0] || '')).toUpperCase().replace(/[^A-ZА-ЯЁ0-9]/gi, '') || 'NF';
+    const safeAcc = /^#[0-9a-fA-F]{3,8}$/.test(accentHex) ? accentHex : '#e62e45';
+    const strokeCol = isError ? '#ff5c77' : safeAcc;
+    const subCol = isError ? '#ff8fa0' : '#94a3b8';
+    const bgTop = isError ? '#240b12' : '#141824';
+    const bgBot = isError ? '#0c0609' : '#080a11';
+    const stars = Math.max(0, Math.min(5, Number(entity?.stars) || 0));
+    const starLabel = stars > 0
+        ? tx(`${stars} ЗВ. · КОЛЛЕКЦИОННАЯ КАРТА`, `${stars} ${stars === 1 ? 'STAR' : 'STARS'} · COLLECTIBLE CARD`)
+        : tx('ДОСЬЕ ПЕРСОНАЖА', 'CHARACTER DOSSIER');
+    const badgeTop = isError
+        ? tx('СБОЙ РЕНДЕРА', 'RENDER INTERRUPTED')
+        : starLabel;
+    const badgeBot = isError
+        ? tx('ПЕРЕСНИМИТЕ ИЛИ ЗАГРУЗИТЕ СВОЁ ФОТО', 'RETRY RENDER OR UPLOAD YOUR PHOTO')
+        : tx('БЕЗ ИИ-АРТА · МОЖНО ЗАГРУЗИТЬ ФОТО', 'NO AI ART · UPLOAD PHOTO ANYTIME');
+    const starDots = stars > 0
+        ? Array.from({ length: stars }, (_, i) => {
+            const cx = 300 - ((stars - 1) * 14) + i * 28;
+            return `<polygon points="${cx},124 ${cx + 5},134 ${cx + 15},139 ${cx + 5},144 ${cx},154 ${cx - 5},144 ${cx - 15},139 ${cx - 5},134" fill="${strokeCol}" opacity="0.90"/>`;
+        }).join('')
+        : `<polygon points="300,126 308,138 300,150 292,138" fill="none" stroke="${strokeCol}" stroke-width="2" opacity="0.75"/>`;
+
+    const centerSymbol = isError
+        ? `<polygon points="300,225 362,332 238,332" fill="rgba(255,92,119,0.10)" stroke="#ff5c77" stroke-width="3"/>
+           <line x1="300" y1="262" x2="300" y2="300" stroke="#ff8fa0" stroke-width="4" stroke-linecap="square"/>
+           <rect x="297" y="311" width="6" height="6" fill="#ff8fa0"/>`
+        : `<rect x="218" y="196" width="164" height="188" rx="10" fill="rgba(255,255,255,0.02)" stroke="${strokeCol}" stroke-width="2.2"/>
+           <rect x="230" y="208" width="140" height="164" rx="6" fill="none" stroke="${strokeCol}" stroke-width="1" stroke-dasharray="5 5" opacity="0.55"/>
+           <text x="300" y="308" text-anchor="middle" font-family="Georgia, serif" font-size="52" font-weight="700" fill="#f1f5f9" letter-spacing="3">${monogram}</text>`;
+
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+        <defs>
+            <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="${bgTop}"/>
+                <stop offset="100%" stop-color="${bgBot}"/>
+            </linearGradient>
+        </defs>
+        <rect width="600" height="600" fill="url(#bg)"/>
+        <rect x="24" y="24" width="552" height="552" rx="14" fill="none" stroke="${strokeCol}" stroke-width="1.5" opacity="0.36"/>
+        <rect x="36" y="36" width="528" height="528" rx="10" fill="none" stroke="${strokeCol}" stroke-width="0.8" opacity="0.20"/>
+        <line x1="90" y1="92" x2="510" y2="92" stroke="${strokeCol}" stroke-width="1" opacity="0.28"/>
+        <text x="300" y="76" text-anchor="middle" font-family="sans-serif" font-size="13.5" font-weight="700" fill="${strokeCol}" letter-spacing="2.4">${badgeTop}</text>
+        ${starDots}
+        <circle cx="300" cy="290" r="122" fill="none" stroke="${strokeCol}" stroke-width="1" opacity="0.20"/>
+        ${centerSymbol}
+        <line x1="110" y1="432" x2="490" y2="432" stroke="${strokeCol}" stroke-width="1" opacity="0.28"/>
+        <text x="300" y="460" text-anchor="middle" font-family="sans-serif" font-size="12" font-weight="700" fill="${subCol}" letter-spacing="1.1">${badgeBot}</text>
+    </svg>`;
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+
+export function displaySessionTitle(rawTitle = '') {
+    const clean = String(rawTitle || '').trim();
+    const mRu = clean.match(/^Сессия\s+(\d+)$/i);
+    if (mRu && isEn()) return `Session ${mRu[1]}`;
+    const mEn = clean.match(/^Session\s+(\d+)$/i);
+    if (mEn && !isEn()) return `Сессия ${mEn[1]}`;
+    return clean;
+}
+
+export function recordSessionTagsIntoUserLibrary(sess, cfg) {
+    if (!sess || !cfg) return;
+    let lib = Array.isArray(cfg.userTagLibrary) ? cfg.userTagLibrary : [];
+    const sources = [
+        sess.intake?.customGenres,
+        sess.intake?.tropesWanted,
+        sess.tinder?.promptHint,
+        sess.gacha?.tagsInput,
+        sess.gacha?.wishPrefs?.wishesNote,
+    ].filter(Boolean);
+    for (const src of sources) {
+        lib = harvestTagsIntoLibrary(src, lib);
+    }
+    cfg.userTagLibrary = lib;
+}
+
+export function buildTagSuggestionInnerHtml({
+    targetKey,
+    category = 'vibe',
+    currentValue = '',
+    separator = ', ',
+    sess,
+    cfg,
+}) {
+    const lang = getUiLang();
+    const lib = Array.isArray(cfg?.userTagLibrary) ? cfg.userTagLibrary : [];
+    const liveMatches = getLiveSimilarTagSuggestions({
+        rawInput: currentValue,
+        category,
+        userLibrary: lib,
+        lang,
+        limit: 8,
+    });
+    const isTypingMatch = liveMatches.length > 0;
+    const chipsList = isTypingMatch
+        ? liveMatches
+        : getSessionRotatingTagSuggestions({
+            seed: Number(sess?.tagSeed) || 1,
+            category,
+            userLibrary: lib,
+            existingInput: currentValue,
+            lang,
+            limit: 7,
+        });
+
+    if (!chipsList.length) return '';
+
+    const headLabel = isTypingMatch
+        ? tx('Похожие теги (нажмите для подстановки):', 'Similar tags (tap to insert):')
+        : tx('Идеи тегов на эту сессию:', 'Session tag ideas:');
+
+    return `
+        <div class="nmf-tag-assist-head">
+            <span>${esc(headLabel)}</span>
+            ${!isTypingMatch ? `<button type="button" class="nmf-chip" style="height:20px;padding:0 6px;font-size:9.5px" data-act="shuffle-session-tags" title="${esc(tx('Показать другие случайные теги', 'Roll different random tags'))}">${NMF_ICONS.rework} ${esc(tx('Ещё', 'Shuffle'))}</button>` : ''}
+        </div>
+        <div class="nmf-chip-wrap">
+            ${chipsList.map((it) => `
+                <button type="button" class="nmf-tag-suggest-chip" data-act="pick-tag-suggestion" data-tkey="${esc(targetKey)}" data-sep="${esc(separator)}" data-tag="${esc(it.tag)}">
+                    + <span>${esc(it.tag)}</span>
+                </button>
+            `).join('')}
+        </div>`;
+}
+
+export function renderTagAssistBoxHtml({
+    targetKey,
+    category = 'vibe',
+    currentValue = '',
+    separator = ', ',
+    sess,
+    cfg,
+}) {
+    return `<div class="nmf-tag-assist-box" data-tag-assist-box="${esc(targetKey)}" data-tag-cat="${esc(category)}" data-tag-sep="${esc(separator)}">${buildTagSuggestionInnerHtml({ targetKey, category, currentValue, separator, sess, cfg })}</div>`;
+}
+
+export function refreshLiveTagAssistBoxInDom(win, targetKey, currentValue, sess, cfg) {
+    if (!win || !targetKey) return;
+    const box = win.querySelector(`[data-tag-assist-box="${targetKey}"]`);
+    if (!box) return;
+    const category = box.dataset.tagCat || 'vibe';
+    const separator = box.dataset.tagSep || ', ';
+    box.innerHTML = buildTagSuggestionInnerHtml({
+        targetKey,
+        category,
+        currentValue,
+        separator,
+        sess,
+        cfg,
+    });
+}
+
+export function renderStudioRoomBar(titleRu, titleEn, rightHtml = '') {
+    return `
+    <div class="nmf-room-bar">
+        <div style="display:flex;align-items:center;gap:9px;min-width:0">
+            <button type="button" class="nmf-room-back" data-act="open-home-tab">
+                ${NMF_ICONS.arrowLeft} <span>${esc(tx('Студия', 'Studio'))}</span>
+            </button>
+            <span class="nmf-room-heading">${esc(tx(titleRu, titleEn))}</span>
+        </div>
+        ${rightHtml ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">${rightHtml}</div>` : ''}
+    </div>`;
+}
+
+
+export function renderPromptRefineBox(targetKey, disabled = false) {
+    const isOpen = state.artRefineOpenKey === targetKey;
+    return `
+    <div style="display:flex;flex-direction:column;gap:5px;width:100%">
+        <button type="button" class="nmf-btn-secondary" style="width:100%;height:28px;font-size:10.5px" data-act="toggle-art-refine" data-rkey="${esc(targetKey)}" ${disabled ? 'disabled' : ''}>
+            ${NMF_ICONS.spark} Уточнить промпт внешности и сразу сделать Арт
+        </button>
+        ${isOpen ? `
+        <div class="nmf-panel-sub" style="display:flex;gap:5px;padding:6px;border:1px solid var(--nmf-accent);border-radius:var(--nmf-radius)">
+            <input type="text" class="nmf-input" data-art-refine-input="1" value="${esc(state.artRefineHint)}" placeholder="Что уточнить или поменять в кадре/внешности? (можно по-русски)..."/>
+            <button type="button" class="nmf-btn-primary" style="height:36px;padding:0 10px;font-size:11px;flex-shrink:0" data-act="run-refine-prompt-and-art" data-rkey="${esc(targetKey)}" ${disabled ? 'disabled' : ''}>
+                Промпт + Арт
+            </button>
+        </div>` : ''}
+    </div>`;
+}
+
+
+export function resolveDisplayOrCoverSpec(entity, realDisplayUrl, isLoading, errText) {
+    const cleanReal = safeImgSrc(realDisplayUrl);
+    if (isLoading) {
+        return { src: '', isReal: false, isCover: false, croppedCls: '', croppedStyle: '' };
+    }
+    if (cleanReal) {
+        const ca = String(entity?.croppedAspect || '').trim();
+        if (ca) {
+            return {
+                src: cleanReal,
+                isReal: true,
+                isCover: false,
+                croppedCls: ' nmf-is-cropped',
+                croppedStyle: `--cropped-ratio:${ca.replace(':', ' / ')};`,
+            };
+        }
+        // Uncropped real art ALWAYS renders in its full natural frame (zero double-cropping!)
+        return {
+            src: cleanReal,
+            isReal: true,
+            isCover: false,
+            croppedCls: ' nmf-natural-art',
+            croppedStyle: '',
+        };
+    }
+    const coverUrl = buildProceduralCoverDataUrl(entity, {
+        accentHex: getThemeColor(),
+        isError: Boolean(errText),
+        errorText: errText || '',
+    });
+    return { src: coverUrl, isReal: false, isCover: true, croppedCls: '', croppedStyle: '' };
+}
+
+export function resolveLiveSourceEntityForConcept(sess, cv) {
+    const sRef = String(cv?.sourceRef || '').trim();
+    if (!sRef || sRef === '__none__') return null;
+    const hit = listConceptSelectableCandidates(sess).find((x) => x.ref === sRef);
+    return hit?.entity || null;
+}
+
+export function resolveHeroTruePortraitEntity(sess, entity) {
+    if (!entity || typeof entity !== 'object') return null;
+    const isConceptEntry = Boolean(entity.singleSheet || Array.isArray(entity.seriesFrames));
+    if (!isConceptEntry) return entity;
+    const liveSrc = resolveLiveSourceEntityForConcept(sess, entity);
+    if (liveSrc && (resolveEntityAvatarUrl(liveSrc) || resolveEntityDisplayUrl(liveSrc))) {
+        return liveSrc;
+    }
+    if (entity.anchorPhoto && (resolveEntityAvatarUrl(entity.anchorPhoto) || resolveEntityDisplayUrl(entity.anchorPhoto))) {
+        return entity.anchorPhoto;
+    }
+    return liveSrc || null;
+}
+
+export function resolveConceptVisionImageUrls(sess, seedEntity = null, { forQuestionsOnly = false } = {}) {
+    const ctx = getTavernContext();
+    if ((ctx?.mainApi || 'openai') !== 'openai') return [];
+    const isRasterVisionUrl = (u) => /^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(String(u || '').trim())
+        || /^https?:\/\//i.test(String(u || '').trim());
+    // Save proxy Vision quota on Question generation whenever textual character dossier or manual anchor prompt is already sent!
+    if (forQuestionsOnly) {
+        const hasSeedText = Boolean(seedEntity && sess?.conceptLab?.sendSeedBio !== false);
+        const hasManualAnchorText = Boolean(String(sess?.conceptLab?.anchorPrompt || '').trim());
+        if (hasSeedText || hasManualAnchorText) return [];
+    }
+    const anchorUrl = resolveEntityAvatarUrl(sess?.conceptLab?.anchorPhoto);
+    if (isRasterVisionUrl(anchorUrl)) return [anchorUrl];
+    if (!forQuestionsOnly && seedEntity) {
+        const portEnt = resolveHeroTruePortraitEntity(sess, seedEntity);
+        const seedUrl = portEnt ? resolveEntityAvatarUrl(portEnt) : '';
+        if (isRasterVisionUrl(seedUrl)) return [seedUrl];
+    }
+    return [];
+}
+
+export function findLinkedConceptForCandidate(sess, pool, cand) {
+    if (!sess || !cand) return null;
+    if (pool === 'concept_collection') return cand;
+    const vault = sess.conceptLab?.vault || [];
+    if (!vault.length) return null;
+    const targetRefs = pool === 'gacha_collection'
+        ? [`gacha:${cand.id}`]
+        : (pool === 'photo_collection'
+            ? [`photo:${cand.id}`]
+            : [`liked:${cand.id}`, `queue:${cand.id}`]);
+    return vault.find((cv) => targetRefs.includes(String(cv?.sourceRef || ''))) || null;
+}
+
+export function renderConceptContinuationHtml(conceptEntry) {
+    if (!conceptEntry || typeof conceptEntry !== 'object') return '';
+    const singleUrl = safeImgSrc(resolveEntityDisplayUrl(conceptEntry.singleSheet));
+    const singleCap = String(conceptEntry.singleSheet?.masterCaption || '').trim();
+    const singleTitle = String(conceptEntry.singleSheet?.title || '').trim()
+        || tx('Личное дело и концепт образа', 'Character Concept Sheet');
+    const hasSingle = Boolean(singleUrl || singleCap);
+    const frames = Array.isArray(conceptEntry.seriesFrames)
+        ? conceptEntry.seriesFrames.filter((fr) => Boolean(safeImgSrc(resolveEntityDisplayUrl(fr)) || String(fr?.caption || '').trim()))
+        : [];
+    if (!hasSingle && frames.length === 0) return '';
+
+    return `
+    <div style="margin-top:8px;padding-top:12px;border-top:1px solid var(--nmf-border);display:flex;flex-direction:column;gap:10px">
+        <div class="nmf-sec-heading" style="margin:0">${esc(tx('Концепт-арт и детали образа', 'Concept Art & Visual Details'))}</div>
+
+        ${hasSingle ? `
+        <div class="nmf-concept-card">
+            <div class="nmf-concept-plate-head">
+                <div class="nmf-concept-plate-title">
+                    <span class="nmf-concept-plate-num">01</span>
+                    <span>${esc(singleTitle)}</span>
+                </div>
+            </div>
+            ${singleUrl ? `
+            <div class="nmf-concept-sheet-view nmf-tappable-photo" data-act="open-raw-lightbox" data-src="${esc(singleUrl)}" data-title="${esc(singleTitle)}">
+                <img src="${esc(singleUrl)}" alt="${esc(singleTitle)}"/>
+            </div>` : ''}
+            ${singleCap ? `
+            <div class="nmf-caption-table" style="padding:4px 8px">
+                <details class="nmf-spoiler">
+                    <summary><span>${esc(tx('Заметка о персонаже', 'Character Story Note'))}</span>${NMF_ICONS.chevronDown}</summary>
+                    <div class="nmf-spoiler-body">
+                        <div class="nmf-caption-cell-text">${esc(singleCap)}</div>
+                    </div>
+                </details>
+            </div>` : ''}
+        </div>` : ''}
+
+        ${frames.map((fr, idx) => {
+            const frUrl = safeImgSrc(resolveEntityDisplayUrl(fr));
+            const frCap = String(fr.caption || '').trim();
+            return `
+            <div class="nmf-concept-card">
+                <div class="nmf-concept-plate-head">
+                    <div class="nmf-concept-plate-title">
+                        <span class="nmf-concept-plate-num">${String(idx + 1).padStart(2, '0')}</span>
+                        <span>${esc(fr.title || `Кадр #${idx + 1}`)}</span>
+                    </div>
+                </div>
+                ${frUrl ? `
+                <div class="nmf-concept-sheet-view nmf-tappable-photo" data-act="open-raw-lightbox" data-src="${esc(frUrl)}" data-title="${esc(fr.title || `Кадр #${idx + 1}`)}">
+                    <img src="${esc(frUrl)}" alt="${esc(fr.title || '')}"/>
+                </div>` : ''}
+                ${frCap ? `
+                <div class="nmf-caption-table">
+                    <div class="nmf-caption-row" style="grid-template-columns:1fr">
+                        <div class="nmf-caption-cell-text">${esc(frCap)}</div>
+                    </div>
+                </div>` : ''}
+            </div>`;
+        }).join('')}
+    </div>`;
+}
+
+
+export const HELP_TOPICS = {
+    languages: {
+        title: 'Разделение языков и перевод',
+        body: 'Поле 1 задаёт язык для ВАС: на нём пишутся превью карточек в Свайпах и Гаче, вопросы Блица/AU и заметки автора (Creator Notes).\n\nПоле 2 задаёт язык самой КАРТОЧКИ для ИИ (Description, Personality, Scenario, Первое сообщение). Например, можно ставить Поле 1 = Русский, а Поле 2 = English для экономии токенов, а затем в Профиле нажать «Перевод ИИ» и в любой момент прочитать или сохранить русскую версию!',
+    },
+    gacha_timer: {
+        title: 'Честная Гача, Таймер, Молитвы и Жертвы',
+        body: 'В Гаче действует честный рандомайзер от 1 до 5 звёзд (1 зв. — 38%, 2 зв. — 30%, 3 зв. — 20%, 4 зв. — 9.5%, 5 зв. — 2.5%, плюс гарант 4 зв.+ на 10-й крутке без редких дропов).\n\nНа цикл даётся 10 бесплатных Молитв. Когда они исчерпаны, включается глобальный 2-часовой таймер восстановления по реальному времени (не сбрасывается и не замирает при выходе из Таверны или смене сессии!).\n\nХотите крутить дальше прямо сейчас? Принесите ненужного героя в жертву: 1 зв. даёт +1 Молитву, 2 зв. — +2 Молитвы ... 5 зв. — +5 Молитв! Но помните: жертва стирается навсегда без возможности восстановления. Также у Гачи своя отдельная «Анкета Призыва (Пожелания Гачи)», чтобы теги не смешивались с Тиндером!',
+    },
+    isolation: {
+        title: 'Изоляция режимов, Анкета Гачи и Пресет',
+        body: '• У Тиндера — своя «Анкета предпочтений», а у Гачи — своя отдельная «Пожелания Гачи» (по умолчанию призывает новых OC строго по «+» тегам и блокирует повтор уже выпавших героев).\n• В «Блице» вы выбираете конкретного героя из Тиндера или Гачи (либо создаёте с нуля) без подмеса анти-тегов.\n• Вкладка «Создать» (Генератор и AU) на 100% изолирована от Тиндера и Гачи.\n• При отправке через ваш пресет расширение автоматически вырезает макросы открытого чата ({{description}}, {{personality}}, {{scenario}}, World Info).',
+    },
+    art_mechanism: {
+        title: 'Гибкий Арт-Механизм: SillyImages и родной SD Таверны',
+        body: 'Поддерживаются сразу два движка: расширение SillyImages (с профилями, стилями и фото-референсами) и встроенный в саму SillyTavern модуль Image Generation (SD — A1111, ComfyUI, NovelAI, OpenAI, Pollinations и др.).\n\nВ режиме «Авто» расширение сначала ищет SillyImages, а если его нет — само подхватывает настроенный родной SD Таверны в тихом режиме (без отправки артов в чат и без засорения галереи). Без обоих движков расширение спокойно работает в текстовом режиме с ручной загрузкой картинок.',
+    },
+    vault_slots: {
+        title: 'Слоты сессии и Хранилище',
+        body: 'Внутри одной сессии 5 независимых слотов черновика (Свайпы, Гача, Блиц, Генератор, Ручной) — сборка карточки в Гаче не затрёт ваш черновик из Свайпов или Генератора.\n\nА кнопка «В Хранилище» сохраняет готовый текст карточки вместе с её артом в общую копилку между всеми сессиями!',
+    },
+};
+
+export function helpBtn(key) {
+    return `<button type="button" class="nmf-help-q" data-act="open-help" data-help="${esc(key)}" title="Подробная подсказка">?</button>`;
+}
+
+export function resolveLangPresetUiValue(rawVal) {
+    const clean = stripAccidentalLanguageBraces(rawVal || '{{language}}') || '{{language}}';
+    const match = LANGUAGE_PRESET_OPTIONS.find((o) => o.id !== '__custom__' && o.id !== 'Описание EN + Сцена {{language}}' && o.id.toLowerCase() === clean.toLowerCase());
+    return match ? match.id : '__custom__';
+}
+
+export function resolveCardLangPresetUiValue(rawVal) {
+    const clean = stripAccidentalLanguageBraces(rawVal || '{{language}}') || '{{language}}';
+    if (clean === 'Описание EN + Сцена {{language}}' || clean === 'hybrid_en_local') {
+        return 'English';
+    }
+    const match = CARD_DESCRIPTION_LANGUAGE_OPTIONS.find((o) => o.id !== '__custom__' && o.id.toLowerCase() === clean.toLowerCase());
+    return match ? match.id : '__custom__';
+}
+
+export function resolveFmLangPresetUiValue(rawVal) {
+    const clean = stripAccidentalLanguageBraces(rawVal || 'same_as_card') || 'same_as_card';
+    const match = FIRST_MES_LANGUAGE_OPTIONS.find((o) => o.id !== '__custom__' && o.id.toLowerCase() === clean.toLowerCase());
+    return match ? match.id : '__custom__';
+}
+
+
+export function resolveEntityFromPoolRef(sess, pool, idx) {
+    if (!sess) return null;
+    if (pool === 'gacha_collection') return sess.gacha?.collection?.[idx] || null;
+    if (pool === 'gacha_reveal') return sess.gacha?.lastRevealBatch?.[idx] || null;
+    if (pool === 'concept_collection') return sess.conceptLab?.vault?.[idx] || null;
+    if (pool === 'photo_collection') return sess.photoLab?.drafts?.[idx] || null;
+    return sess.tinder?.[pool]?.[idx] || null;
+}
+
+
+export function renderStarsRowHtml(stars = 3) {
+    const count = Math.max(1, Math.min(5, Math.round(Number(stars) || 3)));
+    return `<span class="nmf-star-row nmf-stars-${count}">${Array.from({ length: count }, () => NMF_ICONS.star).join('')}</span>`;
+}
+
+export function formatRemainingMs(ms) {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    if (h > 0) return `${h}ч ${String(m).padStart(2, '0')}м`;
+    return `${m}м ${String(s).padStart(2, '0')}с`;
+}
+
+export function syncGachaWallClockCooldown(_sess, cfg) {
+    reconcileGachaWalletFromLocalStorage(cfg);
+    const maxCap = Math.max(3, Math.min(50, Number(cfg.gachaMaxPullsPerCycle) || 10));
+    const cdMin = Math.max(5, Math.min(1440, Number(cfg.gachaCooldownMinutes) || 120));
+    const res = syncGachaWalletState(cfg.gachaWallet, {
+        maxCap,
+        timerEnabled: cfg.gachaTimerEnabled !== false,
+        cooldownMinutes: cdMin,
+        nowMs: Date.now(),
+    });
+    if (res.changed) {
+        persistGachaWalletImmediately(cfg);
+    }
+    return res;
+}
+
+
+export function syncExtSettingsPanel() {
+    if (typeof document === 'undefined') return;
+    const themeSel = document.getElementById('nmf-ext-theme');
+    const modeSel = document.getElementById('nmf-ext-transport');
+    const openLbl = document.querySelector('#nmf-ext-open-btn span');
+    const cfg = getSettings();
+    if (themeSel) themeSel.value = cfg.theme;
+    if (modeSel) modeSel.value = cfg.transportMode;
+    if (openLbl) openLbl.textContent = tx('Открыть NexusMatch Forge', 'Open NexusMatch Forge');
+}
+
+
+let registeredRenderWindowFn = null;
+let registeredOpenForgeDialogFn = null;
+let registeredCloseForgeDialogFn = null;
+
+export function registerWindowLifecycleHooks({ renderWindowFn, openForgeDialogFn, closeForgeDialogFn } = {}) {
+    if (typeof renderWindowFn === 'function') registeredRenderWindowFn = renderWindowFn;
+    if (typeof openForgeDialogFn === 'function') registeredOpenForgeDialogFn = openForgeDialogFn;
+    if (typeof closeForgeDialogFn === 'function') registeredCloseForgeDialogFn = closeForgeDialogFn;
+}
+
+export function renderWindow() {
+    if (typeof registeredRenderWindowFn === 'function') {
+        return registeredRenderWindowFn();
+    }
+}
+
+export async function openForgeDialog(initialTab = '') {
+    if (typeof registeredOpenForgeDialogFn === 'function') {
+        return registeredOpenForgeDialogFn(initialTab);
+    }
+}
+
+export function closeForgeDialog() {
+    if (typeof registeredCloseForgeDialogFn === 'function') {
+        return registeredCloseForgeDialogFn();
+    }
+}
