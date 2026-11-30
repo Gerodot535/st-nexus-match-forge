@@ -1,6 +1,10 @@
 import {
+    hasPhraseInCommaField,
+    togglePhraseInCommaField,
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
+import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     MAX_LIKED_CANDIDATES,
     MAX_PASSED_CANDIDATES,
@@ -15,7 +19,7 @@ import {
     resolveConceptSeedCandidate,
     buildConceptInspirationBlock,
     createDefaultConceptLabState,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     createCardStateFromGeneratedDraft,
     computeCardDiff,
@@ -26,13 +30,13 @@ import {
     detectImageExtensions,
     generateCharacterPortrait,
     runLlmGeneration,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     resolveEntityAvatarUrl,
     loadMediaDataUrl,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     state,
     getSettings,
@@ -43,6 +47,7 @@ import {
     getActiveSession,
     getThemeColor,
     notifyToast,
+    ensureIntakeNsfwAgeAllowed,
     refreshRosterData,
     refreshBackupsList,
     probeImageDimensionsFromDataUrl,
@@ -54,10 +59,10 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 
 let nextBusyRunId = 1;
 
@@ -631,7 +636,13 @@ export function triggerAnimatedSwipeDecision(kind) {
 
 export async function triggerTinderBatchGeneration(sess, cfg) {
     if (!sess || sess.frozen || state.busy) return;
+    if (!ensureIntakeNsfwAgeAllowed(sess, { usesIntake: true })) return;
     recordSessionTagsIntoUserLibrary(sess, cfg);
+    state.swipeStartModalOpen = false;
+    state.swipeRejectModalOpen = false;
+    state.swipeSearchActive = true;
+    state.swipeBatchRejected = [];
+    state.swipeBatchLikedCount = 0;
     if (state.manualBanDraft.trim()) {
         for (const item of state.manualBanDraft.split(',').map((s) => s.trim()).filter(Boolean)) {
             if (!sess.tinder.dislikedNotes.includes(item)) sess.tinder.dislikedNotes.push(item);
@@ -669,7 +680,6 @@ export async function triggerTinderBatchGeneration(sess, cfg) {
         }
         if (signal.aborted) throw new Error('Cancelled');
         sess.tinder.queue.push(...cands);
-        sess.tinder.lastDislikedCandidate = null;
         addedCount = cands.length;
         saveSettings();
         if (!isForgeDialogVisible() || state.busyMinimized || state.activeTab !== 'swipe' || state.discoverSubMode === 'gacha') {
@@ -706,7 +716,8 @@ export function handleSwipeDecision(kind) {
             evicted = true;
         }
         sess.tinder.lastDislikedCandidate = null;
-        saveSettings();
+        state.swipeBatchLikedCount = (Number(state.swipeBatchLikedCount) || 0) + 1;
+        state.rejectBanDraft = '';
         notifyToast(`«${cur.name}» добавлен в Мэтчи!`);
     } else {
         if (!Array.isArray(sess.tinder.passed)) sess.tinder.passed = [];
@@ -716,13 +727,62 @@ export function handleSwipeDecision(kind) {
             evicted = true;
         }
         sess.tinder.lastDislikedCandidate = cur;
-        saveSettings();
+        if (!Array.isArray(state.swipeBatchRejected)) state.swipeBatchRejected = [];
+        state.swipeBatchRejected.push(cur);
+        state.rejectBanDraft = '';
     }
+
+    const queueEmpty = sess.tinder.queue.length === 0;
+    const hasBatchRej = Array.isArray(state.swipeBatchRejected) && state.swipeBatchRejected.length > 0;
+    const wantRejectPrompt = queueEmpty && hasBatchRej && (sess.tinder.askReasonOnPass !== false);
+    const isInfinite = sess.tinder.infiniteMode !== false;
+
+    if (wantRejectPrompt) {
+        state.swipeRejectModalOpen = true;
+        state.pendingAutoRefillAfterReject = Boolean(isInfinite && state.swipeSearchActive);
+    } else {
+        state.swipeRejectModalOpen = false;
+        state.pendingAutoRefillAfterReject = false;
+    }
+
+    saveSettings();
     if (evicted) {
         pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []).catch(() => {});
     }
+    state.resetScrollAndSpoilersOnce = true;
     renderWindow();
-    if (sess.tinder.queue.length === 0 && sess.tinder.autoRefillDeck && !state.busy && !sess.frozen) {
+
+    if (queueEmpty && !wantRejectPrompt && isInfinite && state.swipeSearchActive && !state.busy && !sess.frozen) {
+        setTimeout(() => {
+            const liveSess = getActiveSession();
+            if (liveSess && state.swipeSearchActive && !state.busy && !liveSess.frozen && liveSess.tinder.queue.length === 0) {
+                triggerTinderBatchGeneration(liveSess, getSettings()).catch(() => {});
+            }
+        }, 40);
+    }
+}
+
+export function finalizeSwipeRejectModal({ forceGenerate = false, skipDraft = false } = {}) {
+    const cfg = getSettings();
+    const sess = getActiveSession();
+    const pendingWord = skipDraft ? '' : String(state.rejectBanDraft || '').trim();
+    if (pendingWord && sess?.intake && !sess.frozen) {
+        if (!hasPhraseInCommaField(sess.intake.hardBans || '', pendingWord)) {
+            sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', pendingWord, ', ');
+        }
+    }
+    state.swipeRejectModalOpen = false;
+    state.rejectBanDraft = '';
+    state.swipeBatchRejected = [];
+    state.swipeBatchLikedCount = 0;
+    if (sess?.tinder) {
+        sess.tinder.lastDislikedCandidate = null;
+    }
+    const shouldGen = Boolean(state.pendingAutoRefillAfterReject || forceGenerate);
+    state.pendingAutoRefillAfterReject = false;
+    saveSettings();
+    renderWindow();
+    if (shouldGen && sess && !state.busy && !sess.frozen) {
         triggerTinderBatchGeneration(sess, cfg).catch(() => {});
     }
 }
@@ -1000,8 +1060,13 @@ export async function expandCandidateIntoFullCard(sess, cand, transportMode, slo
         effectiveUseIntake = Boolean(sess.photoLab?.useIntake);
     } else if (isConceptOrigin) {
         const linkedToSwipe = /^(?:tinder|liked|queue):/.test(srcRef);
-        effectiveModeCtx = 'architect';
-        effectiveUseIntake = linkedToSwipe;
+        const linkedToGacha = srcRef.startsWith('gacha:');
+        effectiveModeCtx = linkedToGacha ? 'gacha' : (linkedToSwipe ? 'swipe' : 'architect');
+        effectiveUseIntake = linkedToGacha || linkedToSwipe;
+    }
+
+    if (effectiveModeCtx !== 'gacha' && !ensureIntakeNsfwAgeAllowed(sess, { usesIntake: effectiveUseIntake })) {
+        return;
     }
 
     const candConceptLookupRef = !isConceptOrigin && candId
@@ -1021,6 +1086,9 @@ export async function expandCandidateIntoFullCard(sess, cand, transportMode, slo
         const inheritedImgPrompt = String(liveSrcHero?.imagePrompt || cand?.imagePrompt || '').trim();
         const portraitEnt = resolveHeroTruePortraitEntity(sess, cand);
         const candMediaUrl = portraitEnt ? resolveEntityAvatarUrl(portraitEnt) : '';
+        const validPhotoVisionUrl = (isPhotoOrigin && candMediaUrl && !/^data:image\/svg/i.test(candMediaUrl))
+            ? candMediaUrl
+            : '';
 
         const req = buildFullCardRequest(sess, brief, transportMode, {
             modeContext: effectiveModeCtx,
@@ -1028,12 +1096,15 @@ export async function expandCandidateIntoFullCard(sess, cand, transportMode, slo
             safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
             customFormats: cfg.customCardFormats,
             skipImagePrompt: true,
+            isolatedOriginType: (isConceptOrigin && cand?.subjectKind === 'world') ? 'world_sandbox' : '',
         });
         const raw = await runLlmGeneration({
             ...req,
             transportMode,
             presetCorrectionPrompt: cfg.presetCorrectionPrompt,
             stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+            visionImageUrls: validPhotoVisionUrl ? [validPhotoVisionUrl] : [],
+            visionOptional: Boolean(validPhotoVisionUrl),
             signal,
         });
         const parsed = parseFullCardResponse(
@@ -1047,6 +1118,7 @@ export async function expandCandidateIntoFullCard(sess, cand, transportMode, slo
             fallbackName: cand.name,
             fallbackImagePrompt: inheritedImgPrompt,
         });
+        if (candId) built.sourceEntityId = candId;
         if (candMediaUrl) {
             await assignEntityMediaWithFallback(built, candMediaUrl, '');
             built.avatarDirty = true;

@@ -1,12 +1,12 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     PRESET_SESSION_TEMPLATES,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     getUiLang,
     isEn,
@@ -17,7 +17,7 @@ import {
     localizeGenreTag,
     localizeOptionLabel,
     HELP_TOPICS_EN,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     STORY_DYNAMIC_OPTIONS,
     getEffectiveGreetingStylePrompt,
@@ -37,6 +37,9 @@ import {
     RATING_OPTIONS,
     USER_GENDER_OPTIONS,
     TARGET_GENDER_OPTIONS,
+    ORIENTATION_OPTIONS,
+    getOrientationOptionLabel,
+    checkIntakeNsfwAgeViolation,
     createDefaultGachaWishPrefs,
     detectUserLocaleLanguage,
     stripAccidentalLanguageBraces,
@@ -48,7 +51,7 @@ import {
     createDefaultSession,
     resolveCardFormat,
     getDefaultAntiSlopPreset,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     getSupportedAspectRatiosForImageConfig,
     getRandomAspectPoolForSupported,
@@ -61,14 +64,14 @@ import {
     resolveAutoImageSourceSummary,
     getTavernContext,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     renderTemplateManagerWidgetHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     state,
     esc,
@@ -79,10 +82,11 @@ import {
     syncSessionActiveSlot,
     displaySessionTitle,
     renderTagAssistBoxHtml,
+    renderExpandableTextareaHtml,
     renderStudioRoomBar,
     HELP_TOPICS,
     helpBtn,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
 
 export function humanizeImageSourceLabel(autoSummary) {
     if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');
@@ -638,8 +642,14 @@ export function isSessionStoryQuestionnaireFilled(it = {}) {
         || (Array.isArray(it.genres) && it.genres.length > 0)
         || (it.targetGender && it.targetGender !== 'any')
         || it.targetGenderCustom?.trim()
+        || it.targetAge?.trim()
+        || (it.targetOrientation && it.targetOrientation !== 'any')
+        || it.targetOrientationCustom?.trim()
         || (it.userGender && it.userGender !== 'any')
         || it.userGenderCustom?.trim()
+        || it.userAge?.trim()
+        || (it.userOrientation && it.userOrientation !== 'any')
+        || it.userOrientationCustom?.trim()
         || (it.originType && it.originType !== 'oc')
         || (it.rating && it.rating !== 'sfw'),
     );
@@ -670,6 +680,11 @@ export function syncLiveIntakeIndicatorsInDom(win, sess) {
     const sumEl = win.querySelector('#nmf-intake-summary-line');
     if (sumEl) {
         sumEl.textContent = computeSessionIntakeSummaryText(sess.intake);
+    }
+    const ageWarnEl = win.querySelector('#nmf-intake-age-guard-warn');
+    if (ageWarnEl) {
+        const v = checkIntakeNsfwAgeViolation(sess.intake);
+        ageWarnEl.style.display = v.blocked ? 'flex' : 'none';
     }
     const swipeSubEl = win.querySelector('#nmf-swipe-home-sub');
     if (swipeSubEl) {
@@ -869,95 +884,246 @@ export function renderStoryDynamicFieldHtml(sess, cfg, { scope = 'intake' } = {}
 export function renderUnifiedStoryIntakeFieldsHtml(sess, cfg) {
     consolidateLegacyStoryIntakeFields(sess);
     const it = sess.intake;
-    const worldMode = isWorldOrRpgMode(it) || it.originType === 'artifact_object';
+    const worldMode = isWorldOrRpgMode(it);
+    const artifactMode = it.originType === 'artifact_object';
     const ratingObj = RATING_OPTIONS.find((r) => r.id === it.rating) || RATING_OPTIONS[0];
     const showFandomLine = ['canon', 'fandom_au', 'fandom_oc'].includes(it.originType) || Boolean(String(it.fandomName || '').trim());
+    const ageViolation = checkIntakeNsfwAgeViolation(it);
+
+    const originShortLabel = {
+        oc: tx('OC', 'OC'),
+        canon: tx('Канон', 'Canon'),
+        fandom_au: tx('Фандом AU', 'Fandom AU'),
+        fandom_oc: tx('OC в фандоме', 'Fandom OC'),
+        duo_group: tx('2–3 героя', 'Duo/Group'),
+        world_sandbox: tx('Мир', 'World'),
+        rpg_gm: tx('РПГ-Мастер', 'RPG GM'),
+        artifact_object: tx('Артефакт', 'Artifact'),
+    }[it.originType || 'oc'] || 'OC';
+    const tGenderObj = TARGET_GENDER_OPTIONS.find((g) => g.id === (it.targetGender || 'any')) || TARGET_GENDER_OPTIONS[0];
+    const tGenderShort = it.targetGender === 'custom'
+        ? (it.targetGenderCustom || tx('Свой пол', 'Custom'))
+        : localizeOptionLabel('targetGender', tGenderObj.id, tGenderObj.label).split('/')[0].trim();
+    const ratingShort = (it.rating || 'sfw').toUpperCase();
+    const coreSummaryText = `${originShortLabel} · ${tGenderShort}${it.targetAge ? `, ${it.targetAge}` : ''} · ${ratingShort}`;
+    const coreOpen = Boolean(state.intakeCoreSpoilerOpen || ageViolation.blocked || showFandomLine);
+
+    const genreQuickChipsHtml = `
+    <div class="nmf-chip-wrap" id="nmf-genre-inline-chips" style="margin-bottom:6px;padding-bottom:6px;border-bottom:1px dashed var(--nmf-border)">
+        ${GENRE_PRESETS.map((g) => {
+            const dispG = localizeGenreTag(g);
+            const active = hasPhraseInCommaField(it.settingEra || '', dispG) || hasPhraseInCommaField(it.settingEra || '', g);
+            return `<button type="button" class="nmf-chip ${active ? 'nmf-on' : ''}" data-act="toggle-genre" data-genre="${esc(dispG)}" ${sess.frozen ? 'disabled' : ''}>${active ? '✓ ' : '+ '}${esc(dispG)}</button>`;
+        }).join('')}
+    </div>`;
 
     return `
     <div class="nmf-sub-group">
-        <div class="nmf-field">
-            <label class="nmf-label"><span>${esc(tx('Кого или что создаём', 'What Are We Creating'))}</span></label>
-            <select class="nmf-select" data-intake="originType" ${sess.frozen ? 'disabled' : ''}>
-                <option value="oc" ${it.originType === 'oc' ? 'selected' : ''}>${esc(tx('Персонаж — Оригинальный герой (OC)', 'Character — Original (OC)'))}</option>
-                <option value="canon" ${it.originType === 'canon' ? 'selected' : ''}>${esc(tx('Персонаж — Канонный герой из фандома', 'Character — Canon from Fandom'))}</option>
-                <option value="fandom_au" ${it.originType === 'fandom_au' ? 'selected' : ''}>${esc(tx('Персонаж — Герой фандома в другой вселенной (AU)', 'Character — Fandom AU'))}</option>
-                <option value="fandom_oc" ${it.originType === 'fandom_oc' ? 'selected' : ''}>${esc(tx('Персонаж — Новый герой внутри фандома', 'Character — OC in Fandom'))}</option>
-                <option value="duo_group" ${it.originType === 'duo_group' ? 'selected' : ''}>${esc(tx('Дуэт или группа (2–3 персонажа)', 'Duo / Group (2–3 characters)'))}</option>
-                <option value="world_sandbox" ${it.originType === 'world_sandbox' ? 'selected' : ''}>${esc(tx('Мир / Сеттинг-песочница', 'World / Sandbox Setting'))}</option>
-                <option value="rpg_gm" ${it.originType === 'rpg_gm' ? 'selected' : ''}>${esc(tx('РПГ-Мастер / Ведущий приключения', 'RPG Game Master'))}</option>
-                <option value="artifact_object" ${it.originType === 'artifact_object' ? 'selected' : ''}>${esc(tx('Особый предмет или артефакт', 'Special Artifact / Object'))}</option>
-            </select>
-        </div>
+        <details class="nmf-spoiler" data-intake-core-spoiler="1" ${coreOpen ? 'open' : ''}>
+            <summary>
+                <span>${esc(tx('База героя, пол, возраст и направленность', 'Target Type, Gender, Age & Dynamic'))} · <strong style="color:var(--nmf-accent);font-weight:600">${esc(coreSummaryText)}</strong></span>
+                ${NMF_ICONS.chevronDown}
+            </summary>
+            <div class="nmf-spoiler-body">
+                <div class="nmf-field">
+                    <label class="nmf-label"><span>${esc(tx('Кого или что создаём', 'What Are We Creating'))}</span></label>
+                    <select class="nmf-select" data-intake="originType" ${sess.frozen ? 'disabled' : ''}>
+                        <option value="oc" ${it.originType === 'oc' ? 'selected' : ''}>${esc(tx('Персонаж — Оригинальный герой (OC)', 'Character — Original (OC)'))}</option>
+                        <option value="canon" ${it.originType === 'canon' ? 'selected' : ''}>${esc(tx('Персонаж — Канонный герой из фандома', 'Character — Canon from Fandom'))}</option>
+                        <option value="fandom_au" ${it.originType === 'fandom_au' ? 'selected' : ''}>${esc(tx('Персонаж — Герой фандома в другой вселенной (AU)', 'Character — Fandom AU'))}</option>
+                        <option value="fandom_oc" ${it.originType === 'fandom_oc' ? 'selected' : ''}>${esc(tx('Персонаж — Новый герой внутри фандома', 'Character — OC in Fandom'))}</option>
+                        <option value="duo_group" ${it.originType === 'duo_group' ? 'selected' : ''}>${esc(tx('Дуэт или группа (2–3 персонажа)', 'Duo / Group (2–3 characters)'))}</option>
+                        <option value="world_sandbox" ${it.originType === 'world_sandbox' ? 'selected' : ''}>${esc(tx('Мир / Сеттинг-песочница', 'World / Sandbox Setting'))}</option>
+                        <option value="rpg_gm" ${it.originType === 'rpg_gm' ? 'selected' : ''}>${esc(tx('РПГ-Мастер / Ведущий приключения', 'RPG Game Master'))}</option>
+                        <option value="artifact_object" ${it.originType === 'artifact_object' ? 'selected' : ''}>${esc(tx('Особый предмет или артефакт', 'Special Artifact / Object'))}</option>
+                    </select>
+                </div>
 
-        ${showFandomLine ? `
-        <div class="nmf-field">
-            <label class="nmf-label">${esc(tx('Название фандома или вселенной', 'Fandom or Universe Name'))}</label>
-            <input type="text" class="nmf-input" data-intake="fandomName" value="${esc(it.fandomName)}" placeholder="${esc(tx('Укажите произведение или вселенную...', 'Enter fandom or universe...'))}" ${sess.frozen ? 'disabled' : ''}/>
-        </div>` : ''}
+                ${showFandomLine ? `
+                <div class="nmf-field">
+                    <label class="nmf-label">${esc(tx('Название фандома или вселенной', 'Fandom or Universe Name'))}</label>
+                    ${renderExpandableTextareaHtml({
+                        dataAttr: 'data-intake="fandomName"',
+                        value: it.fandomName,
+                        placeholder: tx('Укажите произведение, вселенную или канон...', 'Enter fandom, franchise, or universe...'),
+                        minHeight: 46,
+                        disabled: sess.frozen,
+                        fsKind: 'intake',
+                        fsField: 'fandomName',
+                        fsTitle: tx('Название фандома или вселенной', 'Fandom or Universe Name'),
+                    })}
+                </div>` : ''}
 
-        <div class="nmf-grid-2-compact">
-            <div class="nmf-field">
-                <label class="nmf-label">${esc(tx('Ваш пол (Игрок)', 'Your Gender'))}</label>
-                <select class="nmf-select" data-intake="userGender" ${sess.frozen ? 'disabled' : ''}>
-                    ${USER_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(it.userGender || 'any') === g.id ? 'selected' : ''}>${esc(localizeOptionLabel('userGender', g.id, g.label))}</option>`).join('')}
-                </select>
-                ${it.userGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-intake="userGenderCustom" value="${esc(it.userGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Custom...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
+                <div style="display:flex;flex-direction:column;gap:8px;padding:8px 10px;border:1px solid var(--nmf-border);border-radius:var(--nmf-radius);background:var(--nmf-surface-2)">
+                    <div style="display:grid;grid-template-columns:minmax(0,1.2fr) 82px minmax(0,1fr);gap:6px;align-items:end">
+                        <div class="nmf-field" style="margin:0">
+                            <label class="nmf-label">${esc(worldMode ? tx('Пол НПС', 'NPC Gender') : (artifactMode ? tx('Голос / облик', 'Artifact Voice') : tx('Пол персонажа', 'Char Gender')))}</label>
+                            <select class="nmf-select" data-intake="targetGender" ${sess.frozen ? 'disabled' : ''}>
+                                ${TARGET_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(it.targetGender || 'any') === g.id ? 'selected' : ''}>${esc(localizeOptionLabel('targetGender', g.id, g.label))}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div class="nmf-field" style="margin:0">
+                            <label class="nmf-label">${esc(tx('Возраст', 'Age'))}</label>
+                            <input type="text" inputmode="numeric" class="nmf-input" data-intake="targetAge" value="${esc(it.targetAge || '')}" placeholder="${esc(tx('Любой', 'Any'))}" ${sess.frozen ? 'disabled' : ''}/>
+                        </div>
+                        <div class="nmf-field" style="margin:0">
+                            <label class="nmf-label">${esc(tx('Ориентация', 'Orientation'))}</label>
+                            <select class="nmf-select" data-intake="targetOrientation" ${sess.frozen ? 'disabled' : ''}>
+                                ${ORIENTATION_OPTIONS.map((o) => `<option value="${o.id}" ${(it.targetOrientation || 'any') === o.id ? 'selected' : ''}>${esc(getOrientationOptionLabel(o.id, it.targetGender || 'any', isEn()))}</option>`).join('')}
+                            </select>
+                        </div>
+                    </div>
+                    ${(it.targetGender === 'custom' || it.targetOrientation === 'custom') ? `
+                    <div class="nmf-grid-2-compact">
+                        ${it.targetGender === 'custom' ? `<input type="text" class="nmf-input" data-intake="targetGenderCustom" value="${esc(it.targetGenderCustom || '')}" placeholder="${esc(tx('Свой пол персонажа...', 'Custom character gender...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
+                        ${it.targetOrientation === 'custom' ? `<input type="text" class="nmf-input" data-intake="targetOrientationCustom" value="${esc(it.targetOrientationCustom || '')}" placeholder="${esc(tx('Своя ориентация персонажа...', 'Custom character orientation...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
+                    </div>` : ''}
+
+                    <div style="height:1px;background:var(--nmf-border);opacity:0.65"></div>
+
+                    <div style="display:grid;grid-template-columns:minmax(0,1.2fr) 82px minmax(0,1fr);gap:6px;align-items:end">
+                        <div class="nmf-field" style="margin:0">
+                            <label class="nmf-label">${esc(tx('Ваш пол (Игрок)', 'Your Gender'))}</label>
+                            <select class="nmf-select" data-intake="userGender" ${sess.frozen ? 'disabled' : ''}>
+                                ${USER_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(it.userGender || 'any') === g.id ? 'selected' : ''}>${esc(localizeOptionLabel('userGender', g.id, g.label))}</option>`).join('')}
+                            </select>
+                        </div>
+                        <div class="nmf-field" style="margin:0">
+                            <label class="nmf-label">${esc(tx('Возраст', 'Age'))}</label>
+                            <input type="text" inputmode="numeric" class="nmf-input" data-intake="userAge" value="${esc(it.userAge || '')}" placeholder="${esc(tx('Любой', 'Any'))}" ${sess.frozen ? 'disabled' : ''}/>
+                        </div>
+                        <div class="nmf-field" style="margin:0">
+                            <label class="nmf-label">${esc(tx('Ориентация', 'Orientation'))}</label>
+                            <select class="nmf-select" data-intake="userOrientation" ${sess.frozen ? 'disabled' : ''}>
+                                ${ORIENTATION_OPTIONS.map((o) => `<option value="${o.id}" ${(it.userOrientation || 'any') === o.id ? 'selected' : ''}>${esc(getOrientationOptionLabel(o.id, it.userGender || 'any', isEn()))}</option>`).join('')}
+                            </select>
+                        </div>
+                    </div>
+                    ${(it.userGender === 'custom' || it.userOrientation === 'custom') ? `
+                    <div class="nmf-grid-2-compact">
+                        ${it.userGender === 'custom' ? `<input type="text" class="nmf-input" data-intake="userGenderCustom" value="${esc(it.userGenderCustom || '')}" placeholder="${esc(tx('Свой пол игрока...', 'Custom player gender...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
+                        ${it.userOrientation === 'custom' ? `<input type="text" class="nmf-input" data-intake="userOrientationCustom" value="${esc(it.userOrientationCustom || '')}" placeholder="${esc(tx('Своя ориентация игрока...', 'Custom player orientation...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
+                    </div>` : ''}
+                </div>
+
+                <div class="nmf-warn-box" id="nmf-intake-age-guard-warn" style="display:${ageViolation.blocked ? 'flex' : 'none'};border-color:#ff5c77;color:#ff9aa8;font-size:11.5px">
+                    ${NMF_ICONS.warn}
+                    <span>${esc(tx('Замок 18+: при рейтинге NSFW 18+ возраст игрока и персонажа не может быть меньше 18 лет (запуск заблокирован до исправления).', '18+ Lock: with NSFW 18+ rating, player and character age cannot be under 18 (launch blocked until fixed).'))}</span>
+                </div>
+
+                <div class="nmf-field">
+                    <label class="nmf-label">${esc(tx('Возрастной рейтинг', 'Content Rating'))}</label>
+                    <select class="nmf-select" data-intake="rating" ${sess.frozen ? 'disabled' : ''}>
+                        ${RATING_OPTIONS.map((r) => `<option value="${r.id}" ${it.rating === r.id ? 'selected' : ''}>${esc(localizeOptionLabel('rating', r.id, r.label))}</option>`).join('')}
+                    </select>
+                </div>
+
+                ${ratingObj.warn ? `
+                <div class="nmf-warn-box" style="font-size:11.5px">
+                    ${NMF_ICONS.warn}
+                    <span>${esc(ratingObj.warn)}</span>
+                </div>` : ''}
+
+                ${renderStoryDynamicFieldHtml(sess, cfg, { scope: 'intake' })}
             </div>
-            <div class="nmf-field">
-                <label class="nmf-label">${esc(worldMode ? tx('Фокус НПС', 'NPC Gender') : tx('Пол персонажа', 'Character Gender'))}</label>
-                <select class="nmf-select" data-intake="targetGender" ${sess.frozen ? 'disabled' : ''}>
-                    ${TARGET_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(it.targetGender || 'any') === g.id ? 'selected' : ''}>${esc(localizeOptionLabel('targetGender', g.id, g.label))}</option>`).join('')}
-                </select>
-                ${it.targetGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-intake="targetGenderCustom" value="${esc(it.targetGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Custom...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
-            </div>
-        </div>
+        </details>
 
         <div class="nmf-field">
-            <label class="nmf-label">${esc(tx('Возрастной рейтинг', 'Content Rating'))}</label>
-            <select class="nmf-select" data-intake="rating" ${sess.frozen ? 'disabled' : ''}>
-                ${RATING_OPTIONS.map((r) => `<option value="${r.id}" ${it.rating === r.id ? 'selected' : ''}>${esc(localizeOptionLabel('rating', r.id, r.label))}</option>`).join('')}
-            </select>
-        </div>
-
-        ${ratingObj.warn ? `
-        <div class="nmf-warn-box" style="font-size:11.5px">
-            ${NMF_ICONS.warn}
-            <span>${esc(ratingObj.warn)}</span>
-        </div>` : ''}
-
-        ${renderStoryDynamicFieldHtml(sess, cfg, { scope: 'intake' })}
-
-        <div class="nmf-field">
-            <label class="nmf-label">${esc(tx('1. Сеттинг, эпоха и жанры', '1. Setting, Era & Genres'))}</label>
-            <input type="text" class="nmf-input" data-intake="settingEra" value="${esc(it.settingEra)}" placeholder="${esc(tx('Впишите мир/эпоху или нажимайте жанры ниже (вставятся прямо в текст)...', 'Type setting/era or tap genres below to insert into text...'))}" ${sess.frozen ? 'disabled' : ''}/>
-            <div class="nmf-chip-wrap" id="nmf-genre-inline-chips">
-                ${GENRE_PRESETS.map((g) => {
-                    const dispG = localizeGenreTag(g);
-                    const active = hasPhraseInCommaField(it.settingEra || '', dispG) || hasPhraseInCommaField(it.settingEra || '', g);
-                    return `<button type="button" class="nmf-chip ${active ? 'nmf-on' : ''}" data-act="toggle-genre" data-genre="${esc(dispG)}" ${sess.frozen ? 'disabled' : ''}>${active ? '✓ ' : '+ '}${esc(dispG)}</button>`;
-                }).join('')}
-            </div>
+            <label class="nmf-label">${esc(tx('1. Сеттинг, эпоха и жанры (текстом или тегами)', '1. Setting, Era & Genres (free text or tags)'))}</label>
+            ${renderExpandableTextareaHtml({
+                dataAttr: 'data-intake="settingEra"',
+                value: it.settingEra,
+                placeholder: tx('Опишите мир и атмосферу своими словами или добавьте идеи из подборки ниже...', 'Describe setting & mood freely in your own words or pick ideas below...'),
+                minHeight: 58,
+                disabled: sess.frozen,
+                fsKind: 'intake',
+                fsField: 'settingEra',
+                fsTitle: tx('1. Сеттинг, эпоха и жанры', '1. Setting, Era & Genres'),
+            })}
+            ${renderTagAssistBoxHtml({
+                targetKey: 'intake_settingEra',
+                category: 'setting',
+                currentValue: it.settingEra,
+                separator: ', ',
+                sess,
+                cfg,
+                collapsible: true,
+                spoilerLabelRu: 'Подборка сеттингов, эпох и жанров (380+ с обновлением)',
+                spoilerLabelEn: 'Setting, Era & Genre Ideas (380+ rotatable)',
+                extraChipsHtml: genreQuickChipsHtml,
+            })}
         </div>
 
         <div class="nmf-field">
             <label class="nmf-label">${esc(worldMode
                 ? tx('2. Сюжет и роль игрока в этом мире', '2. Premise & Player Role')
-                : tx('2. Сюжет и ваша роль (какую историю и отношение ищете)', '2. Story Premise & Your Role'))}</label>
-            <textarea class="nmf-textarea" style="min-height:68px" data-intake="userRoleAndDesire" placeholder="${esc(tx('Кем выступаете вы и какая завязка или ситуация вам интересна (по желанию)...', 'Your role and desired story premise (optional)...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(it.userRoleAndDesire)}</textarea>
+                : (artifactMode
+                    ? tx('2. Как артефакт попадает к вам и завязка', '2. How You Find the Artifact & Premise')
+                    : tx('2. Сюжет и ваша роль (что хотите в истории)', '2. Story Premise & Your Role')))}</label>
+            ${renderExpandableTextareaHtml({
+                dataAttr: 'data-intake="userRoleAndDesire"',
+                value: it.userRoleAndDesire,
+                placeholder: tx('Свободно опишите завязку, кем выступаете вы и чего ждёте от истории (по желанию)...', 'Freely describe your role and desired story premise (optional)...'),
+                minHeight: 68,
+                disabled: sess.frozen,
+                fsKind: 'intake',
+                fsField: 'userRoleAndDesire',
+                fsTitle: tx('2. Сюжет и ваша роль', '2. Story Premise & Your Role'),
+            })}
         </div>
 
         <div class="nmf-field">
             <label class="nmf-label">${esc(worldMode
                 ? tx('3. Детали мира, механики и атмосфера', '3. World Details, Mechanics & Vibe')
-                : tx('3. Черты, типаж и любимые тропы героя', '3. Character Traits, Archetype & Tropes'))}</label>
-            <input type="text" class="nmf-input" data-intake="tropesWanted" value="${esc(it.tropesWanted)}" placeholder="${esc(tx('Впишите черты, тропы или ориентир характера (или нажмите теги ниже)...', 'Type traits, tropes, or character references (or tap tags below)...'))}" ${sess.frozen ? 'disabled' : ''}/>
-            ${renderTagAssistBoxHtml({ targetKey: 'intake_tropesWanted', category: 'vibe', currentValue: it.tropesWanted, separator: ', ', sess, cfg })}
+                : (artifactMode
+                    ? tx('3. Свойства, характер и тайны артефакта', '3. Artifact Properties, Lore & Secrets')
+                    : tx('3. Черты, типаж и что хочется видеть в герое', '3. Character Traits, Archetype & Wishes')))}</label>
+            ${renderExpandableTextareaHtml({
+                dataAttr: 'data-intake="tropesWanted"',
+                value: it.tropesWanted,
+                placeholder: tx('Пишите свободным текстом или короткими тегами (длинные фразы не засорят библиотеку тегов)...', 'Write free text or short tags (sentences will never clutter your tag library)...'),
+                minHeight: 58,
+                disabled: sess.frozen,
+                fsKind: 'intake',
+                fsField: 'tropesWanted',
+                fsTitle: tx('3. Черты, типаж и тропы', '3. Character Traits & Tropes'),
+            })}
+            ${renderTagAssistBoxHtml({
+                targetKey: 'intake_tropesWanted',
+                category: 'vibe',
+                currentValue: it.tropesWanted,
+                separator: ', ',
+                sess,
+                cfg,
+                collapsible: true,
+                spoilerLabelRu: 'Подборка черт, ролей и тропов',
+                spoilerLabelEn: 'Trait, Role & Trope Ideas',
+            })}
         </div>
 
         <div class="nmf-field">
-            <label class="nmf-label">${esc(tx('4. Стоп-лист (чего точно избегать)', '4. Hard Bans (Strictly Avoid)'))}</label>
-            <input type="text" class="nmf-input" data-intake="hardBans" value="${esc(it.hardBans)}" placeholder="${esc(tx('Единый стоп-лист сессии и Свайпов через запятую...', 'Unified comma-separated ban list for this session & Swipes...'))}" ${sess.frozen ? 'disabled' : ''}/>
-            ${renderTagAssistBoxHtml({ targetKey: 'intake_hardBans', category: 'ban', currentValue: it.hardBans, separator: ', ', sess, cfg })}
+            <label class="nmf-label">${esc(tx('4. Стоп-лист (чего точно НЕ хотите)', '4. Hard Bans (What You Do NOT Want)'))}</label>
+            ${renderExpandableTextareaHtml({
+                dataAttr: 'data-intake="hardBans"',
+                value: it.hardBans,
+                placeholder: tx('Напишите своими словами или тегами всё, чего не должно быть в анкетах и карточке...', 'Write in free text or tags anything to strictly exclude...'),
+                minHeight: 54,
+                disabled: sess.frozen,
+                fsKind: 'intake',
+                fsField: 'hardBans',
+                fsTitle: tx('4. Стоп-лист (чего избегать)', '4. Hard Bans (Strictly Avoid)'),
+            })}
+            ${renderTagAssistBoxHtml({
+                targetKey: 'intake_hardBans',
+                category: 'ban',
+                currentValue: it.hardBans,
+                separator: ', ',
+                sess,
+                cfg,
+                collapsible: true,
+                spoilerLabelRu: 'Подборка частых стоп-слов',
+                spoilerLabelEn: 'Common Ban Ideas',
+            })}
         </div>
     </div>`;
 }
@@ -1296,9 +1462,9 @@ export function renderHomeTab(sess) {
                             </div>
 
                             <div class="nmf-field">
-                                <label class="nmf-label" style="margin-bottom:1px">${esc(tx('Мои особые правила разметки и заметки для ИИ', 'My Custom Formatting Rules & Persistent AI Notes'))}</label>
-                                <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Кавычки, мысли, постоянные пожелания к стилю и карточке — сохраняются вместе с профилем', 'Dialogue/thought formatting and permanent card rules — saved inside your profile'))}</span>
-                                <div class="nmf-expandable-box">
+                                <label class="nmf-label" style="margin-bottom:1px">${esc(tx('Мои особые правила разметки и заметки для первого сообщения', 'My Custom Formatting & First Message Notes'))}</label>
+                                <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Кавычки, мысли и оформление сцены — отправляются строго в финале при написании Первого сообщения (и альтов)', 'Dialogue/thought formatting & scene notes — sent strictly at the final stage when writing the First Message (& alts)'))}</span>
+                                <div class="nmf-field-box-wrap">
                                     <textarea class="nmf-textarea" style="min-height:74px" data-intake="greetingCustomRules" placeholder="${esc(tx('Например: "Диалоги" — в кавычках, мысли в *звёздочках*, без штампов...', 'e.g. "Dialogue" in quotes, *thoughts* in asterisks...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(it.greetingCustomRules)}</textarea>
                                     <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="intake" data-fs-field="greetingCustomRules" data-fs-title="${esc(tx('Мои особые правила разметки и заметки для ИИ', 'My Custom Rules & Persistent AI Notes'))}" data-fs-ph="${esc(tx('Например: "Диалоги" — в кавычках, мысли в *звёздочках*...', 'e.g. "Dialogue" in quotes, *thoughts* in asterisks...'))}" title="${esc(tx('На весь экран', 'Fullscreen'))}">
                                         ${NMF_ICONS.expandField}
@@ -1339,7 +1505,7 @@ export function renderHomeTab(sess) {
                                     <span>${esc(tx('Текст пресета Анти-Слопа (можно свободно редактировать)', 'Anti-Slop Preset Rules (freely editable)'))}</span>
                                     <button type="button" class="nmf-chip" data-act="reset-anti-slop" ${sess.frozen ? 'disabled' : ''}>${esc(tx('Стандартный пресет', 'Reset Default'))}</button>
                                 </div>
-                                <div class="nmf-expandable-box">
+                                <div class="nmf-field-box-wrap">
                                     <textarea class="nmf-textarea" style="min-height:84px;font-size:11.5px;line-height:1.42" data-intake="antiSlopRules" placeholder="${esc(tx('Впишите штампы, фразы и обороты, которые ИИ не должен использовать...', 'List stock phrases and AI clichés that the model must avoid...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(it.antiSlopRules ?? getDefaultAntiSlopPreset())}</textarea>
                                     <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="intake" data-fs-field="antiSlopRules" data-fs-title="${esc(tx('Пресет Анти-Слопа', 'Anti-Slop Preset'))}" data-fs-ph="${esc(tx('Штампы и клише, которые ИИ не должен генерировать...', 'AI clichés and filler phrases to avoid...'))}" title="${esc(tx('На весь экран', 'Fullscreen'))}">
                                         ${NMF_ICONS.expandField}

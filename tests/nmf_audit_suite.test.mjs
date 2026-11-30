@@ -46,7 +46,7 @@ import {
     parseBlitzQuestionsResponse,
     buildAuReworkQuestionsRequest,
     buildReworkCardRequest,
-} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
 
 import {
     setTestTavernContext,
@@ -80,7 +80,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 
 import {
     saveMediaDataUrl,
@@ -95,7 +95,7 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     clearMemoryVaultForTests,
-} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
 
 import {
     REVEAL_ASSET_URLS,
@@ -4407,7 +4407,8 @@ test('v1.0.0-beta.2: Optional Swipe Anti-Matches toggle (3..10, default off & 3,
     const tMod = await import('../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-antimatch');
     const aMod = await import('../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-antimatch');
     const sess = tMod.createDefaultSession(1);
-    assert.equal(sess.tinder.sendPassedAntiMatches, false, 'Anti-matches toggle off by default');
+    assert.equal(sess.tinder.sendPassedAntiMatches, true, 'Skipped profiles toggle ON by default');
+    assert.equal(sess.tinder.infiniteMode, true, 'Infinite swipe mode ON by default');
     assert.equal(sess.tinder.passedAntiMatchesCount, 3, 'Default anti-matches count is 3');
 
     // Clamp 3..10 check
@@ -4429,7 +4430,8 @@ test('v1.0.0-beta.2: Optional Swipe Anti-Matches toggle (3..10, default off & 3,
         });
     }
 
-    // 1. Toggle OFF -> zero anti-match block in both Preset and JSON modes, seen names capped at 15 newest, and seen archetypes paired with names everywhere
+    // 1. Toggle explicitly OFF -> zero anti-match block in both Preset and JSON modes, seen names capped at 15 newest, and seen archetypes paired with names everywhere
+    sess.tinder.sendPassedAntiMatches = false;
     sess.gacha.collection = [
         { id: 'g_new', name: 'Маттео, 25', stars: 4, archetype: 'Флорентийский алхимик' },
         { id: 'g_old', name: 'Старый, 40', stars: 3, archetype: 'Старый кузнец' },
@@ -4550,3 +4552,389 @@ test('v1.0.0-beta.2: Custom AI Reasoning Effort toggle defaults ON to auto, appl
         aMod.setTestTavernContext(null);
     }
 });
+
+test('v1.0.0-beta.2: End-to-End Prompt Routing & Rebalance Audit (Zero First-Message Style Leak, Format/World Isolation, Surgical Lang Guard & Single Anti-Slop Regen)', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=rebalance_audit_62');
+
+    const sess = tMod.createDefaultSession(1);
+    sess.intake.originType = 'world_sandbox';
+    sess.intake.cardFormat = 'world_sandbox';
+    sess.intake.userLanguage = 'Русский';
+    sess.intake.cardLanguage = 'English';
+    sess.intake.firstMesLanguage = 'Русский';
+    sess.intake.greetingStyle = 'rpg_hud';
+    sess.intake.antiSlopEnabled = true;
+    sess.intake.antiSlopRules = 'UNIQUE_ANTISLOP_CANARY_62';
+    sess.tinder.dislikedTags = ['SWIPE_BAN_CANARY_62'];
+
+    // 1. Zero FIRST MESSAGE FORMATTING / status-box / dangling custom-rule leaks into Blitz Quiz, Gacha, and Altar
+    const blitzQ = tMod.buildBlitzQuestionsRequest(sess, -1, 'prefill_user_msg').user;
+    const gachaSum = tMod.buildGachaSummonRequest(sess, ['рыцарь', 'туман'], [4], 'prefill_user_msg').user;
+    const altarFus = tMod.buildGachaFusionRequest(sess, [{ name: 'A' }, { name: 'B' }], '', 'prefill_user_msg').user;
+    assert.equal(blitzQ.includes('FIRST MESSAGE FORMATTING'), false, 'Blitz questions must never receive First Message style prompt');
+    assert.equal(blitzQ.includes('PITCH & VOICE TONE'), false, 'Blitz questions stay pure natural human quiz language');
+    assert.equal(gachaSum.includes('FIRST MESSAGE FORMATTING'), false, 'Gacha summon must never receive First Message status-box formatting');
+    assert.equal(altarFus.includes('FIRST MESSAGE FORMATTING'), false, 'Altar fusion must never receive First Message status-box formatting');
+
+    sess.intake.greetingStyle = 'custom';
+    sess.intake.greetingCustomRules = 'ONLY_FOR_OPENING_SCENE_62';
+    const gachaCustom = tMod.buildGachaSummonRequest(sess, ['маг', 'пепел'], [5], 'prefill_user_msg').user;
+    assert.equal(gachaCustom.includes('FOLLOW USER\'S CUSTOM FORMATTING RULES'), false, 'Custom greeting style must not dangle in Gacha without rules');
+    assert.equal(gachaCustom.includes('ONLY_FOR_OPENING_SCENE_62'), false, 'Custom greeting rules stay strictly out of Gacha');
+
+    // 2. Preview & Quiz prompts exclude redundant AI Card Fields language directive
+    const swipePrev = tMod.buildTinderPreviewRequest(sess, 1, 'prefill_user_msg').user;
+    assert.equal(swipePrev.includes('Target Output Language for AI Card Fields'), false, 'Swipe preview omits V2 card language line');
+    assert.equal(gachaSum.includes('Target Output Language for AI Card Fields'), false, 'Gacha summon omits V2 card language line');
+    assert.equal(blitzQ.includes('Target Output Language for AI Card Fields'), false, 'Blitz quiz omits V2 card language line');
+
+    // 3. Isolated single-character routes strip lingering world_sandbox / rpg_gm_engine cardFormat & originType
+    sess.gacha.wishPrefs.targetType = 'oc';
+    const gachaSingleV2 = tMod.buildFullCardRequest(sess, 'Expand knight', 'prefill_user_msg', { modeContext: 'gacha', skipImagePrompt: true }).user;
+    assert.equal(gachaSingleV2.includes('WORLD / RPG CARD SPECIAL REQUIREMENT'), false, 'Single OC from Gacha must not inherit world_sandbox GM rule from Story cardFormat');
+    assert.ok(gachaSingleV2.includes('ZERO TELEMETRY RULE'), 'V2 synthesis includes clean word-count telemetry guard');
+    assert.equal(gachaSingleV2.includes('META-PURITY LAW'), false, 'Gacha star meta-purity stays strictly out of V2');
+
+    const pureIdeaV2 = tMod.buildFullCardRequest(sess, 'Quiet watchmaker', 'prefill_user_msg', { modeContext: 'architect', useIntake: false }).user;
+    assert.equal(pureIdeaV2.includes('WORLD / RPG CARD SPECIAL REQUIREMENT'), false, 'useIntake=false must strip world_sandbox cardFormat override');
+
+    sess.rework.useIntake = false;
+    sess.rework.reworkMode = 'full_rework';
+    sess.rework.targetSettingEra = '1920s Noir Jazz Club';
+    const isolatedAu = tMod.buildReworkCardRequest(sess, { name: 'Elena', description: 'Singer', first_mes: 'Hi' }, 'prefill_user_msg').user;
+    assert.equal(isolatedAu.includes('atmospheric cover scene of this world/setting'), false, 'Isolated AU without Story Intake must not leak world_sandbox into ArtMechanismRule');
+    assert.equal(isolatedAu.includes('Target Language for Human-Facing Quizzes'), false, 'AU V2 card omits quiz language line');
+
+    // 4. Visual Prompt Refinement has zero SCENE: skeleton and isolates Gacha character from Story world_sandbox
+    const visRef = tMod.buildVisualPromptRefinementRequest(
+        { id: 'gacha_99', name: 'Kael', stars: 5, appearance: 'Silver coat', imagePrompt: 'Coat in rain' },
+        'Add lantern light',
+        sess.intake,
+        'prefill_user_msg',
+    ).user;
+    assert.equal(visRef.includes('SCENE:'), false, 'Visual prompt refinement must have zero hardcoded SCENE: skeleton');
+    assert.equal(visRef.includes('atmospheric cover scene of this world/setting'), false, 'Gacha character visual refinement must not inherit Story world_sandbox');
+
+    // 5. Surgical Card Edit protects First Message language, multi-alt separator, and scope boundaries
+    const cardWithTwoAlts = {
+        name: 'Raven',
+        description: '1. Bio: Mercenary.',
+        first_mes: 'Привет в дождливом переулке.',
+        alternate_greetings: ['Сцена 1', 'Сцена 2'],
+    };
+    const surgOpen = tMod.buildSurgicalCardEditRequest(sess, cardWithTwoAlts, 'Polish opening dialogue', {
+        scope: 'first_mes',
+        mode: 'prefill_user_msg',
+        originKind: 'gacha',
+    }).user;
+    assert.ok(surgOpen.includes('Main First Message (first_mes / [[NMF_FIRST_MES]]) target language is Русский'), 'Surgical edit protects First Message language when different from English cardLanguage');
+    assert.ok(surgOpen.includes('===NMF_ALT_SEP==='), 'Surgical edit specifies alt separator when multiple alts exist');
+    assert.equal(surgOpen.includes('SCENE/FIGURE'), false, 'Zero SCENE/FIGURE mention in surgical prompt');
+
+    const surgDescOnly = tMod.buildSurgicalCardEditRequest(sess, cardWithTwoAlts, 'Expand bio', {
+        scope: 'description',
+        mode: 'prefill_user_msg',
+    }).user;
+    assert.equal(surgDescOnly.includes('Never write actions, thoughts, or dialogue for the player inside the opening scene'), false, 'Description-only surgical edit omits opening-scene rule');
+
+    // 6. Full Card Regenerate injects Anti-Slop ONCE (zero duplication), recovers Swipe/Gacha/Photo dossiers & preserves Swipe bans in Swipe->Blitz->V2
+    sess.tinder.liked = [{ id: 'sw_1', name: 'Dante, 31', archetype: 'SWIPE_ARCHETYPE_DETECTIVE_62', pitch: 'Noir PI' }];
+    const swipeRegen = tMod.buildFullCardRegenerateRequest(
+        sess,
+        { name: 'Dante', description: 'Old', first_mes: 'Old', imagePrompt: 'keep_art' },
+        'Sharpen voice',
+        { originKind: 'swipe', mode: 'prefill_user_msg' },
+    ).user;
+    assert.equal((swipeRegen.match(/UNIQUE_ANTISLOP_CANARY_62/g) || []).length, 1, 'Full regenerate must inject Anti-Slop strictly once without duplication');
+    assert.ok(swipeRegen.includes('SWIPE_ARCHETYPE_DETECTIVE_62'), 'Swipe card full regenerate recovers original liked candidate dossier');
+
+    sess.blitz.sourceMode = 'hero';
+    sess.blitz.selectedCandidateRef = 'liked:sw_1';
+    const swipeBlitzRegen = tMod.buildFullCardRegenerateRequest(
+        sess,
+        { name: 'Dante', description: 'Old', first_mes: 'Old', imagePrompt: 'keep_art' },
+        'More tension',
+        { originKind: 'blitz', mode: 'prefill_user_msg' },
+    ).user;
+    assert.ok(swipeBlitzRegen.includes('SWIPE_BAN_CANARY_62'), 'Swipe -> Blitz -> V2 route preserves Swipe disliked tags');
+    assert.ok(swipeBlitzRegen.includes('FROM SWIPES'), 'Accurate seed source label');
+});
+
+test('v1.0.0-beta.2: Deep Prompt Migration Seal (Variant 1A: Runner substituteParams Quarantine, Translator Macro Fix, Unified World Isolation, Surgical mes_example & AU Regen)', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=deep_seal_63');
+    const aMod = await import('../modules/nmf_card_io_and_art.js?v=deep_seal_63');
+
+    // 1. Preset runner quarantine: strips {{notebook}} / {{lastMessage}} & shields {{char}} / {{user}} in preset blocks while keeping '\n' toggles & blocking substituteParams on _nmfTask
+    const presetIdentityOnly = 'Drive {{char}} naturally without speaking for {{user}}.\n';
+    const cleanedIdentity = aMod.stripActiveChatMacrosFromPresetBlock(presetIdentityOnly);
+    assert.equal(cleanedIdentity, 'Drive { {char} } naturally without speaking for { {user} }.\n', 'Trailing newline preserved while shielding identity macros');
+
+    const presetNotebookLeak = 'System rules.\n{{notebook}}\n{{lastMessage}}\nStay sharp.';
+    const cleanedNotebook = aMod.stripActiveChatMacrosFromPresetBlock(presetNotebookLeak);
+    assert.equal(cleanedNotebook.includes('{{notebook}}'), false, 'Pocket Codex notebook macro stripped from preset');
+    assert.equal(cleanedNotebook.includes('{{lastMessage}}'), false, 'Last chat message macro stripped from preset');
+    assert.equal(aMod.stripActiveChatMacrosFromPresetBlock('\n'), '\n', 'Pure newline toggle stays 100% untouched');
+
+    let capturedSentMessages = null;
+    try {
+        aMod.setTestTavernContext({
+            mainApi: 'openai',
+            substituteParams: (s) => String(s)
+                .replace(/\{\{char\}\}/gi, 'FOREIGN_OPEN_BOT_LEAK')
+                .replace(/\{\{notebook\}\}/gi, 'FOREIGN_NOTEBOOK_LEAK')
+                .replace(/\{\{\/\/[^}]*\}\}/g, ''),
+            chatCompletionSettings: {
+                prompts: [
+                    { identifier: 'sys_clean', name: 'SYS', role: 'system', marker: false, content: 'Preset rule {{// comment}} for {{char}} and {{notebook}}' },
+                    { identifier: 'chatHistory', name: 'Chat History', marker: true },
+                    { identifier: 'prefill_nl', name: 'NL', role: 'user', marker: false, content: '\n' },
+                ],
+                prompt_order: [{
+                    character_id: 100001,
+                    order: [
+                        { identifier: 'sys_clean', enabled: true },
+                        { identifier: 'chatHistory', enabled: true },
+                        { identifier: 'prefill_nl', enabled: true },
+                    ],
+                }],
+            },
+            ChatCompletionService: {
+                processRequest: async (req) => req,
+                sendRequest: async (req) => {
+                    capturedSentMessages = req.messages;
+                    return { choices: [{ message: { content: 'OK' } }] };
+                },
+            },
+            generateRawData: async () => 'OK',
+        });
+        await aMod.runLlmGeneration({
+            system: 'NMF_SYS_GUARD {{char}}',
+            user: 'NMF_TASK_BODY {{char}} {{notebook}}',
+            transportMode: 'prefill_user_msg',
+        });
+        const dumped = JSON.stringify(capturedSentMessages || []);
+        assert.equal(dumped.includes('FOREIGN_OPEN_BOT_LEAK'), false, 'Active chat character name never leaks via substituteParams');
+        assert.equal(dumped.includes('FOREIGN_NOTEBOOK_LEAK'), false, 'External notebook macro never expands into Forge task or preset');
+        assert.equal(capturedSentMessages[capturedSentMessages.length - 1].content, '\n', 'Empty newline toggle preserved intact');
+    } finally {
+        aMod.setTestTavernContext(null);
+    }
+
+    // 2. Translator macro law never self-corrupts into spaced '{ {user} }' inside 'unspaced' instruction
+    const trPrompt = tMod.buildCardTranslationRequest({ name: 'Kael', description: 'Guard of {{user}}.' }, 'Русский', 'prefill_user_msg').user;
+    assert.equal(trPrompt.includes('unspaced SillyTavern macros { {user} }'), false, 'Translator rule must never contradict itself with spaced braces');
+    assert.ok(trPrompt.includes('two opening curly braces + the English word user'), 'Clear uncorrupted macro instruction');
+
+    // 3. Unified effectiveIntake isolation across Blitz (Photo/Concept/None) & AU Rework (useIntake=true) & Surgical (idea with useIntake=false)
+    const sess = tMod.createDefaultSession(1);
+    sess.intake.originType = 'world_sandbox';
+    sess.intake.cardFormat = 'world_sandbox';
+    sess.intake.userLanguage = 'Русский';
+    sess.intake.cardLanguage = 'English';
+    sess.intake.greetingStyle = 'rpg_hud';
+    sess.intake.greetingCustomRules = 'OPENING_ONLY_CUSTOM_63';
+
+    // 3A. Blitz with Photo candidate (even when photoLab.useIntake = true) isolates single hero from world_sandbox
+    sess.photoLab.useIntake = true;
+    sess.photoLab.drafts = [{ id: 'ph_1', name: 'Selene', pitch: 'Moon alchemist' }];
+    sess.blitz.sourceMode = 'hero';
+    sess.blitz.selectedCandidateRef = 'photo:ph_1';
+    const blitzPhotoV2 = tMod.buildFullCardRequest(sess, 'Deepen Selene', 'prefill_user_msg', { modeContext: 'blitz', useIntake: true, skipImagePrompt: true }).user;
+    assert.equal(blitzPhotoV2.includes('WORLD / RPG CARD SPECIAL REQUIREMENT'), false, 'Photo hero in Blitz must not inherit world_sandbox GM engine');
+
+    // 3B. AU Rework WITH Story Questionnaire ON (useIntake = true) still protects single character from world_sandbox format & world cover art rule
+    sess.rework.useIntake = true;
+    sess.rework.reworkMode = 'full_rework';
+    sess.rework.targetSettingEra = 'Cyberpunk 2099';
+    const auWithStory = tMod.buildReworkCardRequest(sess, { name: 'Arthur', description: 'Knight', first_mes: 'Hail' }, 'prefill_user_msg').user;
+    assert.equal(auWithStory.includes('atmospheric cover scene of this world/setting'), false, 'AU character rework with Story Intake ON must not become world vista cover');
+    assert.equal(auWithStory.includes('WORLD SANDBOX / SETTING NARRATOR'), false, 'AU character rework must not use world_sandbox card format');
+
+    // 3C. Surgical Edit on mes_example excludes FIRST MESSAGE FORMATTING & opening-scene rules, and uses NO_IMG schema when updateArtPrompt=false
+    sess.architect.useIntake = false;
+    const surgMesEx = tMod.buildSurgicalCardEditRequest(
+        sess,
+        { name: 'SoloHero', description: '## [CUSTOM_BRACKET_HEADING]\nBio text.', first_mes: 'Hi', mes_example: '<START>\nA: Yo' },
+        'Make speech sharper',
+        { scope: 'mes_example', updateArtPrompt: false, mode: 'json_schema', originKind: 'idea' },
+    );
+    assert.equal(surgMesEx.system.includes('FIRST MESSAGE FORMATTING'), false, 'mes_example surgical scope must not receive First Message style formatting');
+    assert.equal(surgMesEx.system.includes('Greeting Language & Count Guard'), false, 'mes_example surgical scope omits greeting count guard');
+    assert.equal(surgMesEx.system.includes('CLEAN HEADINGS RULE'), false, 'Surgical edit must not fight author bracketed headings');
+    assert.deepEqual(surgMesEx.jsonSchema, tMod.FULL_CARD_NO_IMG_JSON_SCHEMA, 'Surgical edit without art update uses FULL_CARD_NO_IMG_JSON_SCHEMA');
+
+    const surgIdeaArt = tMod.buildSurgicalCardEditRequest(
+        sess,
+        { name: 'SoloHero', description: 'Bio', first_mes: 'Hi', imagePrompt: 'Portrait' },
+        'Add glasses',
+        { scope: 'description', updateArtPrompt: true, mode: 'prefill_user_msg', originKind: 'idea' },
+    ).user;
+    assert.equal(surgIdeaArt.includes('atmospheric cover scene of this world/setting'), false, 'Pure-idea surgical art update isolated from world_sandbox');
+
+    // 4. AU Full Regenerate places feedback BEFORE [STRICT INDEXED OUTPUT FORMAT] & skips imagePrompt when updateArtPrompt=false
+    const auRegenPreset = tMod.buildFullCardRegenerateRequest(
+        sess,
+        { name: 'Arthur 2099', description: 'Old AU', first_mes: 'Old scene', imagePrompt: 'keep_au_art' },
+        'MUST_APPEAR_BEFORE_TAGS_63',
+        { originKind: 'au_rework', sourceCard: { name: 'Arthur', description: 'Knight' }, updateArtPrompt: false, mode: 'prefill_user_msg' },
+    ).user;
+    const fbIdx = auRegenPreset.indexOf('MUST_APPEAR_BEFORE_TAGS_63');
+    const fmtIdx = auRegenPreset.indexOf('[STRICT INDEXED OUTPUT FORMAT — MANDATORY]');
+    assert.ok(fbIdx > 0 && fmtIdx > fbIdx, 'AU full regenerate feedback appears BEFORE strict output tag table');
+    assert.equal(auRegenPreset.includes('[[NMF_IMG_PROMPT]]'), false, 'AU full regenerate omits image_prompt tag when updateArtPrompt=false');
+
+    // 5. Renamed Swipe/Gacha card in Editor still recovers original dossier via sourceEntityId, and Concept->Gacha regen keeps Gacha Wish Prefs
+    sess.tinder.liked = [{ id: 'cand_id_77', name: 'Original Swipe Name, 27', archetype: 'RECOVERED_BY_ENTITY_ID_63', pitch: 'Hook' }];
+    const renamedSwipeRegen = tMod.buildFullCardRegenerateRequest(
+        sess,
+        { name: 'Completely Renamed Hero', sourceEntityId: 'cand_id_77', description: 'Old', first_mes: 'Old', imagePrompt: 'art' },
+        'Refine',
+        { originKind: 'swipe', mode: 'prefill_user_msg' },
+    ).user;
+    assert.ok(renamedSwipeRegen.includes('RECOVERED_BY_ENTITY_ID_63'), 'Renamed card recovers dossier via sourceEntityId');
+
+    sess.gacha.wishPrefs.wishesNote = 'GACHA_WISH_CANARY_63';
+    sess.conceptLab.vault = [{
+        id: 'cv_1',
+        name: 'Astral Concept',
+        sourceRef: 'gacha:g_1',
+        singleSheet: { title: 'Sheet', visualPrompt: 'v', masterCaption: 'CONCEPT_MASTER_CAP_63' },
+        seriesFrames: [],
+    }];
+    const conceptFromGachaRegen = tMod.buildFullCardRegenerateRequest(
+        sess,
+        { name: 'Astral Concept', sourceEntityId: 'cv_1', description: 'Old', first_mes: 'Old', imagePrompt: 'art' },
+        'Fresh take',
+        { originKind: 'concept', mode: 'prefill_user_msg' },
+    ).user;
+    assert.ok(conceptFromGachaRegen.includes('GACHA_WISH_CANARY_63'), 'Concept linked to Gacha preserves Gacha Wish Preferences on V2 regenerate');
+    assert.ok(conceptFromGachaRegen.includes('CONCEPT_MASTER_CAP_63'), 'Concept caption preserved on V2 regenerate');
+
+    // 6. Altar Fusion & Concept Series respect World / Artifact target modes, and Full Card V2 marks UI preview language as preview-only
+    sess.gacha.wishPrefs.targetType = 'world_rpg';
+    const worldAltar = tMod.buildGachaFusionRequest(sess, [{ name: 'Citadel' }, { name: 'Abyss' }], '', 'prefill_user_msg').user;
+    assert.ok(worldAltar.includes('World / Interactive RPG Campaign concept'), 'Altar Fusion adapts subject framing for world_rpg');
+    assert.equal(worldAltar.includes('birth an entirely new person'), false, 'Altar Fusion never forces single person framing onto world_rpg');
+
+    sess.conceptLab.subjectKind = 'world';
+    const worldConceptSeries = tMod.buildConceptSeriesPlanRequest(sess, null, 'prefill_user_msg').user;
+    assert.ok(worldConceptSeries.includes('panoramic world vistas'), 'Concept Series plan adapts framing when subjectKind is world');
+
+    const v2LangBoundary = tMod.buildFullCardRequest(sess, 'World seed', 'prefill_user_msg').user;
+    assert.ok(v2LangBoundary.includes('for intermediate UI previews/quizzes ONLY — do NOT apply this language to the V2 card fields above!'));
+
+    // 7. Standalone Concept World (subjectKind === 'world') preserves WORLD / RPG mode on V2 synthesis, V2 regenerate, and Blitz quiz
+    const cleanCharSess = tMod.createDefaultSession(2);
+    cleanCharSess.intake.originType = 'oc';
+    cleanCharSess.intake.cardFormat = 'dossier_19';
+    cleanCharSess.conceptLab.vault = [{
+        id: 'cv_world_9',
+        name: 'Brass Archipelago',
+        subjectKind: 'world',
+        sourceRef: '__none__',
+        singleSheet: { title: 'Archipelago', visualPrompt: 'islands', masterCaption: 'Floating steam islands.' },
+        seriesFrames: [],
+    }];
+    const worldConceptV2 = tMod.buildFullCardRequest(cleanCharSess, 'Expand world', 'prefill_user_msg', {
+        modeContext: 'architect',
+        useIntake: false,
+        isolatedOriginType: 'world_sandbox',
+    }).user;
+    assert.ok(worldConceptV2.includes('WORLD / RPG CARD SPECIAL REQUIREMENT'), 'Standalone Concept World keeps World/RPG mode on V2 build');
+
+    const worldConceptRegen = tMod.buildFullCardRegenerateRequest(
+        cleanCharSess,
+        { name: 'Brass Archipelago', sourceEntityId: 'cv_world_9', description: 'Old', first_mes: 'Old', imagePrompt: 'islands' },
+        'Add sky pirates',
+        { originKind: 'concept', mode: 'prefill_user_msg' },
+    ).user;
+    assert.ok(worldConceptRegen.includes('WORLD / RPG CARD SPECIAL REQUIREMENT'), 'Standalone Concept World keeps World/RPG mode on V2 regenerate');
+
+    cleanCharSess.blitz.sourceMode = 'hero';
+    cleanCharSess.blitz.selectedCandidateRef = 'concept:cv_world_9';
+    const worldConceptBlitzQ = tMod.buildBlitzQuestionsRequest(cleanCharSess, -1, 'prefill_user_msg').user;
+    assert.ok(worldConceptBlitzQ.includes('WORLD / SETTING SEED TO DEEPEN IN THIS BLITZ'), 'Blitz quiz frames Concept World as world/setting rather than human character');
+
+    // 8. Direct JSON Schema path (generateRawData) scrubs {{notebook}} / {{description}} before Tavern core substituteParams
+    let seenJsonRawPrompt = '';
+    try {
+        aMod.setTestTavernContext({
+            mainApi: 'openai',
+            generateRawData: async (opts) => {
+                seenJsonRawPrompt = String(opts.prompt || '');
+                return '{"name":"Ok","description":"D","first_mes":"F"}';
+            },
+        });
+        await aMod.runLlmGeneration({
+            system: 'SYS {{notebook}}',
+            user: 'CARD DATA {{description}} {{notebook}} END',
+            jsonSchema: { type: 'object' },
+            transportMode: 'json_schema',
+        });
+        assert.equal(seenJsonRawPrompt.includes('{{notebook}}'), false, 'JSON Schema generateRawData scrubs {{notebook}} leak macro');
+        assert.equal(seenJsonRawPrompt.includes('{{description}}'), false, 'JSON Schema generateRawData scrubs {{description}} leak macro');
+    } finally {
+        aMod.setTestTavernContext(null);
+    }
+
+    // 9. New OC session + default Style Profile saved with world_sandbox / rpg_gm_engine NEVER flips OC session into World Mode!
+    const worldProfSess = tMod.createDefaultSession(3);
+    worldProfSess.intake.originType = 'rpg_gm';
+    worldProfSess.intake.cardFormat = 'rpg_gm_engine';
+    worldProfSess.intake.greetingStyle = 'rpg_hud';
+    worldProfSess.intake.greetingPov = 'second_gm';
+    const worldStyleProf = tMod.extractStyleProfileFromIntake(worldProfSess.intake, 'Saved World Prof');
+
+    const freshOcSession = tMod.createDefaultSession(4);
+    tMod.applyStyleProfileToIntake(freshOcSession.intake, worldStyleProf);
+    assert.equal(freshOcSession.intake.originType, 'oc', 'Fresh session keeps OC originType');
+    assert.equal(freshOcSession.intake.cardFormat, 'dossier_19', 'Style profile world/rpg format auto-aligns to dossier_19 on OC session');
+    assert.equal(freshOcSession.intake.greetingStyle, 'fanfic', 'Auto-injected rpg_hud resets cleanly on OC session');
+    assert.equal(freshOcSession.intake.greetingPov, 'third', 'Auto-injected second_gm POV resets cleanly on OC session');
+    assert.equal(tMod.isWorldOrRpgMode(freshOcSession.intake), false, 'OC session never enters World/RPG mode');
+});
+
+test('v1.0.0-beta.2: Infinite Swipe Stream, 380+ Rotatable Settings Atlas, Prose-Safe Tag Filter (3A+3B), File Import & Expandable [ ] Fields', async () => {
+    const tp = await import('../modules/nmf_tags_and_presets.js?v=inf_settings_64');
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=inf_settings_64');
+
+    // 1. Setting category has rich pool (300+ bilingual settings) and rotates cleanly across seeds without mixing ban tags
+    const settingClusters = tp.BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category === 'setting');
+    const totalSettingsRu = settingClusters.reduce((acc, c) => acc + c.ru.length, 0);
+    const totalSettingsEn = settingClusters.reduce((acc, c) => acc + c.en.length, 0);
+    assert.ok(totalSettingsRu >= 320 && totalSettingsEn >= 320, `Expected 320+ settings, got RU=${totalSettingsRu}, EN=${totalSettingsEn}`);
+
+    const setRoll1 = tp.getSessionRotatingTagSuggestions({ seed: 11, category: 'setting', lang: 'ru', limit: 9 }).map((x) => x.tag);
+    const setRoll2 = tp.getSessionRotatingTagSuggestions({ seed: 77, category: 'setting', lang: 'ru', limit: 9 }).map((x) => x.tag);
+    assert.equal(setRoll1.length, 9);
+    assert.notDeepEqual(setRoll1, setRoll2, 'Shuffle seed produces fresh setting ideas');
+
+    // 2. Prose-safe filter (3A + 3B): short tags enter library, while freeform natural-language sentences are ignored!
+    const autoLib = tp.harvestTagsIntoLibrary(
+        [
+            'туманный Лондон, нуар 1940-х',
+            'Хочу чтобы герой был усталым следователем в ночную смену, без пафоса и магии.',
+            'не хочу чтобы он сразу влюблялся или вёл себя грубо',
+        ],
+        [],
+        { autoFilterProse: true },
+    );
+    assert.ok(autoLib.includes('туманный Лондон'));
+    assert.ok(autoLib.includes('нуар 1940-х'));
+    assert.equal(autoLib.some((t) => t.includes('усталым следователем') || t.includes('не хочу')), false, 'Freeform prose never pollutes personal tag library');
+
+    // 3. Freeform prose inside Story Questionnaire is preserved whole without comma-slicing
+    const s = tMod.createDefaultSession(1);
+    s.intake.settingEra = 'Старый дождливый порт, где гильдии делят власть, но магия под запретом.';
+    const summary = tMod.summarizeIntakeBlock(s, { modeContext: 'swipe', purpose: 'preview' });
+    assert.ok(summary.includes('Старый дождливый порт, где гильдии делят власть, но магия под запретом.'), 'Freeform prose preserved verbatim in prompt');
+
+    // 4. External .txt and .json tag/setting file importer works cleanly
+    const fromTxt = tp.importTagsFromExternalText('арктический купол\nвенецианский маскарад, ночной экспресс', []);
+    assert.equal(fromTxt.addedCount, 3);
+    const fromJson = tp.importTagsFromExternalText(JSON.stringify({ settings: ['библиотека теней', 'портовый архипелаг'] }), fromTxt.nextLibrary);
+    assert.equal(fromJson.addedCount, 2);
+    assert.equal(fromJson.nextLibrary.length, 5);
+});
+
+

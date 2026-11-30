@@ -1,24 +1,24 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './modules/nmf_themes_and_icons.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './modules/nmf_themes_and_icons.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     isEn,
     tx,
     getThemeDisplay,
     applyEnglishDomTranslation,
-} from './modules/nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './modules/nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     isWideCardAspect,
     getTavernContext,
     lastGenerationReasoning,
-} from './modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     hydrateSessionsMedia,
     waitForActiveMediaMigration,
-} from './modules/nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './modules/nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     state,
     esc,
@@ -35,7 +35,7 @@ import {
     renderWindow,
     openForgeDialog,
     closeForgeDialog,
-} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     renderArtStudioTab,
     renderSessionsSheetModal,
@@ -47,7 +47,7 @@ import {
     renderRequestInspectorModal,
     renderLoadingOverlay,
     renderBackgroundBusyStrip,
-} from './modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     renderGachaPrefsSheetModal,
     renderCandidateDossierModal,
@@ -55,7 +55,9 @@ import {
     renderCandidateEditModal,
     renderWishRevealOverlay,
     renderSwipeTab,
-} from './modules/nmf_view_swipes_and_gacha.js?v=1.0.0-beta.2-mx1qkfu4';
+    renderSwipeStartModal,
+    renderSwipeRejectModal,
+} from './modules/nmf_view_swipes_and_gacha.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     attachCropperDragGestures,
     renderArtCropperModal,
@@ -70,15 +72,16 @@ import {
     renderEditorTab,
     renderPhotoLabTab,
     renderConceptLabTab,
-} from './modules/nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './modules/nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     ensureLiveGachaCooldownTicker,
     maybeAutoTriggerCurrentCardArt,
     attachSwipeCardGestures,
-} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx1qkfu4';
+    finalizeSwipeRejectModal,
+} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     bindWindowDelegation,
-} from './modules/nmf_window_inputs.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './modules/nmf_window_inputs.js?v=1.0.0-beta.2-mx22gzt1';
 
 export {
     REVEAL_ASSET_URLS,
@@ -91,11 +94,11 @@ export {
     closeForgeDialog,
     buildProceduralCoverDataUrl,
     renderWindow,
-} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
 export {
     requestCancelBusyTask,
     withBusy,
-} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx22gzt1';
 
 function ensureDialogMounted() {
     ensureStylesMounted();
@@ -179,6 +182,7 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
             if (state.cropModalInfo) { state.cropModalInfo = null; return rePush(); }
             if (state.helpPopoverKey) { state.helpPopoverKey = ''; return rePush(); }
             if (state.lightboxInfo) { state.lightboxInfo = null; return rePush(); }
+            if (state.swipeRejectModalOpen) { finalizeSwipeRejectModal(); return rePush(); }
             if (state.viewingCandRef) { state.viewingCandRef = null; return rePush(); }
             if (state.matchRevealState) { state.matchRevealState = null; return rePush(); }
             if (state.wishRevealState) {
@@ -380,6 +384,8 @@ function renderWindowImpl() {
         ${renderHelpPopoverModal()}
         ${renderMatchSignalRevealOverlay(sess)}
         ${renderWishRevealOverlay(sess)}
+        ${renderSwipeStartModal(sess)}
+        ${renderSwipeRejectModal(sess)}
         ${renderSacrificeConfirmModal()}
         ${renderFullscreenFieldEditorModal(sess)}
         ${renderPostCardSavedModal(sess)}
@@ -388,6 +394,7 @@ function renderWindowImpl() {
         <input type="file" id="nmf-photo-lab-upload" accept="image/*" style="display:none"/>
         <input type="file" id="nmf-concept-anchor-upload" accept="image/*" style="display:none"/>
         <input type="file" id="nmf-tpl-card-upload" accept=".png,.json,image/png,application/json" style="display:none"/>
+        <input type="file" id="nmf-tag-lib-file-upload" accept=".txt,.json,text/plain,application/json" style="display:none"/>
         ${renderLoadingOverlay()}
     `;
 

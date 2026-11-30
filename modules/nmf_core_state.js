@@ -2,19 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx1qkfu4';
+    extractActiveTypingTagFragment,
+    isShortReusableTagCandidate,
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -28,19 +30,20 @@ import {
     normalizeAndMigrateSettings,
     syncGachaWalletState,
     listConceptSelectableCandidates,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+    checkIntakeNsfwAgeViolation,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
     enforceEmergencyInlineBudget,
     migrateInlineSessionMediaToVault,
     listCardBackups,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 
@@ -131,6 +134,9 @@ export const state = {
     sessionsDrawerOpen: false,
     themeDrawerOpen: false,
     settingsDrawerOpen: false,
+    openTagSpoilers: {},
+    intakeCoreSpoilerOpen: false,
+    gachaCoreSpoilerOpen: false,
     styleProfileDraftMode: '', // '' | 'create' | 'rename'
     styleProfileDraftName: '',
     styleProfileMakeDefault: true,
@@ -185,6 +191,13 @@ export const state = {
     worldNames: [],
     historyEntryPushed: false,
     closingViaHistorySync: false,
+    swipeRejectModalOpen: false,
+    swipeStartModalOpen: false,
+    swipeSearchActive: false,
+    swipeBatchRejected: [],
+    swipeBatchLikedCount: 0,
+    pendingAutoRefillAfterReject: false,
+    rejectBanDraft: '',
 };
 
 export function esc(str) {
@@ -391,6 +404,9 @@ export function resetTransientSessionModals() {
     state.conceptAppendOpen = false;
     state.conceptAppendBrief = '';
     state.swipeAnimating = false;
+    state.swipeRejectModalOpen = false;
+    state.pendingAutoRefillAfterReject = false;
+    state.rejectBanDraft = '';
     state.resetScrollAndSpoilersOnce = true;
     state.overwriteConfirmInfo = null;
     state.lastOverwriteAlert = null;
@@ -483,6 +499,24 @@ export function notifySuccessToast(msg) {
     if (window.toastr?.success) {
         window.toastr.success(String(msg ?? ''), 'NexusMatch', { timeOut: 1800, preventDuplicates: true, escapeHtml: true });
     }
+}
+
+export function ensureIntakeNsfwAgeAllowed(sess, { usesIntake = true } = {}) {
+    if (!usesIntake || !sess?.intake) return true;
+    const check = checkIntakeNsfwAgeViolation(sess.intake);
+    if (!check.blocked) return true;
+    const whoRu = check.field === 'userAge' ? 'игрока' : 'персонажа';
+    const whoEn = check.field === 'userAge' ? 'player' : 'character';
+    notifyToast(
+        tx(
+            `При рейтинге NSFW 18+ возраст ${whoRu} не может быть меньше 18 лет. Исправьте возраст или смените рейтинг в Сюжетной анкете.`,
+            `With NSFW 18+ rating, ${whoEn} age cannot be under 18. Fix the age or change rating in Story Questionnaire.`,
+        ),
+        true,
+    );
+    state.intakeSheetOpen = true;
+    renderWindow();
+    return false;
 }
 
 // Reads uploaded image file 100% losslessly without resizing or WebP/JPEG re-compression
@@ -800,6 +834,7 @@ export function recordSessionTagsIntoUserLibrary(sess, cfg) {
     if (!sess || !cfg) return;
     let lib = Array.isArray(cfg.userTagLibrary) ? cfg.userTagLibrary : [];
     const sources = [
+        sess.intake?.settingEra,
         sess.intake?.customGenres,
         sess.intake?.tropesWanted,
         sess.tinder?.promptHint,
@@ -807,9 +842,30 @@ export function recordSessionTagsIntoUserLibrary(sess, cfg) {
         sess.gacha?.wishPrefs?.wishesNote,
     ].filter(Boolean);
     for (const src of sources) {
-        lib = harvestTagsIntoLibrary(src, lib);
+        lib = harvestTagsIntoLibrary(src, lib, { autoFilterProse: true });
     }
     cfg.userTagLibrary = lib;
+}
+
+export function renderExpandableTextareaHtml({
+    dataAttr = '',
+    value = '',
+    placeholder = '',
+    minHeight = 62,
+    disabled = false,
+    fsKind = 'intake',
+    fsField = '',
+    fsTitle = '',
+    extraFsAttrs = '',
+    extraStyle = '',
+} = {}) {
+    return `
+    <div class="nmf-field-box-wrap">
+        <textarea class="nmf-textarea" style="min-height:${Number(minHeight) || 62}px;${extraStyle}" ${dataAttr} placeholder="${esc(placeholder)}" ${disabled ? 'disabled' : ''}>${esc(value ?? '')}</textarea>
+        <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="${esc(fsKind)}" data-fs-field="${esc(fsField)}" ${extraFsAttrs} data-fs-title="${esc(fsTitle)}" data-fs-ph="${esc(placeholder)}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">
+            ${NMF_ICONS.expandField}
+        </button>
+    </div>`;
 }
 
 export function buildTagSuggestionInnerHtml({
@@ -819,6 +875,7 @@ export function buildTagSuggestionInnerHtml({
     separator = ', ',
     sess,
     cfg,
+    extraChipsHtml = '',
 }) {
     const lang = getUiLang();
     const lib = Array.isArray(cfg?.userTagLibrary) ? cfg.userTagLibrary : [];
@@ -838,20 +895,36 @@ export function buildTagSuggestionInnerHtml({
             userLibrary: lib,
             existingInput: currentValue,
             lang,
-            limit: 7,
+            limit: 9,
         });
 
-    if (!chipsList.length) return '';
+    if (!chipsList.length && !extraChipsHtml) return '';
 
+    const { fragment } = extractActiveTypingTagFragment(currentValue);
+    const cleanFrag = String(fragment || '').trim();
+    const canManualSaveTag = category !== 'ban'
+        && isShortReusableTagCandidate(cleanFrag)
+        && !lib.some((x) => String(x || '').toLowerCase() === cleanFrag.toLowerCase());
+
+    const catTitleMap = {
+        setting: tx('Идеи сеттингов и эпох:', 'Setting & era ideas:'),
+        ban: tx('Идеи стоп-слов:', 'Ban tag ideas:'),
+        vibe: tx('Идеи черт и тропов:', 'Trait & trope ideas:'),
+    };
     const headLabel = isTypingMatch
-        ? tx('Похожие теги (нажмите для подстановки):', 'Similar tags (tap to insert):')
-        : tx('Идеи тегов на эту сессию:', 'Session tag ideas:');
+        ? tx('Похожие варианты (нажмите для вставки):', 'Matching ideas (tap to insert):')
+        : (catTitleMap[category] || catTitleMap.vibe);
 
     return `
-        <div class="nmf-tag-assist-head">
+        <div class="nmf-tag-assist-head" style="flex-wrap:wrap;gap:5px">
             <span>${esc(headLabel)}</span>
-            ${!isTypingMatch ? `<button type="button" class="nmf-chip" style="height:20px;padding:0 6px;font-size:9.5px" data-act="shuffle-session-tags" title="${esc(tx('Показать другие случайные теги', 'Roll different random tags'))}">${NMF_ICONS.rework} ${esc(tx('Ещё', 'Shuffle'))}</button>` : ''}
+            <div style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap">
+                ${canManualSaveTag ? `<button type="button" class="nmf-chip nmf-on" style="height:20px;padding:0 6px;font-size:9.5px" data-act="save-typed-tag-to-lib" data-tag="${esc(cleanFrag)}" title="${esc(tx('Сохранить эту короткую фразу в личные теги', 'Save short tag to your personal library'))}">+ ${esc(tx('В мои теги', 'Save Tag'))}</button>` : ''}
+                ${!isTypingMatch ? `<button type="button" class="nmf-chip" style="height:20px;padding:0 6px;font-size:9.5px" data-act="shuffle-session-tags" title="${esc(tx('Показать новую случайную подборку из базы', 'Roll fresh random ideas'))}">${NMF_ICONS.rework} ${esc(tx('Ещё', 'Shuffle'))}</button>` : ''}
+                <button type="button" class="nmf-chip" style="height:20px;padding:0 6px;font-size:9.5px" data-act="trigger-tag-file-import" title="${esc(tx('Загрузить свои теги или сеттинги из файла .txt / .json', 'Import custom tags/settings from .txt / .json file'))}">${NMF_ICONS.upload} ${esc(tx('Файл', 'Import'))}</button>
+            </div>
         </div>
+        ${extraChipsHtml}
         <div class="nmf-chip-wrap">
             ${chipsList.map((it) => `
                 <button type="button" class="nmf-tag-suggest-chip" data-act="pick-tag-suggestion" data-tkey="${esc(targetKey)}" data-sep="${esc(separator)}" data-tag="${esc(it.tag)}">
@@ -868,8 +941,31 @@ export function renderTagAssistBoxHtml({
     separator = ', ',
     sess,
     cfg,
+    collapsible = false,
+    spoilerLabelRu = '',
+    spoilerLabelEn = '',
+    extraChipsHtml = '',
 }) {
-    return `<div class="nmf-tag-assist-box" data-tag-assist-box="${esc(targetKey)}" data-tag-cat="${esc(category)}" data-tag-sep="${esc(separator)}">${buildTagSuggestionInnerHtml({ targetKey, category, currentValue, separator, sess, cfg })}</div>`;
+    const inner = buildTagSuggestionInnerHtml({ targetKey, category, currentValue, separator, sess, cfg, extraChipsHtml });
+    const boxHtml = `<div class="nmf-tag-assist-box" data-tag-assist-box="${esc(targetKey)}" data-tag-cat="${esc(category)}" data-tag-sep="${esc(separator)}">${inner}</div>`;
+    if (!collapsible) return boxHtml;
+    const isOpen = Boolean(state.openTagSpoilers?.[targetKey]);
+    const defRu = category === 'setting'
+        ? 'Подборка сеттингов, эпох и жанров'
+        : (category === 'ban' ? 'Подборка частых стоп-слов' : 'Подборка черт, типажей и тропов');
+    const defEn = category === 'setting'
+        ? 'Setting, Era & Genre Ideas'
+        : (category === 'ban' ? 'Common Ban Ideas' : 'Trait, Archetype & Trope Ideas');
+    return `
+    <details class="nmf-spoiler" data-tag-spoiler="${esc(targetKey)}" style="margin-top:5px" ${isOpen ? 'open' : ''}>
+        <summary style="padding:6px 10px;font-size:11.5px">
+            <span>+ ${esc(tx(spoilerLabelRu || defRu, spoilerLabelEn || defEn))}</span>
+            ${NMF_ICONS.chevronDown}
+        </summary>
+        <div class="nmf-spoiler-body" style="padding:8px">
+            ${boxHtml}
+        </div>
+    </details>`;
 }
 
 export function refreshLiveTagAssistBoxInDom(win, targetKey, currentValue, sess, cfg) {

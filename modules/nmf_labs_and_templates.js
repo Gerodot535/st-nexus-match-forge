@@ -3,8 +3,8 @@
 // Strictly zero emojis in code/UI/prompts, zero pill radius, explicit SVG dimensions.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx1qkfu4';
-import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx22gzt1';
+import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     CARD_FORMAT_HUMAN_GUIDES,
     CONCEPT_SERIES_COUNT_OPTIONS,
@@ -16,13 +16,13 @@ import {
     hasActiveConceptCaptions,
     formatQuestionUserDecision,
     isWorldOrRpgMode,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
-import { resolveEntityDisplayUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
+import { resolveEntityDisplayUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     detectImageExtensions,
     listImageExtensionBuckets,
     getSupportedAspectRatiosForImageConfig,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 
 export function renderTemplateManagerWidgetHtml({
     sess,
@@ -244,7 +244,10 @@ export function renderPhotoLabTabHtml({
 
         <div class="nmf-field">
             <label class="nmf-label">${esc(tx('Кем сделать героя, характер и завязка (несколько штрихов)', 'Role, Personality & Opening Hook (Optional)'))}</label>
-            <textarea class="nmf-textarea" style="min-height:64px" data-photo-lab="roleVibeHint" placeholder="${esc(tx('Опишите вайб и роль героя или оставьте пустым на усмотрение ИИ...', 'Add a few character hints or leave blank for AI...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(pl.roleVibeHint || '')}</textarea>
+            <div class="nmf-field-box-wrap">
+                <textarea class="nmf-textarea" style="min-height:64px" data-photo-lab="roleVibeHint" placeholder="${esc(tx('Опишите вайб и роль героя или оставьте пустым на усмотрение ИИ...', 'Add a few character hints or leave blank for AI...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(pl.roleVibeHint || '')}</textarea>
+                <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="photoLab" data-fs-field="roleVibeHint" data-fs-title="${esc(tx('Роль, характер и завязка (По фото)', 'Role, Personality & Hook (Photo Lab)'))}" data-fs-ph="${esc(tx('Опишите вайб и роль героя...', 'Describe character role & vibe...'))}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">${NMF_ICONS.expandField}</button>
+            </div>
         </div>
 
         <details class="nmf-spoiler">
@@ -257,7 +260,10 @@ export function renderPhotoLabTabHtml({
                 </div>
                 <div class="nmf-field">
                     <label class="nmf-label">${esc(tx('Дополнительные детали', 'Extra Notes'))}</label>
-                    <input type="text" class="nmf-input" data-photo-lab="extraNotes" value="${esc(pl.extraNotes || '')}" placeholder="${esc(tx('Сеттинг, рейтинг, стиль...', 'Setting, rating, style...'))}" ${sess.frozen ? 'disabled' : ''}/>
+                    <div class="nmf-field-box-wrap">
+                        <textarea class="nmf-textarea" style="min-height:54px" data-photo-lab="extraNotes" placeholder="${esc(tx('Сеттинг, рейтинг, стиль или любые пожелания...', 'Setting, rating, style, or any extra notes...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(pl.extraNotes || '')}</textarea>
+                        <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="photoLab" data-fs-field="extraNotes" data-fs-title="${esc(tx('Дополнительные детали (По фото)', 'Extra Notes (Photo Lab)'))}" data-fs-ph="${esc(tx('Сеттинг, рейтинг, стиль...', 'Setting, rating, style...'))}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">${NMF_ICONS.expandField}</button>
+                    </div>
                 </div>
                 <div class="nmf-toggle-line" data-act="toggle-photo-use-intake">
                     <span style="font-size:12px;font-weight:600">${esc(tx('Учитывать общую Сюжетную анкету сессии', 'Apply main Session Story Questionnaire'))}</span>
@@ -412,7 +418,10 @@ export function renderConceptLabTabHtml({
                 </div>
 
                 ${cl.anchorMode === 'generate' ? `
-                <textarea class="nmf-textarea" style="min-height:56px" data-concept="anchorPrompt" placeholder="${esc(tx('Описание главного портрета или вида мира...', 'Main portrait or world view description...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(cl.anchorPrompt || (seedEntity?.imagePrompt || seedEntity?.appearance || ''))}</textarea>
+                <div class="nmf-field-box-wrap">
+                    <textarea class="nmf-textarea" style="min-height:56px" data-concept="anchorPrompt" placeholder="${esc(tx('Описание главного портрета или вида мира...', 'Main portrait or world view description...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(cl.anchorPrompt || (seedEntity?.imagePrompt || seedEntity?.appearance || ''))}</textarea>
+                    <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="conceptLab" data-fs-field="anchorPrompt" data-fs-title="${esc(tx('Описание опорного фото', 'Anchor Photo Description'))}" data-fs-ph="${esc(tx('Описание главного портрета или вида мира...', 'Main portrait or world view description...'))}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">${NMF_ICONS.expandField}</button>
+                </div>
                 <div class="nmf-grid-2-compact" style="align-items:end">
                     <select class="nmf-select" data-concept="anchorAspect" ${sess.frozen ? 'disabled' : ''}>
                         ${supportedAspectOpts.map((o) => `<option value="${esc(o.id)}" ${effectiveAnchorAspect === o.id ? 'selected' : ''}>${esc(isEn() ? o.labelEn : o.label)}</option>`).join('')}
@@ -477,9 +486,12 @@ export function renderConceptLabTabHtml({
                     `).join('')}
                 </div>` : ''}
 
-                <textarea class="nmf-textarea" style="min-height:66px" data-concept="themeBrief" placeholder="${esc(cl.conceptMode === 'series'
-                    ? tx('Кратко опишите, что показать на кадрах (вещи, быт, локации, ракурсы)...', 'Briefly describe what to show across the frames...')
-                    : tx('Что включить в концепт-лист (разворот, палитра, эмоции, личные вещи)...', 'What to include on the concept sheet...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(cl.themeBrief || '')}</textarea>
+                <div class="nmf-field-box-wrap">
+                    <textarea class="nmf-textarea" style="min-height:66px" data-concept="themeBrief" placeholder="${esc(cl.conceptMode === 'series'
+                        ? tx('Кратко опишите, что показать на кадрах (вещи, быт, локации, ракурсы)...', 'Briefly describe what to show across the frames...')
+                        : tx('Что включить в концепт-лист (разворот, палитра, эмоции, личные вещи)...', 'What to include on the concept sheet...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(cl.themeBrief || '')}</textarea>
+                    <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="conceptLab" data-fs-field="themeBrief" data-fs-title="${esc(tx('Замысел Концепт-арта', 'Concept Art Direction'))}" data-fs-ph="${esc(tx('Что включить в концепт-арт...', 'What to include in the concept art...'))}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">${NMF_ICONS.expandField}</button>
+                </div>
 
                 ${cl.conceptMode === 'series' ? `
                 <details class="nmf-spoiler" ${cl.questions?.length ? 'open' : ''}>

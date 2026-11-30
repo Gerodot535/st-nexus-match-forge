@@ -229,31 +229,31 @@ export const BUILTIN_SEMANTIC_TAG_CLUSTERS = Object.freeze([
     },
     {
         id: "modern_urban_settings",
-        category: "vibe",
+        category: "setting",
         ru: ["ночной мегаполис","дождь и неон","закрытый элитный клуб","мафия 1940-х","пентхаус с видом на город","закрытая академия","университетский кампус","круглосуточная кофейня","подпольный джаз-бар","частная клиника","офис небоскрёба","старая книжная лавка","мастерская художника","закулисье театра","закрытый пансион","роскошный отель","тихий пригород с тайнами","дождливый Питер-вайб","ночной Токио","подземный гараж гонщиков","прибрежный городок","горнолыжное шале","частный остров","заброшенная оранжерея","ночное метро","антикварная галерея","тату-салон","закрытый загородный клуб","съёмочная площадка","больница в ночную смену"],
         en: ["midnight metropolis","rain & neon","private lounge","1940s noir mafia","skyline penthouse","elite academy","university campus","24-hour coffee shop","underground jazz bar","private clinic","high-rise office","old bookshop","artist loft studio","theater backstage","boarding school","grand luxury hotel","quiet town with dark secrets","rainy old-european city","midnight Tokyo alleys","underground racing garage","foggy coastal town","snowed-in mountain chalet","secluded private island","overgrown conservatory","empty midnight subway","antique gallery","late-night tattoo parlor","country club","film set","hospital night shift"],
     },
     {
         id: "fantasy_gothic_settings",
-        category: "vibe",
+        category: "setting",
         ru: ["мрачное фэнтези","готический замок","городское фэнтези","высокое фэнтези","славянское фэнтези","академия магии","проклятый лес","заснеженная цитадель","таверна на перекрёстке","подземный город","королевский дворец","монастырь на утёсе","ведьмина лавка","древние руины","царство фейри","преисподняя","небесная цитадель","башня архимага","портовый город гильдий","пустынная империя","мир без солнца","готический собор","забытая деревня в тумане","плавучий город","подводное королевство","пограничная крепость","ярмарка теней","библиотека бесконечности","алхимическая лаборатория","зачарованный сад"],
         en: ["dark fantasy","gothic castle","urban fantasy","high fantasy","slavic folklore fantasy","magic academy","cursed forest","snowbound citadel","crossroads tavern","subterranean city","imperial palace","cliffside monastery","apothecary witch shop","ancient ruins","fae realm","underworld realm","celestial citadel","archmage tower","guild port city","desert empire","sunless world","gothic cathedral","mist-shrouded village","floating sky city","sunken kingdom","borderland keep","shadow night market","infinite archive","alchemist workshop","enchanted garden"],
     },
     {
         id: "scifi_postapoc_settings",
-        category: "vibe",
+        category: "setting",
         ru: ["киберпанк","космическая станция","пост-апокалипсис","космическая опера","антиутопия","неон и трущобы мегакорпораций","борт звездолёта","колония на далёкой планете","подземный бункер","зона аномалий","зомби-апокалипсис","ледяная пустошь","выжженная пустыня","виртуальная реальность","тайная лаборатория","город под куполом","межгалактический рынок","планета вечного дождя","орбитальная тюрьма","руины старого мира","кибернетический андерграунд","поезд сквозь вечную зиму","исследовательское судно","подводная база","солярпанк"],
         en: ["cyberpunk","orbital station","post-apocalyptic","space opera","dystopian regime","megacorp neon slums","aboard a starship","frontier exoplanet colony","underground bunker","anomaly exclusion zone","zombie apocalypse","frozen wasteland","scorched wasteland","virtual reality dive","classified blacksite lab","domed megacity","intergalactic bazaar","eternal rain planet","orbital prison","overgrown old-world ruins","cyber underground","endless winter train","deep-space research vessel","deep-sea research base","solarpunk"],
     },
     {
         id: "historical_exotic_settings",
-        category: "vibe",
+        category: "setting",
         ru: ["викторианский нуар","южный порт","стимпанк","дизельпанк","ревущие 1920-е","нуар 1940-х","ретро 1980-е","эпоха регентства","средневековая Европа","эпоха Возрождения","феодальная Япония","древний Китай уся","сянься культивация","Дикий Запад","золотой век пиратства","викинги и фьорды","античный Рим","Древняя Греция","Древний Египет","Восточная сказка","имперская Россия XIX века","старая Венеция","туманный Лондон","Париж эпохи модерна","трансатлантический лайнер"],
         en: ["victorian noir","coastal port","steampunk","dieselpunk","roaring 1920s","1940s noir","1980s retro synth","regency era","medieval europe","italian renaissance","feudal Japan","ancient China wuxia","xianxia cultivation","wild west frontier","golden age of piracy","norse fjords","ancient Rome","ancient Greece","ancient Egypt","arabian nights","19th-century imperial salons","candlelit old Venice","gaslamp foggy London","belle epoque Paris","vintage ocean liner"],
     },
     {
         id: "atmosphere_mood",
-        category: "vibe",
+        category: "setting",
         ru: ["медленная драма","психологический триллер","уютная повседневность","стекло и ангст","готическая романтика","нуарная меланхолия","напряжённый детектив","мистический саспенс","тёмная академия","светлая академия","осенний уют","зимняя сказка","летняя гроза","свечи и камин","кинематографичность","лёгкий юмор и искра","ощущение опасности","атмосфера тайны","сладко-горькая ностальгия","камерная интимность","эпический размах","выживание на грани","мягкий комфорт","магический реализм","космический хоррор","готический хоррор","боди-хоррор оттенки","затишье перед бурей","роковая страсть","приключенческий дух"],
         en: ["slow-burn drama","psychological thriller","cozy slice of life","emotional angst","gothic romance","noir melancholy","tense detective mystery","supernatural suspense","dark academia","light academia","autumn coziness","winter snowfall mood","summer thunderstorm","candlelight & fireplace","cinematic storytelling","witty banter & sparks","lingering sense of danger","aura of mystery","bittersweet nostalgia","quiet chamber intimacy","epic scale","gritty survival","fluff & comfort","magical realism","cosmic horror","gothic horror","eerie uncanny atmosphere","calm before the storm","fateful passion","swashbuckling adventure"],
     },
@@ -265,7 +265,7 @@ export const BUILTIN_SEMANTIC_TAG_CLUSTERS = Object.freeze([
     },
     {
         id: "world_rpg_concepts",
-        category: "vibe",
+        category: "setting",
         ru: ["открытый мир-песочница","война фракций","гильдия охотников","магическая система с ценой","подземелья и рейды","система рангов","репутация и выбор","торговые караваны","древние боги и культы","тайные ордена","политика великих домов","выживание в диких землях","охота за реликвиями","алхимия и крафт","компания спутников","таверна-хаб","город тысячи тайн","магический стимпанк","постапокалиптические кланы","межзвёздная федерация","академия с факультетами","турнир чемпионов","проклятый континент","смена сезонов влияет на мир","живые NPC со своими целями"],
         en: ["open-world sandbox","faction warfare","hunters guild","magic with a heavy price","dungeons & raids","rank & tier system","reputation & consequences","trade caravans","ancient gods & cults","secret orders","great house politics","wilderness survival","relic hunting","alchemy & crafting","party of companions","cozy hub tavern","city of a thousand secrets","arcanepunk","wasteland clans","interstellar federation","academy houses","champions tournament","cursed continent","seasonal world events","autonomous NPCs"],
     },
@@ -283,7 +283,7 @@ export const BUILTIN_SEMANTIC_TAG_CLUSTERS = Object.freeze([
     },
     {
         id: "genres_styles_extra",
-        category: "vibe",
+        category: "setting",
         ru: ["нуар","неонуар","романтический триллер","тёмная романтика","криминальная драма","шпионский триллер","политический триллер","медицинская драма","юридическая драма","мистический детектив","фолк-хоррор","психологическая драма","семейная сага","историческая мелодрама","приключенческое фэнтези","героическое фэнтези","бытовое фэнтези","меч и магия","интриги двора","роуд-муви","научный детектив","биопанк","клокпанк","эпистолярный роман","театральная драма","спортивная драма","музыкальная драма","кулинарный уют","мифологический эпос"],
         en: ["noir","neo-noir","romantic thriller","dark romance","crime drama","spy thriller","political thriller","medical drama","legal drama","occult detective","folk horror","psychological drama","family saga","period drama","adventure fantasy","heroic fantasy","cozy fantasy","sword & sorcery","court intrigue","road trip story","sci-fi mystery","biopunk","clockpunk","epistolary romance","theatrical drama","sports drama","music industry drama","culinary slice of life","mythological epic"],
     },
@@ -301,7 +301,7 @@ export const BUILTIN_SEMANTIC_TAG_CLUSTERS = Object.freeze([
     },
     {
         id: "everyday_vibes_bonus",
-        category: "vibe",
+        category: "setting",
         ru: ["осенний дождь за окном","утренний свет на кухне","поздний рейс в аэропорту","дача у соснового леса","старая радиостанция","книжный клуб по пятницам","ночная пекарня","закрытый ботанический сад","пустой пляж на рассвете","поездка по серпантину","маленький европейский городок","старый трамвай","домашний кинотеатр","запах свежего хлеба","горячий какао в мороз","снежная метель за дверью","летняя веранда","цветущий сад весной","вечерний рынок огней","крыша старого дома","студия звукозаписи","консерватория","художественная выставка","ночной супермаркет","вокзал в тумане","пристань со старыми лодками","виноградник на холмах","уютный чердак","вечер у камина","долгие прогулки ночью"],
         en: ["autumn rain on glass","morning light in kitchen","late-night airport layover","pine forest cabin","old vinyl radio station","friday book club","midnight bakery","after-hours botanical garden","empty beach at dawn","coastal highway drive","cobblestone European town","old evening tram","cozy movie night","scent of fresh bread","hot cocoa in snow","blizzard outside","summer veranda","spring blossom garden","lantern night market","old building rooftop","recording studio","music conservatory","art gallery opening","empty late-night supermarket","misty train station","quiet wooden pier","hillside vineyard","cozy attic hideout","evening by the hearth","long midnight walks"],
     },
@@ -360,6 +360,36 @@ export const BUILTIN_SEMANTIC_TAG_CLUSTERS = Object.freeze([
         en: ["full beard","thick mustache","furry","exaggerated anime proportions","bald head","facial piercings","neon hair colors","overly youthful look","cartoonish appearance","clown makeup","heavy face tattoos","overly bulky bodybuilder","animal ears & tail","extreme body horror cyberware","unkempt messy look","dirty ragged clothes","plastic doll face","wings & horns","scales or tentacles","permanently hidden face","generic pretty-boy gloss","unnatural skin color","very short stature","long beard","goatee","elderly appearance","bulky mecha armor","gore on face","grotesque features","generic cookie-cutter look"],
     },
     {
+        id: "historic_eras_and_cities_atlas",
+        category: "setting",
+        ru: ["венецианский карнавал масок","портовый город пряностей XVI века","балтийские туманные болота","монастырь звездочётов","имперский экспресс сквозь снега","речной пароход XIX века","позолоченный век 1890-х","древний Вавилон","Шёлковый путь и караван-сарай","средневековый чумной город","колониальная Гавана","осаждённая пограничная крепость","золотая лихорадка на Клондайке","Парижские катакомбы","кабаре Берлина 1930-х","эллинистическая Александрия","кельтские туманные холмы","эпоха Троецарствия","самурайский Киото эпохи Эдо","серебряный век Петербурга","испанский галеон в шторм","флорентийская мастерская Медичи","османский дворец и базар","викторианский закрытый клуб джентльменов","шотландское высокогорье кланов","пражские алхимические улочки","послевоенный портовый Лиссабон","Чикаго сухого закона","двор Короля-Солнце","византийский Константинополь"],
+        en: ["Venetian carnival of masks","16th-century spice port","misty Baltic marshlands","star-charting mountain abbey","imperial snow express train","19th-century riverboat","1890s Gilded Age salons","ancient Babylon","Silk Road caravanserai","plague-quarantined medieval city","colonial Havana nights","besieged frontier fortress","Klondike gold rush camp","Parisian catacombs","1930s Berlin cabaret","ancient Library of Alexandria","misty Celtic highlands","Three Kingdoms warlord era","Edo-period Kyoto quarters","Silver Age Saint Petersburg","treasure galleon in storm","Renaissance Florence workshop","Ottoman court & grand bazaar","Victorian gentlemen's club","Scottish clan highlands","alchemical alleys of Prague","post-war Lisbon harbor","Prohibition-era Chicago","Versailles royal court","Byzantine Constantinople"],
+    },
+    {
+        id: "closed_chamber_and_mystery_backdrops",
+        category: "setting",
+        ru: ["заснеженный горный санаторий","маяк на краю штормового моря","закрытый НИИ в глухой тайге","арктическая полярная станция","подводный исследовательский купол","ночной архив спецслужб","частный аукцион редкостей","кулуары оперного театра","старинная часовая башня","вагон-ресторан ночного поезда","оранжерея заброшенного поместья","карантинный сектор","закрытая дипломатическая вилла","плавучее казино","высокогорная обсерватория","монастырский лазарет","яхта в открытом океане","отель без выхода в горах","подземное хранилище искусств","закрытый шахматный турнир","поместье на болотах","частный дирижабль в облаках","метеостанция на скале","реставрационный зал собора","ночной ботанический купол"],
+        en: ["snowbound alpine sanatorium","storm-battered lighthouse","classified taiga research facility","Arctic polar station","deep-ocean research dome","midnight intelligence archive","secret rarities auction","opera house labyrinth","ancient clocktower","night train dining car","abandoned estate glasshouse","quarantine zone","secluded diplomatic villa","floating riverboat casino","high-altitude observatory","monastery infirmary","yacht in open ocean","snowed-in grand mountain hotel","underground art vault","high-stakes chess tournament","moorland gothic estate","luxury airship above clouds","cliffside weather station","cathedral restoration scaffolding","midnight botanical dome"],
+    },
+    {
+        id: "punk_and_speculative_worlds_atlas",
+        category: "setting",
+        ru: ["арканпанк-метрополия","биопанк живых механизмов","кассетный ретро-футуризм 1970-х","атомопанк 1950-х","силкпанк небесных джонок","эфирпанк парусников в пустоте","дизельпанк боевых дирижаблей","океанический мир архипелагов","подземная цивилизация пещер","город на спине гигантского зверя","расколотые летающие острова","город вечных сумерек","станция у чёрной дыры","поколенческий ковчег в космосе","терраформируемый Марс","город разделённый стеной","вертикальный город-улей","железная дорога через пустошь","лесная техно-коммуна","лунная добывающая база","планета гигантских грибных лесов","затопленный мегаполис с лодками","мир бумажной и чернильной магии","империя паровых часов","мегаполис вечной ночи"],
+        en: ["arcanepunk metropolis","organic biopunk sprawl","1970s cassette futurism","1950s retro atompunk","silkpunk sky-junks","aetherpunk void-galleons","dieselpunk airship fleet","endless ocean archipelago world","subterranean cavern civilization","city on a colossal beast's back","shattered floating islands","eternal twilight city","black hole horizon station","generation ark starship","terraforming Mars frontier","wall-divided city","vertical hive megacity","wasteland armored railway","overgrown solarpunk commune","lunar mining colony","bioluminescent fungal planet","drowned skyscraper canals","ink-and-paper magic world","clockwork empire","perpetual midnight megacity"],
+    },
+    {
+        id: "modern_life_and_workplace_backdrops",
+        category: "setting",
+        ru: ["редакция ночного журнала","скорая помощь в мегаполисе","юридическое бюро больших ставок","реставрационная мастерская","маленькая пекарня у моря","киберспортивный буткемп","криминалистическая лаборатория","пожарная часть","винодельня в долине","ветеринарная клиника","автомастерская у ночной трассы","дипломатический приём","закулисье дома высокой моды","археологическая экспедиция","радиоэфир после полуночи","частное детективное агентство","авиадиспетчерская вышка","ботаническая экспедиция в джунглях","закрытый аукционный дом","джазовый теплоход","школа фехтования","горноспасательная база","парфюмерная мастерская","книжный архив университета","ночной цветочный магазин"],
+        en: ["late-night magazine newsroom","metropolitan ER night shift","high-stakes law firm","art restoration studio","seaside artisan bakery","esports team house","forensic crime lab","city firehouse","sunlit valley winery","neighborhood vet clinic","highway midnight garage","embassy gala reception","haute couture fashion house","desert archaeological dig","post-midnight radio booth","private detective office","airport control tower","rainforest expedition camp","fine-art auction house","evening jazz riverboat","fencing academy","mountain rescue outpost","artisan perfumery","university rare books archive","midnight flower shop"],
+    },
+    {
+        id: "myth_folklore_and_dark_realms",
+        category: "setting",
+        ru: ["кельтский потусторонний двор фейри","скандинавские фьорды эпохи саг","подземное царство теней","арабский город медных джиннов","сумеречный квартал ёкаев","славянское лесное пограничье","затерянный город в джунглях","викторианское спиритическое общество","город снов и оживших кошмаров","пограничье живых и мёртвых","академия экзорцистов","тайный суд вампирских кланов","охотничий орден серебряной крови","остров сирен и маяков","проклятый оперный театр"],
+        en: ["Celtic Otherworld fae court","Norse saga fjords","underworld of shades","brass city of djinn","twilight yokai district","Slavic folkloric forest borderland","lost jungle temple city","Victorian spiritualist society","city of dreams & nightmares","liminal border of life and death","exorcist academy","secret vampire clan tribunal","silver-blood monster hunter order","siren & lighthouse archipelago","phantom opera house"],
+    },
+    {
         id: "anti_tags_behavior_plot",
         category: "ban",
         ru: ["грубость к игроку","измена","гарем","третий лишний","тюрьма","инфантильность","нытьё","клоунада","контроль действий игрока","клише альфача","бессмысленная жестокость","унижение игрока","газлайтинг","токсичный абьюз","быстрая влюблённость за минуту","пошлая навязчивость","глупые недоразумения","амнезия ради драмы","внезапная беременность","смерть главного героя","безнадёжный финал","слом четвёртой стены","мемы и интернет-сленг","чрезмерный пафос","монолог на три страницы","повторение фраз","слащавая ванильность","неуважение границ","оскорбления в диалоге","истеричность","трусость","предательство союзников","омегаверс","жестокость к животным","бытовуха без сюжета","высокомерное чтение морали","мэри сью идеальность","чрезмерная жестокость и гуро","навязчивый сталкеринг","притворная глупость","шантаж и насилие","сектантский фанатизм","алкоголизм","зависимость от веществ","любовный многоугольник","рояли в кустах","пассивный персонаж","вечная холодность без оттаивания","затянутое молчание","сюжетный тупик"],
@@ -369,6 +399,18 @@ export const BUILTIN_SEMANTIC_TAG_CLUSTERS = Object.freeze([
 
 export function normalizeTagString(raw = '') {
     return String(raw || '').replace(/\s+/g, ' ').trim();
+}
+
+export function isShortReusableTagCandidate(raw = '') {
+    const clean = normalizeTagString(raw);
+    if (!clean || clean.length < 2 || clean.length > 26) return false;
+    if (/[.!?:;"«»\n()]/.test(clean)) return false;
+    const words = clean.split(/\s+/).filter(Boolean);
+    if (words.length < 1 || words.length > 3) return false;
+    if (/^(?:я\s|хочу\s|не\s+хочу|пусть\s|чтобы\s|иногда\s|он\s+должен|она\s+должна|герой\s+должен|персонаж\s+должен|i\s+want|don'?t\s+want|make\s+him|make\s+her|should\s+be)/i.test(clean)) {
+        return false;
+    }
+    return true;
 }
 
 export function splitInputIntoTags(rawText = '') {
@@ -394,14 +436,48 @@ export function normalizeUserTagLibrary(rawArr) {
     return out;
 }
 
-export function harvestTagsIntoLibrary(rawTextOrArr, currentLibrary = []) {
-    const incoming = Array.isArray(rawTextOrArr)
+export function harvestTagsIntoLibrary(rawTextOrArr, currentLibrary = [], { autoFilterProse = false } = {}) {
+    const rawItems = Array.isArray(rawTextOrArr)
         ? rawTextOrArr.flatMap((x) => splitInputIntoTags(x))
         : splitInputIntoTags(rawTextOrArr);
+    const incoming = autoFilterProse
+        ? rawItems.filter((item) => isShortReusableTagCandidate(item))
+        : rawItems;
     if (!incoming.length) return normalizeUserTagLibrary(currentLibrary);
 
     // Put newly used tags at the front so favorite/recent tags stay prioritized!
     return normalizeUserTagLibrary([...incoming, ...(Array.isArray(currentLibrary) ? currentLibrary : [])]);
+}
+
+export function importTagsFromExternalText(rawFileText = '', currentLibrary = []) {
+    const text = String(rawFileText ?? '').trim();
+    if (!text) return { nextLibrary: normalizeUserTagLibrary(currentLibrary), addedCount: 0 };
+    const beforeLen = normalizeUserTagLibrary(currentLibrary).length;
+    let extracted = [];
+    if (text.startsWith('[') || text.startsWith('{')) {
+        try {
+            const parsed = JSON.parse(text);
+            if (Array.isArray(parsed)) {
+                extracted = parsed.map(String);
+            } else if (parsed && typeof parsed === 'object') {
+                for (const k of ['tags', 'settings', 'items', 'vibe', 'ban', 'ru', 'en']) {
+                    if (Array.isArray(parsed[k])) extracted.push(...parsed[k].map(String));
+                }
+            }
+        } catch {
+            extracted = splitInputIntoTags(text);
+        }
+    } else {
+        extracted = text
+            .split(/[\r\n,;+|]+/)
+            .map((s) => normalizeTagString(s.replace(/^[-*•\d.)]+\s*/, '')))
+            .filter((s) => s.length >= 2 && s.length <= 48);
+    }
+    const nextLibrary = normalizeUserTagLibrary([...extracted, ...(Array.isArray(currentLibrary) ? currentLibrary : [])]);
+    return {
+        nextLibrary,
+        addedCount: Math.max(0, nextLibrary.length - beforeLen),
+    };
 }
 
 function seededShuffle(items, seedNum = 1) {
@@ -506,18 +582,24 @@ export function getSessionRotatingTagSuggestions({
         result.push({ tag: clean, fromLibrary });
     };
 
-    // 1. Mix up to 3 rotated personal saved tags from the user's library (for 'vibe' fields)
-    if (category !== 'ban' && Array.isArray(userLibrary) && userLibrary.length > 0) {
-        const shuffledUser = seededShuffle(userLibrary, seed + 17);
-        for (const ut of shuffledUser.slice(0, 3)) {
+    // 1. Mix up to 2 rotated personal saved tags from the user's library (for 'vibe' fields)
+    if (category === 'vibe' && Array.isArray(userLibrary) && userLibrary.length > 0) {
+        const cleanLib = userLibrary.filter((ut) => isShortReusableTagCandidate(ut));
+        const shuffledUser = seededShuffle(cleanLib, seed + 17);
+        for (const ut of shuffledUser.slice(0, 2)) {
             pushItem(ut, true);
         }
     }
 
     // 2. Fill remaining slots with session-seeded random tags from matching builtin clusters
-    const clusters = BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => (category === 'ban' ? c.category === 'ban' : c.category !== 'ban'));
+    const clusters = BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => {
+        if (category === 'ban') return c.category === 'ban';
+        if (category === 'setting') return c.category === 'setting';
+        return c.category === 'vibe';
+    });
     const pool = clusters.flatMap((c) => (isEnLang ? c.en : c.ru));
-    const shuffledPool = seededShuffle(pool, seed * 31 + (category === 'ban' ? 99 : 7));
+    const catSalt = category === 'ban' ? 99 : (category === 'setting' ? 53 : 7);
+    const shuffledPool = seededShuffle(pool, seed * 31 + catSalt);
     for (const bt of shuffledPool) {
         if (result.length >= limit) break;
         pushItem(bt, false);
@@ -566,8 +648,16 @@ export function getLiveSimilarTagSuggestions({
     }
 
     // 2. Search builtin bilingual clusters + collect semantic neighbor tags from any matched cluster!
+    const orderedClusters = category === 'ban'
+        ? BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category === 'ban')
+        : (category === 'setting'
+            ? [
+                ...BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category === 'setting'),
+                ...BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category === 'vibe'),
+            ]
+            : BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category !== 'ban'));
     const matchedClusters = [];
-    for (const cluster of BUILTIN_SEMANTIC_TAG_CLUSTERS) {
+    for (const cluster of orderedClusters) {
         const targetList = isEnLang ? cluster.en : cluster.ru;
         const altList = isEnLang ? cluster.ru : cluster.en;
         let clusterHit = false;

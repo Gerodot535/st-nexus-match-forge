@@ -4,14 +4,14 @@ import {
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     MAX_GACHA_COLLECTION,
     MAX_SAVED_VAULT,
@@ -35,6 +35,7 @@ import {
     createBlankCardSlot,
     createDefaultSession,
     parseGachaPlusTags,
+    mapGachaTargetToOriginType,
     rollGachaCycleRarities,
     rollSacrificeOutcome,
     computeSacrificeWishGain,
@@ -48,7 +49,8 @@ import {
     buildCardTranslationRequest,
     parseCardTranslationResponse,
     getDefaultAntiSlopPreset,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+    resolveBlitzEffectiveSourceMode,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -69,7 +71,7 @@ import {
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -81,7 +83,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -110,16 +112,16 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
@@ -134,7 +136,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx22gzt1';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
@@ -496,7 +498,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
 
             if (tkey === 'tinder_promptHint') {
                 sess.tinder.promptHint = applyChosenTagToInputValue(sess.tinder.promptHint, chosen, sep);
-                const inp = win.querySelector('input[data-tinder="promptHint"]');
+                const inp = win.querySelector('[data-tinder="promptHint"]');
                 if (inp) {
                     inp.value = sess.tinder.promptHint;
                     refreshLiveTagAssistBoxInDom(win, tkey, inp.value, sess, cfg);
@@ -508,10 +510,22 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 sess.gacha.tagsInput = applyChosenTagToInputValue(sess.gacha.tagsInput, chosen, ' + ');
                 saveSettings();
                 return renderWindow();
+            } else if (tkey.startsWith('gachaPref_')) {
+                const gField = tkey.slice('gachaPref_'.length);
+                if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+                if (!sess.gacha.wishPrefs) sess.gacha.wishPrefs = createDefaultGachaWishPrefs();
+                sess.gacha.wishPrefs[gField] = applyChosenTagToInputValue(sess.gacha.wishPrefs[gField], chosen, sep);
+                const inp = win.querySelector(`[data-gacha-pref="${gField}"]`);
+                if (inp) {
+                    inp.value = sess.gacha.wishPrefs[gField];
+                    refreshLiveTagAssistBoxInDom(win, tkey, inp.value, sess, cfg);
+                    saveSettings();
+                    return;
+                }
             } else if (tkey.startsWith('intake_')) {
                 const field = tkey.slice('intake_'.length);
                 sess.intake[field] = applyChosenTagToInputValue(sess.intake[field], chosen, sep);
-                const inp = win.querySelector(`input[data-intake="${field}"]`);
+                const inp = win.querySelector(`[data-intake="${field}"]`);
                 if (inp) {
                     inp.value = sess.intake[field];
                     refreshLiveTagAssistBoxInDom(win, tkey, inp.value, sess, cfg);
@@ -522,6 +536,18 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             }
             saveSettings();
             return renderWindow();
+        }
+        if (act === 'save-typed-tag-to-lib') {
+            const customTag = String(btn.dataset.tag || '').trim();
+            if (!customTag) return;
+            cfg.userTagLibrary = harvestTagsIntoLibrary([customTag], cfg.userTagLibrary);
+            saveSettings();
+            notifySuccessToast(tx(`Тег «${customTag}» сохранён в вашу копилку!`, `Saved "${customTag}" to your personal tags!`));
+            return renderWindow();
+        }
+        if (act === 'trigger-tag-file-import') {
+            win.querySelector('#nmf-tag-lib-file-upload')?.click();
+            return;
         }
         if (act === 'set-intake-alt-count') {
             if (sess.frozen) return;
@@ -771,7 +797,17 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
         }
         if (act === 'pick-home-format') {
             if (sess.frozen) return;
-            sess.intake.cardFormat = btn.dataset.fmt || 'dossier_19';
+            const pickedFmt = btn.dataset.fmt || 'dossier_19';
+            sess.intake.cardFormat = pickedFmt;
+            if (pickedFmt === 'world_sandbox') {
+                sess.intake.originType = 'world_sandbox';
+            } else if (pickedFmt === 'rpg_gm_engine') {
+                sess.intake.originType = 'rpg_gm';
+            } else if (pickedFmt === 'cast_hub') {
+                sess.intake.originType = 'duo_group';
+            } else if (['world_sandbox', 'rpg_gm', 'duo_group'].includes(sess.intake.originType)) {
+                sess.intake.originType = 'oc';
+            }
             saveSettings();
             return renderWindow();
         }
@@ -842,8 +878,25 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
 
             let updatedPrompt = '';
             const ok = await withBusy('Обновляем промпт внешности с вашим уточнением', async (signal) => {
+                const poolName = String(candRef?.pool || '').trim();
+                const isCardTarget = targetEntity === sess.card;
+                const slotName = isCardTarget ? String(sess.activeCardSlot || '') : '';
+                let originOverride = '';
+                if (poolName === 'gacha' || slotName === 'gacha') {
+                    originOverride = mapGachaTargetToOriginType(sess.gacha?.wishPrefs?.targetType);
+                } else if ((poolName === 'concept' || slotName === 'concept') && targetEntity?.subjectKind === 'world') {
+                    originOverride = 'world_sandbox';
+                } else if (
+                    ['photo', 'concept', 'vault'].includes(poolName)
+                    || ['photo', 'manual', 'concept', 'vault'].includes(slotName)
+                    || (slotName === 'architect' && sess.architect?.useIntake === false)
+                    || (slotName === 'blitz' && resolveBlitzEffectiveSourceMode(sess) === 'none')
+                ) {
+                    originOverride = 'oc';
+                }
                 const req = buildVisualPromptRefinementRequest(targetEntity, hint, sess.intake, cfg.transportMode, {
                     safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    originOverride,
                 });
                 const raw = await runLlmGeneration({
                     ...req,
@@ -1533,7 +1586,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             const currentIds = normalizeStoryModeIds(holder.storyModes, cfg.customStoryModes);
             const nextCombo = !Boolean(holder.storyModeCombo);
             holder.storyModeCombo = nextCombo;
-            holder.storyModes = nextCombo ? currentIds : [currentIds[0] || 'natural_story'];
+            holder.storyModes = nextCombo ? currentIds : [currentIds[0] || 'ai_free'];
             saveSettings();
             return renderWindow();
         }
@@ -1549,7 +1602,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 ? currentIds.filter((id) => id !== modeId)
                 : [...currentIds, modeId];
             if (nextIds.length === 0) {
-                nextIds = ['natural_story'];
+                nextIds = ['ai_free'];
             }
             holder.storyModeCombo = true;
             holder.storyModes = nextIds;
@@ -2359,10 +2412,12 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             const g = String(btn.dataset.genre || '').trim();
             if (!g) return;
             sess.intake.settingEra = togglePhraseInCommaField(sess.intake.settingEra || '', g, ', ');
-            const inp = win.querySelector('input[data-intake="settingEra"]');
+            const inp = win.querySelector('[data-intake="settingEra"]');
             if (inp) {
                 inp.value = sess.intake.settingEra;
             }
+            if (!state.openTagSpoilers) state.openTagSpoilers = {};
+            state.openTagSpoilers.intake_settingEra = true;
             syncLiveIntakeIndicatorsInDom(win, sess);
             saveSettings();
             return renderWindow();
@@ -2424,15 +2479,36 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             saveSettings();
             return renderWindow();
         }
+        if (act === 'toggle-swipe-ask-reject') {
+            if (sess.frozen) return;
+            sess.tinder.askReasonOnPass = !(sess.tinder.askReasonOnPass !== false);
+            saveSettings();
+            return renderWindow();
+        }
         if (act === 'toggle-swipe-same-names') {
             if (sess.frozen) return;
             sess.tinder.allowSameNames = !Boolean(sess.tinder.allowSameNames);
+            if (typeof sess.tinder.allowSameArchetypes !== 'boolean') {
+                sess.tinder.allowSameArchetypes = false;
+            }
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-swipe-infinite') {
+            if (sess.frozen) return;
+            sess.tinder.infiniteMode = !(sess.tinder.infiniteMode !== false);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-swipe-same-archetypes') {
+            if (sess.frozen) return;
+            sess.tinder.allowSameArchetypes = !Boolean(sess.tinder.allowSameArchetypes);
             saveSettings();
             return renderWindow();
         }
         if (act === 'toggle-swipe-anti-matches') {
             if (sess.frozen) return;
-            sess.tinder.sendPassedAntiMatches = !Boolean(sess.tinder.sendPassedAntiMatches);
+            sess.tinder.sendPassedAntiMatches = !(sess.tinder.sendPassedAntiMatches !== false);
             if (!Number.isFinite(Number(sess.tinder.passedAntiMatchesCount))) {
                 sess.tinder.passedAntiMatchesCount = 3;
             }
@@ -2443,6 +2519,16 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             if (sess.frozen) return;
             if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
             sess.gacha.allowSameNames = !Boolean(sess.gacha.allowSameNames);
+            if (typeof sess.gacha.allowSameArchetypes !== 'boolean') {
+                sess.gacha.allowSameArchetypes = false;
+            }
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-gacha-same-archetypes') {
+            if (sess.frozen) return;
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            sess.gacha.allowSameArchetypes = !Boolean(sess.gacha.allowSameArchetypes);
             saveSettings();
             return renderWindow();
         }

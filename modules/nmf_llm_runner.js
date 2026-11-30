@@ -2,9 +2,31 @@ import {
     getTavernContext,
     lastRequestDiagnostics,
     sanitizePayloadStringForLog,
-} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mx22gzt1';
 
-const CHAT_LEAK_MACRO_RE = /\{\{\s*(?:description|charPrompt|char_prompt|personality|scenario|mesExamples|mesExamplesRaw|worldInfoBefore|worldInfoAfter|wiBefore|wiAfter|charDepthPrompt|depth_prompt|charJailbreak|char_version|persona|personaDescription|summary|authorsNote|char_GlobalNote|iig-book|iig_book|char_appearance|user_appearance)\s*\}\}/gi;
+const CHAT_LEAK_MACRO_RE = /\{\{\s*(?:description|charPrompt|char_prompt|personality|scenario|mesExamples|mesExamplesRaw|worldInfoBefore|worldInfoAfter|wiBefore|wiAfter|charDepthPrompt|depth_prompt|charJailbreak|char_version|persona|personaDescription|summary|authorsNote|char_GlobalNote|iig-book|iig_book|char_appearance|user_appearance|lastMessage|lastCharMessage|lastUserMessage|lastMessageId|group|charIfNotGroup|systemPrompt|jailbreak|example_dialogue|lorebook|memories|notebook)\s*\}\}/gi;
+const PRESET_IDENTITY_MACRO_RE = /\{\{\s*(char|char_name|чар|user|user_name|юзер)\s*\}\}/gi;
+
+function shieldPresetIdentityMacros(str) {
+    PRESET_IDENTITY_MACRO_RE.lastIndex = 0;
+    if (!PRESET_IDENTITY_MACRO_RE.test(str)) return str;
+    PRESET_IDENTITY_MACRO_RE.lastIndex = 0;
+    return str.replace(PRESET_IDENTITY_MACRO_RE, (_, rawKey) => {
+        const low = String(rawKey || '').toLowerCase();
+        return (low.startsWith('char') || low === 'чар') ? '{ {char} }' : '{ {user} }';
+    });
+}
+
+function scrubDirectPayloadLeakMacros(payload, shouldScrub = true) {
+    if (!shouldScrub) return payload;
+    if (typeof payload === 'string') {
+        CHAT_LEAK_MACRO_RE.lastIndex = 0;
+        if (!CHAT_LEAK_MACRO_RE.test(payload)) return payload;
+        CHAT_LEAK_MACRO_RE.lastIndex = 0;
+        return shieldPresetIdentityMacros(payload.replace(CHAT_LEAK_MACRO_RE, ''));
+    }
+    return payload;
+}
 
 /**
  * Strips all SillyTavern active character, persona, world-info/lorebook, example-dialogue, and chat-summary macros
@@ -17,9 +39,18 @@ export function stripActiveChatMacrosFromPresetBlock(rawBlockText) {
     if (!src) return '';
 
     CHAT_LEAK_MACRO_RE.lastIndex = 0;
-    if (!CHAT_LEAK_MACRO_RE.test(src)) {
+    const hasChatLeak = CHAT_LEAK_MACRO_RE.test(src);
+    PRESET_IDENTITY_MACRO_RE.lastIndex = 0;
+    const hasIdentityMacro = PRESET_IDENTITY_MACRO_RE.test(src);
+
+    if (!hasChatLeak && !hasIdentityMacro) {
         // Zero active-chat macros inside this block — return 100% untouched (never trim '\n' or assistant prefills!)
         return src;
+    }
+
+    if (!hasChatLeak) {
+        // Preserve exact leading/trailing whitespace & '\n' prefills while shielding {{char}} / {{user}} from active chat substitution
+        return shieldPresetIdentityMacros(src);
     }
 
     CHAT_LEAK_MACRO_RE.lastIndex = 0;
@@ -29,6 +60,7 @@ export function stripActiveChatMacrosFromPresetBlock(rawBlockText) {
     cleaned = cleaned.replace(/<([a-zA-Z0-9_:-]+)>\s*<\/\1>/g, '');
     cleaned = cleaned.replace(/\[(?:Character|Scenario|World\s*Info|Lorebook|Persona|Examples|SCENARIO)[^\]]*:\s*\]/gi, '');
     cleaned = cleaned.replace(/^(?:SCENARIO|DESCRIPTION|PERSONALITY|PERSONA|CHARACTER)\s*:\s*$/gim, '');
+    cleaned = shieldPresetIdentityMacros(cleaned);
     cleaned = cleaned.replace(/\n{3,}/g, '\n\n').trim();
     return cleaned;
 }
@@ -114,7 +146,7 @@ export function buildPresetAlignedMessages(
         : userTaskContent;
 
     if (systemPrompt) {
-        messages.push({ role: 'system', content: systemPrompt, _id: 'nmfSystem' });
+        messages.push({ role: 'system', content: systemPrompt, _id: 'nmfSystem', _nmfOwn: true });
         pushTrace('NMF_SYS', 'system', 'NexusMatch System Prompt', systemPrompt);
     }
 
@@ -149,7 +181,7 @@ export function buildPresetAlignedMessages(
             if (built) pushResolved('BEFORE_CHAT', built);
         }
         for (const b of depthBeforeTask) pushResolved('DEPTH_BEFORE', b);
-        messages.push({ role: 'user', content: finalUserTask, _nmfTask: true });
+        messages.push({ role: 'user', content: finalUserTask, _nmfTask: true, _nmfOwn: true });
         pushTrace('CHAT_TASK', 'user', 'Задание NexusMatch Forge (вместо Chat History)', finalUserTask);
         for (const b of depthZeroAfterTask) pushResolved('DEPTH_0_AFTER', b);
     } else {
@@ -162,7 +194,7 @@ export function buildPresetAlignedMessages(
         }
         for (const b of depthBeforeTask) pushResolved('DEPTH_BEFORE', b);
 
-        messages.push({ role: 'user', content: finalUserTask, _nmfTask: true });
+        messages.push({ role: 'user', content: finalUserTask, _nmfTask: true, _nmfOwn: true });
         pushTrace('CHAT_TASK', 'user', 'Задание NexusMatch Forge (на месте Chat History)', finalUserTask);
 
         for (const b of depthZeroAfterTask) pushResolved('DEPTH_0_AFTER', b);
@@ -439,7 +471,9 @@ export async function runLlmGeneration({
         if (Array.isArray(promptPayload)) {
             let injectedOntoTask = false;
             visionMessagesPayload = promptPayload.map((m) => {
-                const textClean = subParams(typeof m.content === 'string' ? m.content : '');
+                const rawContent = typeof m.content === 'string' ? m.content : '';
+                const isOwnMsg = Boolean(m._nmfTask || m._nmfOwn);
+                const textClean = isOwnMsg ? rawContent : subParams(rawContent);
                 const isTaskMsg = Boolean(m._nmfTask) || (!injectedOntoTask && m.role === 'user' && textClean.includes(user.slice(0, Math.min(36, user.length))));
                 if (!injectedOntoTask && isTaskMsg) {
                     injectedOntoTask = true;
@@ -459,7 +493,7 @@ export async function runLlmGeneration({
                 visionMessagesPayload.push({
                     role: 'user',
                     content: [
-                        { type: 'text', text: subParams(user) },
+                        { type: 'text', text: String(user || '') },
                         ...cleanVisionUrls.map((u) => ({ type: 'image_url', image_url: { url: u } })),
                     ],
                 });
@@ -467,20 +501,20 @@ export async function runLlmGeneration({
         } else {
             visionMessagesPayload = [];
             if (sysPayload) {
-                visionMessagesPayload.push({ role: 'system', content: subParams(sysPayload) });
+                visionMessagesPayload.push({ role: 'system', content: String(sysPayload) });
             }
             visionMessagesPayload.push({
                 role: 'user',
                 content: [
-                    { type: 'text', text: subParams(String(promptPayload || user)) },
+                    { type: 'text', text: String(promptPayload || user) },
                     ...cleanVisionUrls.map((u) => ({ type: 'image_url', image_url: { url: u } })),
                 ],
             });
         }
     }
-    if (Array.isArray(promptPayload)) {
-        promptPayload = promptPayload.map(({ _nmfTask, ...rest }) => rest);
-    }
+    const cleanPromptPayload = Array.isArray(promptPayload)
+        ? promptPayload.map(({ _nmfTask, _nmfOwn, ...rest }) => rest)
+        : promptPayload;
 
     const visionDiagSummary = hasVisionImages
         ? cleanVisionUrls.map((u, idx) => `[Image #${idx + 1}: ${u.slice(0, 32)}... (~${Math.round((u.length * 0.75) / 1024)} KB)]`)
@@ -512,7 +546,7 @@ export async function runLlmGeneration({
             prefill: prefillPayload || undefined,
             hasJsonSchema: Boolean(schemaPayload),
             visionAttachments: visionDiagSummary,
-            prompt: promptPayload,
+            prompt: cleanPromptPayload,
         }, 400000),
         responsePreview: 'Ожидание ответа модели...',
     };
@@ -533,11 +567,12 @@ export async function runLlmGeneration({
                         ? visionMessagesPayload
                         : (Array.isArray(promptPayload)
                             ? promptPayload.map((m) => {
-                                const out = { role: m.role, content: subParams(typeof m.content === 'string' ? m.content : '') };
+                                const rawStr = typeof m.content === 'string' ? m.content : '';
+                                const out = { role: m.role, content: (m._nmfTask || m._nmfOwn) ? rawStr : subParams(rawStr) };
                                 if (m.name) out.name = m.name;
                                 return out;
                             })
-                            : [{ role: 'user', content: subParams(String(promptPayload || user)) }]);
+                            : [{ role: 'user', content: String(promptPayload || user) }]);
                     const extStreamSetting = stream !== undefined
                         ? Boolean(stream)
                         : Boolean(ctx?.extensionSettings?.st_nexus_match_forge?.enableStreaming);
@@ -674,12 +709,14 @@ export async function runLlmGeneration({
                 oaiForReasoning.reasoning_effort = effectiveReasoningOverride;
             }
 
+            const safeDirectPrompt = scrubDirectPayloadLeakMacros(cleanPromptPayload, stripActiveCharFromPreset !== false);
+            const safeDirectSys = scrubDirectPayloadLeakMacros(sysPayload, stripActiveCharFromPreset !== false);
             try {
                 if (typeof rawDataFn === 'function') {
                     const data = await rawDataFn({
-                        prompt: promptPayload,
+                        prompt: safeDirectPrompt,
                         api: activeApi,
-                        systemPrompt: sysPayload,
+                        systemPrompt: safeDirectSys,
                         prefill: prefillPayload,
                         instructOverride: false,
                         quietToLoud: false,
@@ -697,9 +734,9 @@ export async function runLlmGeneration({
                 }
 
                 const fallbackTxt = await rawFn({
-                    prompt: promptPayload,
+                    prompt: safeDirectPrompt,
                     api: activeApi,
-                    systemPrompt: sysPayload,
+                    systemPrompt: safeDirectSys,
                     prefill: prefillPayload,
                     instructOverride: false,
                     quietToLoud: false,

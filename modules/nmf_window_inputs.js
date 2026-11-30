@@ -1,9 +1,10 @@
 import {
     resolveSimpleLangScenarioId,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx1qkfu4';
+    importTagsFromExternalText,
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     setActiveBuiltinPromptOverrides,
     getBuiltinFormatDefaultInstructions,
@@ -16,19 +17,19 @@ import {
     resolveConceptSeedCandidate,
     createDefaultPhotoLabState,
     createDefaultConceptLabState,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     markCardFieldDirty,
     createCardStateFromImportedJson,
     extractCharaJsonFromPng,
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     resolveEntityAvatarUrl,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     state,
     esc,
@@ -46,27 +47,28 @@ import {
     resolveEntityFromPoolRef,
     syncExtSettingsPanel,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     buildTranslatedAltHintText,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     syncLiveCropperDom,
     summarizeProfileFieldSub,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     upsertConceptVaultEntry,
     resetConceptLabDesk,
     loadConceptVaultItemIntoWorkspace,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx1qkfu4';
+    finalizeSwipeRejectModal,
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     handleStudioAndGachaClick,
-} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     handleLabsAndCardsClick,
-} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mx22gzt1';
 
 const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
     'save-translation-to-vault',
@@ -117,6 +119,10 @@ export function bindWindowDelegation(win) {
             e.preventDefault();
             win.querySelector('[data-act="save-inline-session-title"]')?.click();
         }
+        if (e.key === 'Enter' && e.target?.dataset?.rejectBanDraft) {
+            e.preventDefault();
+            win.querySelector('[data-act="add-reject-ban-note"]')?.click();
+        }
         if (e.key === 'Enter' && e.target?.id === 'nmf-style-prof-name-input') {
             e.preventDefault();
             win.querySelector('[data-act="save-style-profile-draft"]')?.click();
@@ -132,6 +138,10 @@ export function bindWindowDelegation(win) {
 
         if (el.dataset.styleProfDraft === 'name') {
             state.styleProfileDraftName = el.value;
+            return;
+        }
+        if (el.dataset.rejectBanDraft) {
+            state.rejectBanDraft = el.value;
             return;
         }
         if (el.dataset.cleanLang && sess) {
@@ -199,17 +209,25 @@ export function bindWindowDelegation(win) {
             if (k === 'originType') {
                 if (el.value === 'world_sandbox') {
                     sess.intake.cardFormat = 'world_sandbox';
+                    if (sess.intake.greetingStyle === 'rpg_hud') sess.intake.greetingStyle = 'fanfic';
+                    if (sess.intake.greetingPov === 'second_gm') sess.intake.greetingPov = 'third';
                 } else if (el.value === 'rpg_gm') {
                     sess.intake.cardFormat = 'rpg_gm_engine';
                     sess.intake.greetingStyle = 'rpg_hud';
                     sess.intake.greetingPov = 'second_gm';
                 } else if (el.value === 'duo_group') {
                     sess.intake.cardFormat = 'cast_hub';
-                } else if (['world_sandbox', 'rpg_gm_engine'].includes(sess.intake.cardFormat)) {
-                    sess.intake.cardFormat = 'dossier_19';
+                    if (sess.intake.greetingStyle === 'rpg_hud') sess.intake.greetingStyle = 'fanfic';
+                    if (sess.intake.greetingPov === 'second_gm') sess.intake.greetingPov = 'third';
+                } else {
+                    if (['world_sandbox', 'rpg_gm_engine', 'cast_hub'].includes(sess.intake.cardFormat)) {
+                        sess.intake.cardFormat = 'dossier_19';
+                    }
+                    if (sess.intake.greetingStyle === 'rpg_hud') sess.intake.greetingStyle = 'fanfic';
+                    if (sess.intake.greetingPov === 'second_gm') sess.intake.greetingPov = 'third';
                 }
             }
-            if (['customGenres', 'tropesWanted', 'hardBans'].includes(k)) {
+            if (['settingEra', 'customGenres', 'tropesWanted', 'hardBans'].includes(k)) {
                 refreshLiveTagAssistBoxInDom(win, `intake_${k}`, el.value, sess, getSettings());
             }
             syncLiveIntakeIndicatorsInDom(win, sess);
@@ -269,6 +287,40 @@ export function bindWindowDelegation(win) {
                 markCardFieldDirty(sess.card, 'imagePrompt');
             } else if (fs.kind === 'intake' && fs.field) {
                 sess.intake[fs.field] = val;
+                syncLiveIntakeIndicatorsInDom(win, sess);
+            } else if (fs.kind === 'gachaPref' && fs.field) {
+                if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+                if (!sess.gacha.wishPrefs) sess.gacha.wishPrefs = createDefaultGachaWishPrefs();
+                sess.gacha.wishPrefs[fs.field] = val;
+            } else if (fs.kind === 'gacha' && fs.field) {
+                if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+                sess.gacha[fs.field] = val;
+            } else if (fs.kind === 'tinder' && fs.field) {
+                sess.tinder[fs.field] = val;
+            } else if (fs.kind === 'blitz' && fs.field) {
+                sess.blitz[fs.field] = val;
+            } else if (fs.kind === 'blitzAns') {
+                if (sess.blitz?.questions?.[Number(fs.field)]) {
+                    sess.blitz.questions[Number(fs.field)].answer = val;
+                }
+            } else if (fs.kind === 'auAns') {
+                if (sess.rework?.questions?.[Number(fs.field)]) {
+                    sess.rework.questions[Number(fs.field)].answer = val;
+                }
+            } else if (fs.kind === 'conceptAns') {
+                if (sess.conceptLab?.questions?.[Number(fs.field)]) {
+                    sess.conceptLab.questions[Number(fs.field)].answer = val;
+                }
+            } else if (fs.kind === 'photoLab' && fs.field) {
+                if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+                sess.photoLab[fs.field] = val;
+            } else if (fs.kind === 'conceptLab' && fs.field) {
+                if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
+                sess.conceptLab[fs.field] = val;
+            } else if (fs.kind === 'arch' && fs.field) {
+                sess.architect[fs.field] = val;
+            } else if (fs.kind === 'rework' && fs.field) {
+                sess.rework[fs.field] = val;
             } else if (fs.field) {
                 sess.card[fs.field] = val;
                 markCardFieldDirty(sess.card, fs.field);
@@ -336,7 +388,11 @@ export function bindWindowDelegation(win) {
         if (el.dataset.gachaPref) {
             if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
             if (!sess.gacha.wishPrefs) sess.gacha.wishPrefs = createDefaultGachaWishPrefs();
-            sess.gacha.wishPrefs[el.dataset.gachaPref] = el.value;
+            const gpk = el.dataset.gachaPref;
+            sess.gacha.wishPrefs[gpk] = el.value;
+            if (['fandomOrWorld', 'hardBans'].includes(gpk)) {
+                refreshLiveTagAssistBoxInDom(win, `gachaPref_${gpk}`, el.value, sess, getSettings());
+            }
             scheduleSaveSettings();
             return;
         }
@@ -603,15 +659,24 @@ export function bindWindowDelegation(win) {
             const nextVal = el.type === 'number' ? Number(el.value) : el.value;
             sess.intake[k] = nextVal;
             if (k === 'originType') {
-                if (el.value === 'world_sandbox') sess.intake.cardFormat = 'world_sandbox';
-                else if (el.value === 'rpg_gm') {
+                if (el.value === 'world_sandbox') {
+                    sess.intake.cardFormat = 'world_sandbox';
+                    if (sess.intake.greetingStyle === 'rpg_hud') sess.intake.greetingStyle = 'fanfic';
+                    if (sess.intake.greetingPov === 'second_gm') sess.intake.greetingPov = 'third';
+                } else if (el.value === 'rpg_gm') {
                     sess.intake.cardFormat = 'rpg_gm_engine';
                     sess.intake.greetingStyle = 'rpg_hud';
                     sess.intake.greetingPov = 'second_gm';
                 } else if (el.value === 'duo_group') {
                     sess.intake.cardFormat = 'cast_hub';
-                } else if (['world_sandbox', 'rpg_gm_engine'].includes(sess.intake.cardFormat)) {
-                    sess.intake.cardFormat = 'dossier_19';
+                    if (sess.intake.greetingStyle === 'rpg_hud') sess.intake.greetingStyle = 'fanfic';
+                    if (sess.intake.greetingPov === 'second_gm') sess.intake.greetingPov = 'third';
+                } else {
+                    if (['world_sandbox', 'rpg_gm_engine', 'cast_hub'].includes(sess.intake.cardFormat)) {
+                        sess.intake.cardFormat = 'dossier_19';
+                    }
+                    if (sess.intake.greetingStyle === 'rpg_hud') sess.intake.greetingStyle = 'fanfic';
+                    if (sess.intake.greetingPov === 'second_gm') sess.intake.greetingPov = 'third';
                 }
             }
             saveSettings();
@@ -666,7 +731,7 @@ export function bindWindowDelegation(win) {
         if (el.dataset.storyModeSingle && sess) {
             const scope = el.dataset.storyModeSingle === 'gacha' ? 'gacha' : 'intake';
             const holder = getStoryModeTargetContainer(sess, scope);
-            const chosen = String(el.value || 'natural_story').trim() || 'natural_story';
+            const chosen = String(el.value || 'ai_free').trim() || 'ai_free';
             holder.storyModeCombo = false;
             holder.storyModes = [chosen];
             saveSettings();
@@ -911,6 +976,26 @@ export function bindWindowDelegation(win) {
             }
             return;
         }
+        if (el.id === 'nmf-tag-lib-file-upload' && el.files?.[0]) {
+            try {
+                const file = el.files[0];
+                const rawTxt = await file.text();
+                const cfg = getSettings();
+                const { nextLibrary, addedCount } = importTagsFromExternalText(rawTxt, cfg.userTagLibrary);
+                cfg.userTagLibrary = nextLibrary;
+                saveSettings();
+                notifySuccessToast(tx(
+                    `Загружено из файла: +${addedCount} новых тегов/сеттингов (всего в копилке: ${nextLibrary.length})!`,
+                    `Imported +${addedCount} new tags/settings (total in library: ${nextLibrary.length})!`,
+                ));
+                renderWindow();
+            } catch (err) {
+                notifyToast(tx('Не удалось прочитать файл тегов: ', 'Failed to read tag file: ') + err.message, true);
+            } finally {
+                el.value = '';
+            }
+            return;
+        }
         if (el.id === 'nmf-tpl-card-upload' && el.files?.[0]) {
             try {
                 const file = el.files[0];
@@ -1010,6 +1095,14 @@ export function bindWindowDelegation(win) {
             state.reqInspectorOpen = false;
             return renderWindow();
         }
+        if (e.target?.id === 'nmf-swipe-start-backdrop') {
+            state.swipeStartModalOpen = false;
+            saveSettings();
+            return renderWindow();
+        }
+        if (e.target?.id === 'nmf-reject-pop-backdrop') {
+            return;
+        }
 
         const btn = e.target.closest('[data-act]');
         if (!btn) {
@@ -1044,4 +1137,17 @@ export function bindWindowDelegation(win) {
             if (needsLock) inFlightAsyncActs.delete(act);
         }
     });
+
+    win.addEventListener('toggle', (e) => {
+        const det = e.target;
+        if (!det || det.tagName !== 'DETAILS') return;
+        if (det.dataset?.tagSpoiler) {
+            if (!state.openTagSpoilers) state.openTagSpoilers = {};
+            state.openTagSpoilers[det.dataset.tagSpoiler] = Boolean(det.open);
+        } else if (det.dataset?.intakeCoreSpoiler) {
+            state.intakeCoreSpoilerOpen = Boolean(det.open);
+        } else if (det.dataset?.gachaCoreSpoiler) {
+            state.gachaCoreSpoilerOpen = Boolean(det.open);
+        }
+    }, true);
 }

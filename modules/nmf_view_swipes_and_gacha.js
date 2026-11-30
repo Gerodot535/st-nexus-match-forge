@@ -1,15 +1,15 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     hasPhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     isEn,
     tx,
     getThemeUnpackCopy,
     getRarityLabel,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     SACRIFICE_FAIL_CHANCE_OPTIONS,
     GACHA_LUCK_OPTIONS,
@@ -26,15 +26,15 @@ import {
     createDefaultSession,
     parseGachaPlusTags,
     computeSacrificeWishGain,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     detectImageExtensions,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -58,19 +58,18 @@ import {
     renderStarsRowHtml,
     formatRemainingMs,
     syncGachaWallClockCooldown,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx1qkfu4';
+    renderExpandableTextareaHtml,
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
 import {
     renderArtSyncTogglesBlock,
     isSessionStoryQuestionnaireFilled,
     consolidateLegacyStoryIntakeFields,
     renderStoryDynamicFieldHtml,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx1qkfu4';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx22gzt1';
 
 export function renderFilterSummaryBanner(sess) {
     const it = sess.intake;
-    const effectiveOriginKey = it.cardFormat === 'rpg_gm_engine'
-        ? 'rpg_gm'
-        : (it.cardFormat === 'world_sandbox' ? 'world_sandbox' : it.originType);
+    const effectiveOriginKey = it.originType || 'oc';
     const originShort = {
         oc: 'Персонаж OC',
         canon: 'Канон',
@@ -176,61 +175,116 @@ export function renderGachaPrefsSheetModal(sess) {
                         )}</span>
                     </div>
 
-                    <div class="nmf-field">
-                        <label class="nmf-label">${esc(tx('Кого призываем в Баннере?', 'Who are we summoning in the Banner?'))}</label>
-                        <select class="nmf-select" data-gacha-pref="targetType" ${sess.frozen ? 'disabled' : ''}>
-                            ${GACHA_TARGET_OPTIONS.map((opt) => `<option value="${esc(opt.id)}" ${wp.targetType === opt.id ? 'selected' : ''}>${esc(opt.label)}</option>`).join('')}
-                        </select>
-                    </div>
+                    <details class="nmf-spoiler" data-gacha-core-spoiler="1" ${state.gachaCoreSpoilerOpen ? 'open' : ''}>
+                        <summary>
+                            <span>${esc(tx('Кого призываем, пол и рейтинг', 'Summon Target, Gender & Rating'))} · <strong style="color:var(--nmf-accent);font-weight:600">${esc(wp.targetType || 'oc')} · ${esc((wp.rating || 'mature').toUpperCase())}</strong></span>
+                            ${NMF_ICONS.chevronDown}
+                        </summary>
+                        <div class="nmf-spoiler-body">
+                            <div class="nmf-field">
+                                <label class="nmf-label">${esc(tx('Кого призываем в Баннере?', 'Who are we summoning in the Banner?'))}</label>
+                                <select class="nmf-select" data-gacha-pref="targetType" ${sess.frozen ? 'disabled' : ''}>
+                                    ${GACHA_TARGET_OPTIONS.map((opt) => `<option value="${esc(opt.id)}" ${wp.targetType === opt.id ? 'selected' : ''}>${esc(opt.label)}</option>`).join('')}
+                                </select>
+                            </div>
+
+                            <div class="nmf-grid-2-compact">
+                                <div class="nmf-field">
+                                    <label class="nmf-label">${esc(tx('Ваш пол (Игрок)', 'Your Gender (Player)'))}</label>
+                                    <select class="nmf-select" data-gacha-pref="userGender" ${sess.frozen ? 'disabled' : ''}>
+                                        ${USER_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(wp.userGender || 'any') === g.id ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
+                                    </select>
+                                    ${wp.userGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-gacha-pref="userGenderCustom" value="${esc(wp.userGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Type custom gender...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
+                                </div>
+                                <div class="nmf-field">
+                                    <label class="nmf-label">${esc(tx('Пол в Призыве', 'Summoned Gender'))}</label>
+                                    <select class="nmf-select" data-gacha-pref="targetGender" ${sess.frozen ? 'disabled' : ''}>
+                                        ${TARGET_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(wp.targetGender || 'any') === g.id ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
+                                    </select>
+                                    ${wp.targetGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-gacha-pref="targetGenderCustom" value="${esc(wp.targetGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Type custom gender...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
+                                </div>
+                            </div>
+
+                            <div class="nmf-field">
+                                <label class="nmf-label">${esc(tx('Рейтинг Гачи', 'Gacha Rating'))}</label>
+                                <select class="nmf-select" data-gacha-pref="rating" ${sess.frozen ? 'disabled' : ''}>
+                                    ${RATING_OPTIONS.map((r) => `<option value="${r.id}" ${wp.rating === r.id ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
+                                </select>
+                            </div>
+
+                            ${ratingObj?.warn ? `
+                            <div class="nmf-warn-box" style="font-size:11px">
+                                ${NMF_ICONS.warn}
+                                <span>${esc(ratingObj.warn)}</span>
+                            </div>` : ''}
+
+                            ${renderStoryDynamicFieldHtml(sess, getSettings(), { scope: 'gacha' })}
+                        </div>
+                    </details>
 
                     <div class="nmf-field">
                         <label class="nmf-label">${esc(tx('Вселенная / Сеттинг для Гачи (необязательно)', 'Universe / Setting for Gacha (Optional)'))}</label>
-                        <input type="text" class="nmf-input" data-gacha-pref="fandomOrWorld" value="${esc(wp.fandomOrWorld || '')}" placeholder="${esc(tx('Пусто = любой мир чисто по вашим «+» тегам...', 'Blank = any setting purely from your "+" tags...'))}" ${sess.frozen ? 'disabled' : ''}/>
+                        ${renderExpandableTextareaHtml({
+                            dataAttr: 'data-gacha-pref="fandomOrWorld"',
+                            value: wp.fandomOrWorld || '',
+                            placeholder: tx('Пусто = любой мир чисто по вашим «+» тегам, либо опишите сеттинг...', 'Blank = any setting from your "+" tags, or describe setting...'),
+                            minHeight: 54,
+                            disabled: sess.frozen,
+                            fsKind: 'gachaPref',
+                            fsField: 'fandomOrWorld',
+                            fsTitle: tx('Вселенная / Сеттинг для Гачи', 'Universe / Setting for Gacha'),
+                        })}
+                        ${renderTagAssistBoxHtml({
+                            targetKey: 'gachaPref_fandomOrWorld',
+                            category: 'setting',
+                            currentValue: wp.fandomOrWorld || '',
+                            separator: ', ',
+                            sess,
+                            cfg: getSettings(),
+                            collapsible: true,
+                            spoilerLabelRu: 'Подборка сеттингов и эпох (380+)',
+                            spoilerLabelEn: 'Setting & Era Ideas (380+)',
+                        })}
                     </div>
-
-                    <div class="nmf-grid-2-compact">
-                        <div class="nmf-field">
-                            <label class="nmf-label">${esc(tx('Ваш пол (Игрок)', 'Your Gender (Player)'))}</label>
-                            <select class="nmf-select" data-gacha-pref="userGender" ${sess.frozen ? 'disabled' : ''}>
-                                ${USER_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(wp.userGender || 'any') === g.id ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
-                            </select>
-                            ${wp.userGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-gacha-pref="userGenderCustom" value="${esc(wp.userGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Type custom gender...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
-                        </div>
-                        <div class="nmf-field">
-                            <label class="nmf-label">${esc(tx('Пол в Призыве', 'Summoned Gender'))}</label>
-                            <select class="nmf-select" data-gacha-pref="targetGender" ${sess.frozen ? 'disabled' : ''}>
-                                ${TARGET_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(wp.targetGender || 'any') === g.id ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
-                            </select>
-                            ${wp.targetGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-gacha-pref="targetGenderCustom" value="${esc(wp.targetGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Type custom gender...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
-                        </div>
-                    </div>
-
-                    <div class="nmf-field">
-                        <label class="nmf-label">${esc(tx('Рейтинг Гачи', 'Gacha Rating'))}</label>
-                        <select class="nmf-select" data-gacha-pref="rating" ${sess.frozen ? 'disabled' : ''}>
-                            ${RATING_OPTIONS.map((r) => `<option value="${r.id}" ${wp.rating === r.id ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
-                        </select>
-                    </div>
-
-                    ${ratingObj?.warn ? `
-                    <div class="nmf-warn-box" style="font-size:11px">
-                        ${NMF_ICONS.warn}
-                        <span>${esc(ratingObj.warn)}</span>
-                    </div>` : ''}
-
-                    ${renderStoryDynamicFieldHtml(sess, getSettings(), { scope: 'gacha' })}
 
                     <div class="nmf-field">
                         <label class="nmf-label">${esc(tx('Особые пожелания к призыву (необязательно)', 'Special Summon Wishes (Optional)'))}</label>
-                        <textarea class="nmf-textarea" style="min-height:72px" data-gacha-pref="wishesNote" placeholder="${esc(tx('Оставьте пустым для большей рандомизации или укажите желаемый вайб...', 'Leave blank for higher randomization or add desired vibe/details...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(wp.wishesNote || '')}</textarea>
+                        ${renderExpandableTextareaHtml({
+                            dataAttr: 'data-gacha-pref="wishesNote"',
+                            value: wp.wishesNote || '',
+                            placeholder: tx('Оставьте пустым для максимальной рандомизации или опишите желаемый вайб...', 'Leave blank for higher randomization or add desired vibe/details...'),
+                            minHeight: 68,
+                            disabled: sess.frozen,
+                            fsKind: 'gachaPref',
+                            fsField: 'wishesNote',
+                            fsTitle: tx('Особые пожелания к призыву Гачи', 'Special Gacha Summon Wishes'),
+                        })}
                     </div>
 
                     <div class="nmf-field">
                         <label class="nmf-label">${esc(tx('Запреты Баннера (чего точно НЕ должно выпасть)', 'Banner Hard Bans (strictly avoid)'))}</label>
-                        <input type="text" class="nmf-input" data-gacha-pref="hardBans" value="${esc(wp.hardBans || '')}" placeholder="${esc(tx('Через запятую всё, что исключить в Гаче...', 'Comma-separated items to exclude in Gacha...'))}" ${sess.frozen ? 'disabled' : ''}/>
+                        ${renderExpandableTextareaHtml({
+                            dataAttr: 'data-gacha-pref="hardBans"',
+                            value: wp.hardBans || '',
+                            placeholder: tx('Напишите своими словами или тегами всё, что исключить в Гаче...', 'Write in free text or tags items to exclude in Gacha...'),
+                            minHeight: 52,
+                            disabled: sess.frozen,
+                            fsKind: 'gachaPref',
+                            fsField: 'hardBans',
+                            fsTitle: tx('Запреты Баннера Гачи', 'Gacha Banner Hard Bans'),
+                        })}
+                        ${renderTagAssistBoxHtml({
+                            targetKey: 'gachaPref_hardBans',
+                            category: 'ban',
+                            currentValue: wp.hardBans || '',
+                            separator: ', ',
+                            sess,
+                            cfg: getSettings(),
+                            collapsible: true,
+                            spoilerLabelRu: 'Подборка стоп-слов для Баннера',
+                            spoilerLabelEn: 'Common Banner Ban Ideas',
+                        })}
                     </div>
-
-                    ${renderArtSyncTogglesBlock(sess, getSettings(), { context: 'gacha' })}
                 </div>
             </div>
             <div class="nmf-sheet-foot" style="justify-content:space-between;gap:8px">
@@ -535,58 +589,115 @@ export function renderGachaSummonSubScreen(sess) {
                 </div>
 
                 <div class="nmf-sub-group">
-                    <div class="nmf-field">
-                        <label class="nmf-label">${esc(tx('Кого призываем в Баннере', 'Who to Summon'))}</label>
-                        <select class="nmf-select" data-gacha-pref="targetType" ${sess.frozen ? 'disabled' : ''}>
-                            ${GACHA_TARGET_OPTIONS.map((opt) => `<option value="${esc(opt.id)}" ${wp.targetType === opt.id ? 'selected' : ''}>${esc(opt.label)}</option>`).join('')}
-                        </select>
-                    </div>
+                    <details class="nmf-spoiler" data-gacha-core-spoiler="1" ${state.gachaCoreSpoilerOpen ? 'open' : ''}>
+                        <summary>
+                            <span>${esc(tx('Кого призываем, пол и рейтинг', 'Summon Target, Gender & Rating'))} · <strong style="color:var(--nmf-accent);font-weight:600">${esc(wp.targetType || 'oc')} · ${esc((wp.rating || 'mature').toUpperCase())}</strong></span>
+                            ${NMF_ICONS.chevronDown}
+                        </summary>
+                        <div class="nmf-spoiler-body">
+                            <div class="nmf-field">
+                                <label class="nmf-label">${esc(tx('Кого призываем в Баннере', 'Who to Summon'))}</label>
+                                <select class="nmf-select" data-gacha-pref="targetType" ${sess.frozen ? 'disabled' : ''}>
+                                    ${GACHA_TARGET_OPTIONS.map((opt) => `<option value="${esc(opt.id)}" ${wp.targetType === opt.id ? 'selected' : ''}>${esc(opt.label)}</option>`).join('')}
+                                </select>
+                            </div>
+
+                            <div class="nmf-grid-2-compact">
+                                <div class="nmf-field">
+                                    <label class="nmf-label">${esc(tx('Ваш пол (Игрок)', 'Your Gender'))}</label>
+                                    <select class="nmf-select" data-gacha-pref="userGender" ${sess.frozen ? 'disabled' : ''}>
+                                        ${USER_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(wp.userGender || 'any') === g.id ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
+                                    </select>
+                                    ${wp.userGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-gacha-pref="userGenderCustom" value="${esc(wp.userGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Custom...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
+                                </div>
+                                <div class="nmf-field">
+                                    <label class="nmf-label">${esc(tx('Пол героя в призыве', 'Summoned Gender'))}</label>
+                                    <select class="nmf-select" data-gacha-pref="targetGender" ${sess.frozen ? 'disabled' : ''}>
+                                        ${TARGET_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(wp.targetGender || 'any') === g.id ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
+                                    </select>
+                                    ${wp.targetGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-gacha-pref="targetGenderCustom" value="${esc(wp.targetGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Custom...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
+                                </div>
+                            </div>
+
+                            <div class="nmf-field">
+                                <label class="nmf-label">${esc(tx('Рейтинг Гачи', 'Gacha Rating'))}</label>
+                                <select class="nmf-select" data-gacha-pref="rating" ${sess.frozen ? 'disabled' : ''}>
+                                    ${RATING_OPTIONS.map((r) => `<option value="${r.id}" ${wp.rating === r.id ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
+                                </select>
+                            </div>
+
+                            ${ratingObj?.warn ? `
+                            <div class="nmf-warn-box" style="font-size:11px">
+                                ${NMF_ICONS.warn}
+                                <span>${esc(ratingObj.warn)}</span>
+                            </div>` : ''}
+
+                            ${renderStoryDynamicFieldHtml(sess, getSettings(), { scope: 'gacha' })}
+                        </div>
+                    </details>
 
                     <div class="nmf-field">
                         <label class="nmf-label">${esc(tx('Вселенная или сеттинг (необязательно)', 'Universe or Setting (Optional)'))}</label>
-                        <input type="text" class="nmf-input" data-gacha-pref="fandomOrWorld" value="${esc(wp.fandomOrWorld || '')}" placeholder="${esc(tx('Пусто = любой мир чисто по вашим тегам...', 'Blank = any setting from your tags...'))}" ${sess.frozen ? 'disabled' : ''}/>
+                        ${renderExpandableTextareaHtml({
+                            dataAttr: 'data-gacha-pref="fandomOrWorld"',
+                            value: wp.fandomOrWorld || '',
+                            placeholder: tx('Пусто = любой мир чисто по вашим тегам, либо опишите сеттинг...', 'Blank = any setting from your tags, or describe setting...'),
+                            minHeight: 52,
+                            disabled: sess.frozen,
+                            fsKind: 'gachaPref',
+                            fsField: 'fandomOrWorld',
+                            fsTitle: tx('Вселенная или сеттинг Гачи', 'Universe or Setting for Gacha'),
+                        })}
+                        ${renderTagAssistBoxHtml({
+                            targetKey: 'gachaPref_fandomOrWorld',
+                            category: 'setting',
+                            currentValue: wp.fandomOrWorld || '',
+                            separator: ', ',
+                            sess,
+                            cfg,
+                            collapsible: true,
+                            spoilerLabelRu: 'Подборка сеттингов и эпох (380+)',
+                            spoilerLabelEn: 'Setting & Era Ideas (380+)',
+                        })}
                     </div>
-
-                    <div class="nmf-grid-2-compact">
-                        <div class="nmf-field">
-                            <label class="nmf-label">${esc(tx('Ваш пол (Игрок)', 'Your Gender'))}</label>
-                            <select class="nmf-select" data-gacha-pref="userGender" ${sess.frozen ? 'disabled' : ''}>
-                                ${USER_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(wp.userGender || 'any') === g.id ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
-                            </select>
-                            ${wp.userGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-gacha-pref="userGenderCustom" value="${esc(wp.userGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Custom...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
-                        </div>
-                        <div class="nmf-field">
-                            <label class="nmf-label">${esc(tx('Пол героя в призыве', 'Summoned Gender'))}</label>
-                            <select class="nmf-select" data-gacha-pref="targetGender" ${sess.frozen ? 'disabled' : ''}>
-                                ${TARGET_GENDER_OPTIONS.map((g) => `<option value="${g.id}" ${(wp.targetGender || 'any') === g.id ? 'selected' : ''}>${esc(g.label)}</option>`).join('')}
-                            </select>
-                            ${wp.targetGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-gacha-pref="targetGenderCustom" value="${esc(wp.targetGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Custom...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
-                        </div>
-                    </div>
-
-                    <div class="nmf-field">
-                        <label class="nmf-label">${esc(tx('Рейтинг Гачи', 'Gacha Rating'))}</label>
-                        <select class="nmf-select" data-gacha-pref="rating" ${sess.frozen ? 'disabled' : ''}>
-                            ${RATING_OPTIONS.map((r) => `<option value="${r.id}" ${wp.rating === r.id ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
-                        </select>
-                    </div>
-
-                    ${ratingObj?.warn ? `
-                    <div class="nmf-warn-box" style="font-size:11px">
-                        ${NMF_ICONS.warn}
-                        <span>${esc(ratingObj.warn)}</span>
-                    </div>` : ''}
-
-                    ${renderStoryDynamicFieldHtml(sess, getSettings(), { scope: 'gacha' })}
 
                     <div class="nmf-field">
                         <label class="nmf-label">${esc(tx('Особые пожелания к призыву (необязательно)', 'Special Wishes (Optional)'))}</label>
-                        <textarea class="nmf-textarea" style="min-height:62px" data-gacha-pref="wishesNote" placeholder="${esc(tx('Оставьте пустым для большей рандомизации или добавьте штрих...', 'Leave blank for higher randomness or add a note...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(wp.wishesNote || '')}</textarea>
+                        ${renderExpandableTextareaHtml({
+                            dataAttr: 'data-gacha-pref="wishesNote"',
+                            value: wp.wishesNote || '',
+                            placeholder: tx('Оставьте пустым для большей рандомизации или добавьте штрих...', 'Leave blank for higher randomness or add a note...'),
+                            minHeight: 62,
+                            disabled: sess.frozen,
+                            fsKind: 'gachaPref',
+                            fsField: 'wishesNote',
+                            fsTitle: tx('Особые пожелания к призыву', 'Special Summon Wishes'),
+                        })}
                     </div>
 
                     <div class="nmf-field">
                         <label class="nmf-label">${esc(tx('Запреты Баннера (чего не должно выпадать)', 'Banner Hard Bans'))}</label>
-                        <input type="text" class="nmf-input" data-gacha-pref="hardBans" value="${esc(wp.hardBans || '')}" placeholder="${esc(tx('Через запятую всё, что исключить...', 'Comma-separated exclusions...'))}" ${sess.frozen ? 'disabled' : ''}/>
+                        ${renderExpandableTextareaHtml({
+                            dataAttr: 'data-gacha-pref="hardBans"',
+                            value: wp.hardBans || '',
+                            placeholder: tx('Напишите своими словами или тегами всё, что исключить...', 'Write in free text or tags exclusions...'),
+                            minHeight: 50,
+                            disabled: sess.frozen,
+                            fsKind: 'gachaPref',
+                            fsField: 'hardBans',
+                            fsTitle: tx('Запреты Баннера Гачи', 'Gacha Banner Hard Bans'),
+                        })}
+                        ${renderTagAssistBoxHtml({
+                            targetKey: 'gachaPref_hardBans',
+                            category: 'ban',
+                            currentValue: wp.hardBans || '',
+                            separator: ', ',
+                            sess,
+                            cfg,
+                            collapsible: true,
+                            spoilerLabelRu: 'Подборка стоп-слов для Баннера',
+                            spoilerLabelEn: 'Common Banner Ban Ideas',
+                        })}
                     </div>
 
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
@@ -616,9 +727,17 @@ export function renderGachaSummonSubScreen(sess) {
                     <div class="nmf-toggle-line" data-act="toggle-gacha-same-names">
                         <div class="nmf-toggle-copy">
                             <strong>${esc(tx('Разрешить одинаковые имена (вариации одного героя)', 'Allow Same Names (Character Variations)'))}</strong>
-                            <small>${esc(tx('Включите, если призываете разные образы одного канона или персонажа (выкл. по умолчанию)', 'Enable to summon multiple versions of the same named character (off by default)'))}</small>
+                            <small>${esc(tx('Включите, чтобы искать одного конкретного героя (например, из разных вселенных)', 'Enable to summon multiple versions of the same named character'))}</small>
                         </div>
                         <div class="nmf-switch ${gc.allowSameNames ? 'nmf-on' : ''}"></div>
+                    </div>
+
+                    <div class="nmf-toggle-line" data-act="toggle-gacha-same-archetypes">
+                        <div class="nmf-toggle-copy">
+                            <strong>${esc(tx('Разрешить одинаковые архетипы (повтор ролей)', 'Allow Same Archetypes (Role Repeats)'))}</strong>
+                            <small>${esc(tx('Когда выключено — ИИ каждый раз берёт новое амплуа и вселенную даже для одного имени', 'When off — AI picks fresh roles & AU concepts every pull even for the same name'))}</small>
+                        </div>
+                        <div class="nmf-switch ${Boolean(gc.allowSameArchetypes) ? 'nmf-on' : ''}"></div>
                     </div>
 
                     <div class="nmf-toggle-line" data-act="toggle-gacha-timer-cfg">
@@ -724,8 +843,23 @@ export function renderGachaSummonSubScreen(sess) {
                 <span>${esc(tx('Формула призыва (3–10 тегов через «+» или запятую)', 'Summon Formula (3-10 tags separated by "+" or comma)'))}</span>
                 <span id="nmf-gacha-tag-counter" style="color:${validFormula ? 'var(--nmf-accent)' : 'var(--nmf-accent-2)'}">${plusTags.length} / 10</span>
             </label>
-            <textarea class="nmf-textarea" id="nmf-gacha-tags-textarea" style="min-height:64px" data-gacha="tagsInput" placeholder="${esc(tx('Начните вводить слово или нажимайте идеи тегов ниже...', 'Start typing a word or tap tag ideas below...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(gc.tagsInput || '')}</textarea>
-            ${renderTagAssistBoxHtml({ targetKey: 'gacha_tagsInput', category: 'vibe', currentValue: gc.tagsInput || '', separator: ' + ', sess, cfg })}
+            <div class="nmf-field-box-wrap">
+                <textarea class="nmf-textarea" id="nmf-gacha-tags-textarea" style="min-height:64px" data-gacha="tagsInput" placeholder="${esc(tx('Начните вводить слово или откройте идеи тегов ниже...', 'Start typing a word or open tag ideas below...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(gc.tagsInput || '')}</textarea>
+                <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="gacha" data-fs-field="tagsInput" data-fs-title="${esc(tx('Формула призыва Гачи (3–10 тегов)', 'Gacha Summon Formula (3-10 tags)'))}" data-fs-ph="${esc(tx('Теги через «+» или запятую...', 'Tags separated by + or comma...'))}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">
+                    ${NMF_ICONS.expandField}
+                </button>
+            </div>
+            ${renderTagAssistBoxHtml({
+                targetKey: 'gacha_tagsInput',
+                category: 'vibe',
+                currentValue: gc.tagsInput || '',
+                separator: ' + ',
+                sess,
+                cfg,
+                collapsible: true,
+                spoilerLabelRu: 'Идеи тегов для Молитвы',
+                spoilerLabelEn: 'Summon Tag Ideas',
+            })}
         </div>
 
         <div class="nmf-chip-wrap" id="nmf-gacha-live-chips">
@@ -928,9 +1062,11 @@ export function renderWishRevealOverlay(sess) {
 // 1. SWIPE DECK & GACHA WISH SCREEN
 export function renderSwipeTab(sess) {
     const isGachaMode = state.discoverSubMode === 'gacha';
+    const batchBadge = Number(sess?.tinder?.batchSize) || 1;
     const rightRoomTools = isGachaMode
         ? `<button type="button" class="nmf-chip" data-act="open-gacha-collection-tab">${NMF_ICONS.alchemy} <span>${esc(tx('Коллекция и Алтарь', 'Collection & Altar'))} (${(sess.gacha?.collection || []).length})</span></button>`
-        : `<button type="button" class="nmf-chip" data-act="open-intake-sheet">${NMF_ICONS.sliders} <span>${esc(tx('Анкета', 'Questionnaire'))}</span></button>
+        : `<button type="button" class="nmf-chip" data-act="open-swipe-start-modal" title="${esc(tx('Настройки пачки и выход из поиска', 'Batch settings & exit search'))}">${NMF_ICONS.gear} <span>×${batchBadge}</span></button>
+           <button type="button" class="nmf-chip" data-act="open-intake-sheet">${NMF_ICONS.sliders} <span>${esc(tx('Анкета', 'Questionnaire'))}</span></button>
            <button type="button" class="nmf-chip" data-act="open-passed-archive">${NMF_ICONS.undo} <span>${esc(tx('Мимо', 'Passed'))} (${(sess.tinder?.passed || []).length})</span></button>`;
 
     const modeSwitchBar = renderStudioRoomBar(
@@ -953,7 +1089,6 @@ export function renderSwipeTab(sess) {
     const current = td.queue[0] || null;
     const currentAvatarUrl = resolveEntityDisplayUrl(current);
     const hasNext = td.queue.length > 1;
-    const lastRejected = td.lastDislikedCandidate;
     const isArtLoading = current ? state.loadingArtIds.has(current.id) : false;
     const artErrText = current ? (state.artErrors.get(current.id) || '') : '';
     const worldMode = isWorldOrRpgMode(sess.intake);
@@ -961,91 +1096,6 @@ export function renderSwipeTab(sess) {
 
     return `
     ${modeSwitchBar}
-
-    ${(!storyFilled && current) ? `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--nmf-border);border-radius:var(--nmf-radius);background:var(--nmf-surface-2)">
-        <span style="font-size:11.5px;color:var(--nmf-text-muted);line-height:1.35">${esc(tx('Сюжетная анкета пуста — заполните её, чтобы Свайпы подбирали героев под ваш сеттинг и вайб.', 'Story Questionnaire is empty — fill it so Swipes match your setting & vibe.'))}</span>
-        <button type="button" class="nmf-btn-secondary" style="height:28px;padding:0 10px;font-size:11px;flex-shrink:0" data-act="open-intake-sheet">${NMF_ICONS.sliders} ${esc(tx('Анкета', 'Fill'))}</button>
-    </div>` : ''}
-
-    <details class="nmf-spoiler" ${state.swipeControlsOpen ? 'open' : ''}>
-        <summary><span>${esc(tx(`Параметры колоды (×${Number(td.batchSize) || 1}${td.autoRefillDeck ? ' · Автозапуск' : ''}${td.allowSameNames ? ' · Повтор имён' : ''})`, `Deck Settings (×${Number(td.batchSize) || 1}${td.autoRefillDeck ? ' · Auto-Refill' : ''}${td.allowSameNames ? ' · Same Names' : ''})`))}</span>${NMF_ICONS.chevronDown}</summary>
-        <div class="nmf-spoiler-body">
-            <div class="nmf-field">
-                <label class="nmf-label">${esc(tx('Разовый акцент на следующий подбор (необязательно)', 'Optional Focus for Next Batch'))}</label>
-                <input type="text" class="nmf-input" data-tinder="promptHint" value="${esc(td.promptHint)}" placeholder="${esc(worldMode ? tx('Уточнение к следующему подбору...', 'Optional focus for next batch...') : tx('Имя или деталь на следующий подбор (основное — в Анкете)...', 'Optional name/detail for next batch...'))}" ${sess.frozen ? 'disabled' : ''}/>
-            </div>
-
-            <div class="nmf-field">
-                <label class="nmf-label">${esc(tx('Сколько анкет делать разом', 'Batch Size per Search'))}</label>
-                <select class="nmf-select" data-tinder="batchSize" ${sess.frozen ? 'disabled' : ''}>
-                    <option value="1" ${Number(td.batchSize) === 1 ? 'selected' : ''}>${esc(tx('По 1 анкете', '1 Dossier'))}</option>
-                    <option value="3" ${Number(td.batchSize) === 3 ? 'selected' : ''}>${esc(tx('Пачкой по 3 анкеты', 'Batch of 3 Dossiers'))}</option>
-                    <option value="5" ${Number(td.batchSize) === 5 ? 'selected' : ''}>${esc(tx('Пачкой по 5 анкет сразу', 'Batch of 5 Dossiers'))}</option>
-                </select>
-            </div>
-
-            <div class="nmf-toggle-line" data-act="toggle-swipe-auto-refill">
-                <div class="nmf-toggle-copy">
-                    <strong>${esc(tx('Автозапуск новой пачки (бесконечная лента)', 'Auto-Launch Next Batch (Endless Deck)'))}</strong>
-                    <small>${esc(tx('Когда вы долистаете текущую пачку до конца, следующая запустится сама (выкл. по умолчанию)', 'Once you finish swiping the current batch, the next batch starts automatically (off by default)'))}</small>
-                </div>
-                <div class="nmf-switch ${td.autoRefillDeck ? 'nmf-on' : ''}"></div>
-            </div>
-
-            <div class="nmf-toggle-line" data-act="toggle-swipe-same-names">
-                <div class="nmf-toggle-copy">
-                    <strong>${esc(tx('Разрешить одинаковые имена (вариации одного героя)', 'Allow Same Names (Character Variations)'))}</strong>
-                    <small>${esc(tx('Включите, чтобы получать разные версии одного конкретного персонажа (выкл. по умолчанию)', 'Enable to generate different versions of one specific character (off by default)'))}</small>
-                </div>
-                <div class="nmf-switch ${td.allowSameNames ? 'nmf-on' : ''}"></div>
-            </div>
-
-            <div class="nmf-toggle-line" data-act="toggle-swipe-anti-matches">
-                <div class="nmf-toggle-copy">
-                    <strong>${esc(tx('Отправлять отклонённые анти-мэтчи', 'Send Skipped Anti-Matches'))}</strong>
-                    <small>${esc(tx('Передавать ИИ последние смахнутые влево карты (Имя, Архетип, Описание — без тегов), чтобы уводить генерацию в свежее русло (выкл. по умолчанию)', 'Include recent left-swiped cards (Name, Archetype, Description — no tags) so AI steers toward fresh concepts (off by default)'))}</small>
-                </div>
-                <div class="nmf-switch ${td.sendPassedAntiMatches ? 'nmf-on' : ''}"></div>
-            </div>
-
-            ${td.sendPassedAntiMatches ? `
-            <div class="nmf-field" style="margin:0">
-                <label class="nmf-label">${esc(tx(`Сколько последних анти-мэтчей отправлять (в отклонённых сейчас: ${(td.passed || []).length})`, `Recent skipped anti-matches to send (skipped in session: ${(td.passed || []).length})`))}</label>
-                <select class="nmf-select" data-tinder="passedAntiMatchesCount" ${sess.frozen ? 'disabled' : ''}>
-                    ${[3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<option value="${n}" ${(Number(td.passedAntiMatchesCount) || 3) === n ? 'selected' : ''}>${esc(n === 3 ? tx('Последние 3 карточки (по умолчанию)', 'Last 3 cards (default)') : tx(`Последние ${n} карточек`, `Last ${n} cards`))}</option>`).join('')}
-                </select>
-            </div>` : ''}
-
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:2px;flex-wrap:wrap">
-                <span style="font-size:11px;color:var(--nmf-text-muted);line-height:1.35">${esc(tx('Сеттинг, сюжет, тропы и единый Стоп-лист настраиваются в Анкете.', 'Setting, story, tropes, and Ban list live in the Questionnaire.'))}</span>
-                <div style="display:inline-flex;gap:6px">
-                    <button type="button" class="nmf-btn-secondary" style="height:29px;padding:0 10px;font-size:11px" data-act="open-intake-sheet">${NMF_ICONS.sliders} ${esc(tx('Анкета', 'Questionnaire'))}</button>
-                    ${current ? `<button type="button" class="nmf-btn-primary" style="height:29px;padding:0 10px;font-size:11px" data-act="gen-tinder" ${state.busy || sess.frozen ? 'disabled' : ''}>${NMF_ICONS.spark} ${esc(tx('Ещё пачку', 'Add Batch'))}</button>` : ''}
-                </div>
-            </div>
-        </div>
-    </details>
-
-    ${lastRejected ? `
-    <div class="nmf-feedback-pop">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
-            <span style="font-size:11.5px;font-weight:700;color:#ff8fa0">${esc(tx(`«${lastRejected.name}» в Архиве «Мимо». Добавить анти-тег в Стоп-лист:`, `"${lastRejected.name}" moved to Passed. Toggle tag in Ban list:`))}</span>
-            <div style="display:flex;gap:4px">
-                <button type="button" class="nmf-chip" data-act="undo-last-pass">${NMF_ICONS.undo} ${esc(tx('Вернуть', 'Undo'))}</button>
-                <button type="button" class="nmf-chip" data-act="dismiss-reject-pop">${esc(tx('Скрыть', 'Hide'))}</button>
-            </div>
-        </div>
-        <div class="nmf-chip-wrap">
-            ${(lastRejected.tags || []).map((tg) => {
-                const banned = hasPhraseInCommaField(sess.intake?.hardBans || '', tg);
-                return `
-                <button type="button" class="nmf-chip ${banned ? 'nmf-ban' : ''}" data-act="quick-ban-tag" data-tag="${esc(tg)}">
-                    ${banned ? '× ' : '- '}${esc(tg)}
-                </button>`;
-            }).join('')}
-        </div>
-    </div>` : ''}
 
     ${current ? `
     <div class="nmf-deck-stage">
@@ -1062,7 +1112,10 @@ export function renderSwipeTab(sess) {
                 ${fSpec.src ? `<img class="nmf-hero-photo${fSpec.isReal ? consumeFreshArtClass(current.id) : ''}" src="${esc(fSpec.src)}" alt="Portrait"/>` : `<div style="font-family:var(--nmf-font-mono);font-size:11px;color:var(--nmf-accent)">${esc(tx('РЕНДЕР АРТА...', 'RENDERING ART...'))}</div>`}
                 ${fSpec.isReal ? renderSealedArtVeilHtml(current.id) : ''}
                 <div class="nmf-hero-topbadges">
-                    <span class="nmf-match-badge">${Number(current.compatibility) || 91}% MATCH</span>
+                    <div style="display:inline-flex;align-items:center;gap:5px">
+                        <span class="nmf-match-badge">${Number(current.compatibility) || 91}% MATCH</span>
+                        ${td.queue.length > 1 ? `<span class="nmf-match-badge" style="opacity:0.88">${esc(tx(`Ещё ${td.queue.length}`, `${td.queue.length} left`))}</span>` : ''}
+                    </div>
                     <div class="nmf-hero-art-menu-wrap">
                         ${isArtLoading ? `<button type="button" class="nmf-art-chip-btn" style="border-color:#ff6b86;color:#ff8fa0" data-act="stop-cand-art" data-id="${esc(current.id)}">${esc(tx('Стоп', 'Stop'))}</button>` : ''}
                         <button type="button" class="nmf-hero-art-trigger" data-act="toggle-art-overlay-menu" data-menu-key="swipe_${esc(current.id)}" title="${esc(tx('Меню карточки и фото', 'Card & photo actions'))}">
@@ -1110,22 +1163,233 @@ export function renderSwipeTab(sess) {
         <button type="button" class="nmf-dock-btn nmf-dock-nope" data-act="tinder-dislike" ${sess.frozen ? 'disabled' : ''}>${NMF_ICONS.dislike} Мимо</button>
         <button type="button" class="nmf-dock-btn nmf-dock-super" data-act="tinder-expand-now" ${state.busy || sess.frozen ? 'disabled' : ''}>${NMF_ICONS.spark} Собрать</button>
         <button type="button" class="nmf-dock-btn nmf-dock-like" data-act="tinder-like" ${sess.frozen ? 'disabled' : ''}>${NMF_ICONS.heart} В Мэтчи</button>
-    </div>` : (storyFilled ? `
-    <div class="nmf-empty-deck">
-        <div style="color:var(--nmf-accent)">${NMF_ICONS.flame}</div>
-        <div style="font-family:var(--nmf-font-title);font-size:17px;font-weight:700">${esc(worldMode ? tx('Лента миров и РПГ готова', 'World & RPG Deck Ready') : tx('Лента знакомств готова', 'Match Deck Ready'))}</div>
-        <div style="font-size:12px;color:var(--nmf-text-muted);max-width:300px;line-height:1.45">${esc(tx('Анкета настроена — можно запускать подбор кандидатов под ваш вайб.', 'Your Story Questionnaire is set — launch candidate matching whenever ready.'))}</div>
-        <div class="nmf-btn-row" style="justify-content:center;margin-top:4px">
-            <button type="button" class="nmf-btn-primary" data-act="gen-tinder" ${state.busy || sess.frozen ? 'disabled' : ''}>${NMF_ICONS.spark} ${esc(tx('Запустить подбор', 'Start Matching'))}</button>
-        </div>
     </div>` : `
     <div class="nmf-empty-deck">
-        <div style="color:var(--nmf-accent)">${NMF_ICONS.sliders}</div>
-        <div style="font-family:var(--nmf-font-title);font-size:16.5px;font-weight:700">${esc(tx('Сначала заполните Сюжетную анкету', 'Fill Out the Story Questionnaire First'))}</div>
-        <div style="font-size:12px;color:var(--nmf-text-muted);max-width:320px;line-height:1.45">${esc(tx('Свайпы работают от вашей Сюжетной анкеты: сеттинга, жанров, вашей роли и желаемых тропов. Без неё подбор пойдёт вслепую.', 'Swipes build matches from your Story Questionnaire: setting, genres, your role, and desired tropes. Without it, results will be purely random.'))}</div>
+        <div style="color:var(--nmf-accent)">${NMF_ICONS.flame}</div>
+        <div style="font-family:var(--nmf-font-title);font-size:17px;font-weight:700">${esc(worldMode ? tx('Лента миров и РПГ', 'World & RPG Match Deck') : tx('Лента знакомств', 'Character Match Deck'))}</div>
+        <div style="font-size:12px;color:var(--nmf-text-muted);max-width:310px;line-height:1.45">${esc(storyFilled
+            ? tx('Сюжетная анкета готова — выберите параметры пачки и запускайте живой поток анкет.', 'Story Questionnaire is set — configure your batch and launch the live stream.')
+            : tx('Заполните Сюжетную анкету под свой сеттинг или сразу начните случайный поиск.', 'Fill out the Story Questionnaire for your setting or jump straight into random search.'))}</div>
         <div class="nmf-btn-row" style="justify-content:center;margin-top:6px;flex-wrap:wrap">
-            <button type="button" class="nmf-btn-primary" data-act="open-intake-sheet" ${sess.frozen ? 'disabled' : ''}>${NMF_ICONS.sliders} ${esc(tx('Заполнить анкету', 'Fill Questionnaire'))}</button>
-            <button type="button" class="nmf-btn-secondary" data-act="gen-tinder" ${state.busy || sess.frozen ? 'disabled' : ''}>${NMF_ICONS.spark} ${esc(tx('Случайный подбор', 'Random Roll'))}</button>
+            ${!storyFilled ? `<button type="button" class="nmf-btn-secondary" data-act="open-intake-sheet" ${sess.frozen ? 'disabled' : ''}>${NMF_ICONS.sliders} ${esc(tx('Сюжетная анкета', 'Story Questionnaire'))}</button>` : ''}
+            <button type="button" class="nmf-btn-primary" data-act="open-swipe-start-modal" ${state.busy || sess.frozen ? 'disabled' : ''}>${NMF_ICONS.spark} ${esc(tx('Начать поиск', 'Start Search'))}</button>
         </div>
-    </div>`)}`;
+    </div>`}`;
+}
+
+export function renderSwipeStartModal(sess) {
+    if (!state.swipeStartModalOpen || !sess?.tinder) return '';
+    const td = sess.tinder;
+    const worldMode = isWorldOrRpgMode(sess.intake);
+    const hasActiveCards = Array.isArray(td.queue) && td.queue.length > 0;
+    const batchSize = [1, 3, 5].includes(Number(td.batchSize)) ? Number(td.batchSize) : 1;
+
+    return `
+    <div class="nmf-loading-overlay" id="nmf-swipe-start-backdrop" style="z-index:54">
+        <div class="nmf-pc-win" style="width:min(100%, 378px)">
+            <div class="nmf-pc-titlebar">
+                <span class="nmf-pc-title-text" style="color:var(--nmf-accent)">${esc(hasActiveCards ? tx('ПАРАМЕТРЫ ПОИСКА', 'SEARCH SETTINGS') : tx('ЗАПУСК ПОИСКА', 'START SEARCH'))}</span>
+                <div class="nmf-pc-win-btns">
+                    <button type="button" class="nmf-pc-win-btn nmf-pc-close" data-act="close-swipe-start-modal" title="${esc(tx('Закрыть', 'Close'))}">
+                        ${NMF_ICONS.close}
+                    </button>
+                </div>
+            </div>
+            <div class="nmf-pc-body" style="padding:14px;gap:10px;align-items:stretch;text-align:left">
+                <div class="nmf-toggle-line" data-act="toggle-swipe-infinite">
+                    <div class="nmf-toggle-copy">
+                        <strong>${esc(tx('Бесконечный Тиндер (по умолчанию)', 'Infinite Swipe Stream (Default)'))}</strong>
+                        <small>${esc(tx('Сразу печатать следующую карточку после Мэтча без пауз и таблиц итогов', 'Immediately generate the next profile after a Match with zero summary popups'))}</small>
+                    </div>
+                    <div class="nmf-switch ${td.infiniteMode !== false ? 'nmf-on' : ''}"></div>
+                </div>
+
+                <div class="nmf-field" style="margin:0">
+                    <label class="nmf-label">${esc(tx('Сколько карт в одной пачке', 'Cards per Batch'))}</label>
+                    <div class="nmf-seg-bar" style="grid-template-columns:repeat(3, minmax(0, 1fr))">
+                        ${[1, 3, 5].map((sz) => `
+                        <button type="button" class="nmf-seg-btn ${batchSize === sz ? 'nmf-active' : ''}" data-act="set-swipe-batch-size" data-size="${sz}" ${sess.frozen ? 'disabled' : ''}>
+                            ${esc(tx(`По ${sz}`, `${sz} ${sz === 1 ? 'Card' : 'Cards'}`))}
+                        </button>`).join('')}
+                    </div>
+                </div>
+
+                <div class="nmf-field" style="margin:0">
+                    <label class="nmf-label">${esc(tx('Пожелание к ленте (текстом или тегами, необязательно)', 'Feed Wish (free text or tags, optional)'))}</label>
+                    ${renderExpandableTextareaHtml({
+                        dataAttr: 'data-tinder="promptHint"',
+                        value: td.promptHint || '',
+                        placeholder: worldMode ? tx('Свободно опишите деталь или атмосферу...', 'Freely describe a detail or mood...') : tx('Напишите своими словами, кого хотите или чего избегать в ленте...', 'Write in your own words what you want or want to avoid...'),
+                        minHeight: 54,
+                        disabled: sess.frozen,
+                        fsKind: 'tinder',
+                        fsField: 'promptHint',
+                        fsTitle: tx('Пожелание к ленте Свайпов', 'Swipe Feed Wish'),
+                    })}
+                </div>
+
+                <div class="nmf-toggle-line" data-act="toggle-swipe-ask-reject">
+                    <div class="nmf-toggle-copy">
+                        <strong>${esc(tx('Указывать, что не зашло на «Мимо»', 'Ask What Disliked on "Pass"'))}</strong>
+                        <small>${esc(tx('Открывать быстрые стоп-слова только если в пачке были отклонённые анкеты', 'Prompt for disliked elements only when a profile was passed'))}</small>
+                    </div>
+                    <div class="nmf-switch ${td.askReasonOnPass !== false ? 'nmf-on' : ''}"></div>
+                </div>
+
+                <div class="nmf-toggle-line" data-act="toggle-swipe-anti-matches">
+                    <div class="nmf-toggle-copy">
+                        <strong>${esc(tx('Отправлять отклонённые анкеты', 'Send Skipped Profiles'))}</strong>
+                        <small>${esc(tx('Передавать ИИ последние отклонённые анкеты, чтобы он не повторял неподходящие образы', 'Pass recent skipped profiles to AI so it steers away from unwanted patterns'))}</small>
+                    </div>
+                    <div class="nmf-switch ${td.sendPassedAntiMatches !== false ? 'nmf-on' : ''}"></div>
+                </div>
+
+                ${td.sendPassedAntiMatches !== false ? `
+                <div class="nmf-field" style="margin:0">
+                    <label class="nmf-label">${esc(tx(`Сколько отклонённых анкет отправлять (в архиве: ${(td.passed || []).length})`, `Recent skipped profiles to send (in archive: ${(td.passed || []).length})`))}</label>
+                    <select class="nmf-select" data-tinder="passedAntiMatchesCount" ${sess.frozen ? 'disabled' : ''}>
+                        ${[3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<option value="${n}" ${(Number(td.passedAntiMatchesCount) || 3) === n ? 'selected' : ''}>${esc(n === 3 ? tx('Последние 3 анкеты (по умолчанию)', 'Last 3 profiles (default)') : tx(`Последние ${n} анкет`, `Last ${n} profiles`))}</option>`).join('')}
+                    </select>
+                </div>` : ''}
+
+                <div class="nmf-toggle-line" data-act="toggle-swipe-same-names">
+                    <div class="nmf-toggle-copy">
+                        <strong>${esc(tx('Одинаковые имена (вариации героя)', 'Same Names (Character Variations)'))}</strong>
+                        <small>${esc(tx('Включите, чтобы искать одного конкретного персонажа', 'Enable to search for one specific named character'))}</small>
+                    </div>
+                    <div class="nmf-switch ${td.allowSameNames ? 'nmf-on' : ''}"></div>
+                </div>
+
+                <div class="nmf-toggle-line" data-act="toggle-swipe-same-archetypes">
+                    <div class="nmf-toggle-copy">
+                        <strong>${esc(tx('Одинаковые архетипы (повтор ролей)', 'Same Archetypes (Role Repeats)'))}</strong>
+                        <small>${esc(tx('Когда выключено — каждый раз новые роли и вселенные (даже с одним именем)', 'When off — fresh roles & AU worlds every time (even with the same name)'))}</small>
+                    </div>
+                    <div class="nmf-switch ${Boolean(td.allowSameArchetypes) ? 'nmf-on' : ''}"></div>
+                </div>
+
+                <div style="display:flex;gap:7px;padding-top:4px;flex-wrap:wrap">
+                    ${hasActiveCards ? `
+                    <button type="button" class="nmf-btn-secondary" data-act="exit-swipe-search" style="height:36px;padding:0 12px;font-size:12px;flex:1">
+                        ${NMF_ICONS.close} ${esc(tx('Выйти из поиска', 'Exit Search'))}
+                    </button>
+                    <button type="button" class="nmf-btn-primary" data-act="close-swipe-start-modal" style="height:36px;padding:0 14px;font-size:12px;flex:1">
+                        ${esc(tx('Продолжить', 'Continue'))}
+                    </button>` : `
+                    <button type="button" class="nmf-btn-secondary" data-act="start-modal-open-intake" style="height:36px;padding:0 12px;font-size:12px">
+                        ${NMF_ICONS.sliders} ${esc(tx('Анкета', 'Questionnaire'))}
+                    </button>
+                    <button type="button" class="nmf-btn-primary" data-act="start-swipe-search" style="height:36px;padding:0 16px;font-size:12.5px;flex:1" ${state.busy || sess.frozen ? 'disabled' : ''}>
+                        ${NMF_ICONS.spark} ${esc(tx('Поехали', "Let's Go"))}
+                    </button>`}
+                </div>
+            </div>
+        </div>
+    </div>`;
+}
+
+export function renderSwipeRejectModal(sess) {
+    if (!state.swipeRejectModalOpen || !sess?.tinder) return '';
+    const td = sess.tinder;
+    if (Array.isArray(td.queue) && td.queue.length > 0) return '';
+
+    const batchRej = Array.isArray(state.swipeBatchRejected) && state.swipeBatchRejected.length > 0
+        ? state.swipeBatchRejected
+        : (td.lastDislikedCandidate ? [td.lastDislikedCandidate] : []);
+    const showAntiTags = (td.askReasonOnPass !== false) && batchRej.length > 0;
+
+    const seenTags = new Set();
+    const collectedTags = [];
+    for (const c of batchRej) {
+        const cTags = Array.isArray(c?.tags) && c.tags.length > 0
+            ? c.tags
+            : (c?.archetype ? [c.archetype] : []);
+        for (const rawT of cTags) {
+            const cleanT = String(rawT || '').trim();
+            if (!cleanT) continue;
+            const low = cleanT.toLowerCase();
+            if (seenTags.has(low)) continue;
+            seenTags.add(low);
+            collectedTags.push(cleanT);
+            if (collectedTags.length >= 18) break;
+        }
+        if (collectedTags.length >= 18) break;
+    }
+
+    const rejectedNames = batchRej.map((c) => `«${c.name || '...'}»`).join(', ');
+    const likedCnt = Number(state.swipeBatchLikedCount) || 0;
+
+    return `
+    <div class="nmf-loading-overlay" id="nmf-reject-pop-backdrop" style="z-index:54">
+        <div class="nmf-pc-win" style="width:min(100%, 376px)">
+            <div class="nmf-pc-titlebar">
+                <span class="nmf-pc-title-text" style="color:var(--nmf-accent)">${esc(tx('ЧТО НЕ ПОДОШЛО В АНКЕТЕ', 'WHAT TO AVOID NEXT'))}</span>
+                <div class="nmf-pc-win-btns">
+                    <button type="button" class="nmf-pc-win-btn nmf-pc-close" data-act="dismiss-reject-pop" title="${esc(tx('Закрыть', 'Close'))}">
+                        ${NMF_ICONS.close}
+                    </button>
+                </div>
+            </div>
+            <div class="nmf-pc-body" style="padding:14px;gap:10px;align-items:stretch;text-align:left">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                    <span style="font-size:12px;color:var(--nmf-text-muted)">
+                        ${esc(tx(`Отклонено: ${batchRej.length}${likedCnt > 0 ? ` · В Мэтчах: ${likedCnt}` : ''}`, `Passed: ${batchRej.length}${likedCnt > 0 ? ` · Liked: ${likedCnt}` : ''}`))}
+                    </span>
+                    ${td.lastDislikedCandidate ? `
+                    <button type="button" class="nmf-chip" data-act="undo-last-pass">
+                        ${NMF_ICONS.undo} ${esc(tx('Вернуть последнюю', 'Undo Last'))}
+                    </button>` : ''}
+                </div>
+
+                ${showAntiTags ? `
+                <div style="font-size:12.5px;line-height:1.42;color:var(--nmf-text)">
+                    <strong>${esc(rejectedNames)}</strong> — ${esc(tx('отметьте или напишите, чего избегать дальше:', 'mark or write what AI should avoid next:'))}
+                </div>
+
+                ${collectedTags.length > 0 ? `
+                <div class="nmf-chip-wrap" style="gap:5px">
+                    ${collectedTags.map((tg) => {
+                        const banned = hasPhraseInCommaField(sess.intake?.hardBans || '', tg);
+                        return `
+                        <button type="button" class="nmf-chip ${banned ? 'nmf-ban' : ''}" data-act="quick-ban-tag" data-tag="${esc(tg)}" ${sess.frozen ? 'disabled' : ''}>
+                            ${banned ? '× ' : '+ '}${esc(tg)}
+                        </button>`;
+                    }).join('')}
+                </div>` : ''}
+
+                <div style="display:flex;gap:6px;align-items:flex-end">
+                    <textarea class="nmf-textarea" data-reject-ban-draft="1" placeholder="${esc(tx('Или напишите своими словами, что не понравилось...', 'Or write in your own words what you disliked...'))}" style="flex:1;min-height:46px;font-size:12px" ${sess.frozen ? 'disabled' : ''}>${esc(state.rejectBanDraft || '')}</textarea>
+                    <button type="button" class="nmf-btn-secondary" data-act="add-reject-ban-note" style="height:36px;padding:0 11px;font-size:12px;flex-shrink:0" ${sess.frozen ? 'disabled' : ''}>${esc(tx('+ В стоп', '+ Ban'))}</button>
+                </div>` : `
+                <div style="font-size:12.5px;line-height:1.45;color:var(--nmf-text)">
+                    ${esc(tx('Можно сразу продолжить поток карточек, подкрутить анкету или выйти.', 'Continue the stream, tweak your Questionnaire, or exit search.'))}
+                </div>`}
+
+                <div style="display:flex;gap:7px;padding-top:2px;flex-wrap:wrap">
+                    ${showAntiTags ? `
+                    <button type="button" class="nmf-btn-secondary" data-act="skip-batch-tags-and-next" style="height:36px;padding:0 12px;font-size:12px" ${state.busy || sess.frozen ? 'disabled' : ''}>
+                        ${esc(tx('Пропустить', 'Skip'))}
+                    </button>
+                    <button type="button" class="nmf-btn-primary" data-act="confirm-reject-and-gen" style="height:36px;padding:0 14px;font-size:12px;flex:1" ${state.busy || sess.frozen ? 'disabled' : ''}>
+                        ${NMF_ICONS.spark} ${esc(tx('Дальше · Следующая пачка', 'Next · Next Batch'))}
+                    </button>` : `
+                    <button type="button" class="nmf-btn-secondary" data-act="dismiss-reject-pop" style="height:36px;padding:0 12px;font-size:12px">
+                        ${esc(tx('Готово', 'Done'))}
+                    </button>
+                    <button type="button" class="nmf-btn-primary" data-act="confirm-reject-and-gen" style="height:36px;padding:0 14px;font-size:12px;flex:1" ${state.busy || sess.frozen ? 'disabled' : ''}>
+                        ${NMF_ICONS.spark} ${esc(tx('Следующая пачка', 'Next Batch'))}
+                    </button>`}
+                </div>
+
+                <div style="display:flex;gap:7px;flex-wrap:wrap">
+                    <button type="button" class="nmf-btn-secondary" data-act="batch-end-open-intake" style="height:33px;padding:0 10px;font-size:11.5px;flex:1">
+                        ${NMF_ICONS.sliders} ${esc(tx('Изменить Сюжетную анкету', 'Edit Questionnaire'))}
+                    </button>
+                    <button type="button" class="nmf-btn-secondary" data-act="exit-swipe-search" style="height:33px;padding:0 10px;font-size:11.5px">
+                        ${NMF_ICONS.close} ${esc(tx('Выйти из поиска', 'Exit Search'))}
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>`;
 }

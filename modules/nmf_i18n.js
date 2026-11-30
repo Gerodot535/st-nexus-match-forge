@@ -469,6 +469,13 @@ const OPTION_LABELS_EN = Object.freeze({
         male: 'Male',
         custom: 'Custom...',
     },
+    orientation: {
+        any: 'Any',
+        hetero: 'Straight',
+        homosexual: 'Gay / Lesbian',
+        bi: 'Bisexual',
+        custom: 'Custom...',
+    },
     rating: {
         sfw: 'SFW (Clean / All Ages)',
         mature: 'Mature 16+ (Drama & Dark Themes)',
