@@ -91,6 +91,8 @@ export const NMF_ICONS = {
     conceptBoard: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="11.5" y1="3" x2="11.5" y2="21"/><line x1="11.5" y1="12" x2="21" y2="12"/><circle cx="7.2" cy="8.5" r="1.6"/><path d="M5 17c.5-1.8 1.4-2.7 2.2-2.7s1.7.9 2.3 2.7"/></svg>`,
     templateExtract: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14,2 14,8 20,8"/><path d="M9 14l2 2 4-4"/></svg>`,
     moreDots: `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>`,
+    musicWave: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="10" x2="4" y2="14"/><line x1="8" y1="6" x2="8" y2="18"/><line x1="12" y1="3" x2="12" y2="21"/><line x1="16" y1="7" x2="16" y2="17"/><line x1="20" y1="10" x2="20" y2="14"/></svg>`,
+    ascendStar: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><polygon points="12,4 14.2,8.6 19.2,9.3 15.6,12.8 16.5,17.8 12,15.4 7.5,17.8 8.4,12.8 4.8,9.3 9.8,8.6"/><polyline points="8.5,21 12,18 15.5,21"/></svg>`,
 };
 
 export const NMF_FULL_CSS = `
@@ -1922,7 +1924,12 @@ body:has(#nmf-dialog[open]) #toast-container > div {
     font-size: 13px !important;
     line-height: 1.48 !important;
     min-height: 84px;
-    resize: vertical;
+    resize: none !important;
+    overflow-y: hidden;
+}
+#nmf-window textarea.nmf-textarea::-webkit-resizer,
+#nmf-window textarea::-webkit-resizer {
+    display: none !important;
 }
 #nmf-window input.nmf-input:focus,
 #nmf-window select.nmf-select:focus,
@@ -3073,30 +3080,43 @@ details.nmf-spoiler[open] > summary {
     position: relative;
     width: 100%;
 }
-.nmf-field-box-wrap > .nmf-textarea {
-    padding-right: 36px !important;
-}
-.nmf-expand-box-btn {
-    position: absolute;
-    right: 6px;
-    bottom: 7px;
-    width: 26px;
-    height: 26px;
+.nmf-label-fs-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     border-radius: 5px;
     border: 1px solid var(--nmf-border-active);
-    background: var(--nmf-bg-card);
+    background: rgba(128, 128, 128, 0.08);
     color: var(--nmf-accent);
     cursor: pointer;
-    opacity: 0.92;
-    z-index: 2;
+    flex-shrink: 0;
+}
+.nmf-label-fs-btn:hover,
+.nmf-label-fs-btn:active {
+    background: var(--nmf-accent);
+    color: var(--nmf-btn-fg);
+}
+.nmf-expand-box-btn {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 5px;
+    border: 1px solid var(--nmf-border-active);
+    background: rgba(128, 128, 128, 0.08);
+    color: var(--nmf-accent);
+    cursor: pointer;
+    flex-shrink: 0;
 }
 .nmf-expand-box-btn:hover,
 .nmf-expand-box-btn:active {
-    opacity: 1;
-    background: var(--nmf-bg);
+    background: var(--nmf-accent);
+    color: var(--nmf-btn-fg);
 }
 .nmf-pcard-actions {
     display: inline-flex;
@@ -3145,18 +3165,32 @@ details.nmf-spoiler[open] > summary {
     color: var(--nmf-btn-fg);
     border-color: var(--nmf-accent);
 }
+#nmf-fs-field-backdrop {
+    z-index: 59;
+}
 .nmf-fs-editor-panel {
-    width: min(100%, 540px);
-    height: 94dvh;
-    max-height: 94dvh;
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
     display: flex;
     flex-direction: column;
     background: var(--nmf-bg-panel);
-    border: 1px solid var(--nmf-border-active);
-    border-top: 2.5px solid var(--nmf-accent);
-    border-radius: var(--nmf-radius);
-    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.92);
+    border: none;
+    border-top: 2px solid var(--nmf-accent);
+    border-radius: 0;
     overflow: hidden;
+    box-sizing: border-box;
+}
+@media (min-width: 760px) {
+    .nmf-fs-editor-panel {
+        width: min(100%, 540px);
+        height: min(100%, 92%);
+        max-height: 92%;
+        border: 1px solid var(--nmf-border-active);
+        border-top: 2.5px solid var(--nmf-accent);
+        border-radius: var(--nmf-radius);
+        box-shadow: 0 22px 60px rgba(0, 0, 0, 0.92);
+    }
 }
 .nmf-fs-editor-textarea {
     flex: 1 1 0%;
@@ -3164,6 +3198,7 @@ details.nmf-spoiler[open] > summary {
     height: 100% !important;
     width: 100% !important;
     resize: none !important;
+    overflow-y: auto !important;
     font-size: 14px !important;
     line-height: 1.56 !important;
     padding: 12px !important;
@@ -3819,6 +3854,44 @@ details.nmf-spoiler[open] > summary {
     display: flex;
     flex-direction: column;
     gap: 7px;
+}
+.nmf-vibe-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 9px 10px;
+    border-radius: var(--nmf-radius);
+    border: 1px solid var(--nmf-border);
+    background: var(--nmf-bg-card);
+}
+.nmf-vibe-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.nmf-vibe-title {
+    font-family: var(--nmf-font-title);
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--nmf-accent);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.nmf-ascend-meter {
+    width: 100%;
+    height: 7px;
+    border-radius: 4px;
+    background: rgba(128, 128, 128, 0.16);
+    border: 1px solid var(--nmf-border);
+    overflow: hidden;
+}
+.nmf-ascend-meter-fill {
+    height: 100%;
+    background: var(--nmf-accent);
+    transition: width 0.2s ease;
 }
 
 `;

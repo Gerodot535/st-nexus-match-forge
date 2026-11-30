@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx3parr3';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -31,19 +31,19 @@ import {
     syncGachaWalletState,
     listConceptSelectableCandidates,
     checkIntakeNsfwAgeViolation,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
     enforceEmergencyInlineBudget,
     migrateInlineSessionMediaToVault,
     listCardBackups,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 
@@ -136,7 +136,10 @@ export const state = {
     settingsDrawerOpen: false,
     openTagSpoilers: {},
     intakeCoreSpoilerOpen: false,
+    intakePrefsSpoilerOpen: false,
+    homeLangStyleSpoilerOpen: false,
     gachaCoreSpoilerOpen: false,
+    editingVibeId: '',
     styleProfileDraftMode: '', // '' | 'create' | 'rename'
     styleProfileDraftName: '',
     styleProfileMakeDefault: true,
@@ -529,6 +532,36 @@ export async function readLosslessImageFileAsDataUrl(file) {
     });
 }
 
+export async function readAudioFileAsCanonicalDataUrl(file) {
+    return new Promise((resolve, reject) => {
+        if (!file) return reject(new Error(tx('Аудиофайл не выбран.', 'No audio file selected.')));
+        const maxBytes = 24 * 1024 * 1024;
+        if (Number(file.size) > maxBytes) {
+            return reject(new Error(tx('Аудиофайл слишком большой (максимум 24 МБ). Выберите обычный трек или отрывок.', 'Audio file is too large (max 24 MB). Please pick a standard track or clip.')));
+        }
+        const rawName = String(file.name || '').toLowerCase();
+        const rawType = String(file.type || '').toLowerCase();
+        let canonicalMime = 'audio/mpeg';
+        if (rawName.endsWith('.wav') || rawType.includes('wav')) canonicalMime = 'audio/wav';
+        else if (rawName.endsWith('.ogg') || rawName.endsWith('.oga') || rawName.endsWith('.opus') || rawType.includes('ogg') || rawType.includes('opus')) canonicalMime = 'audio/ogg';
+        else if (rawName.endsWith('.flac') || rawType.includes('flac')) canonicalMime = 'audio/flac';
+        else if (rawName.endsWith('.aac') || rawType.includes('aac')) canonicalMime = 'audio/aac';
+        else if (rawName.endsWith('.m4a') || rawType.includes('mp4') || rawType.includes('m4a')) canonicalMime = 'audio/mp4';
+        else if (rawName.endsWith('.webm') || rawType.includes('webm')) canonicalMime = 'audio/webm';
+
+        const reader = new FileReader();
+        reader.onload = () => {
+            const rawUrl = String(reader.result || '');
+            const commaIdx = rawUrl.indexOf(',');
+            if (commaIdx < 0) return reject(new Error(tx('Некорректный формат аудиофайла.', 'Invalid audio file data.')));
+            const b64 = rawUrl.slice(commaIdx + 1).trim();
+            resolve(`data:${canonicalMime};base64,${b64}`);
+        };
+        reader.onerror = () => reject(new Error(tx('Не удалось прочитать аудиофайл.', 'Failed to read audio file.')));
+        reader.readAsDataURL(file);
+    });
+}
+
 export async function refreshRosterData(signal = null) {
     try {
         const { characters, worlds } = await fetchTavernRosterAndWorlds({ signal });
@@ -847,6 +880,33 @@ export function recordSessionTagsIntoUserLibrary(sess, cfg) {
     cfg.userTagLibrary = lib;
 }
 
+export function renderFsExpandBtnHtml({
+    fsKind = 'card',
+    fsField = '',
+    fsTitle = '',
+    placeholder = '',
+    extraFsAttrs = '',
+} = {}) {
+    return `<button type="button" class="nmf-label-fs-btn" data-act="open-fs-field" data-fs-kind="${esc(fsKind)}" data-fs-field="${esc(fsField)}" ${extraFsAttrs} data-fs-title="${esc(fsTitle)}" data-fs-ph="${esc(placeholder)}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">${NMF_ICONS.expandField}</button>`;
+}
+
+export function syncAutoGrowTextarea(ta) {
+    if (!ta || ta.classList?.contains('nmf-fs-editor-textarea')) return;
+    ta.style.height = 'auto';
+    const sh = Number(ta.scrollHeight) || 0;
+    if (sh > 0) {
+        ta.style.height = `${sh + 2}px`;
+    }
+}
+
+export function syncAllAutoGrowTextareas(root) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    const list = root.querySelectorAll('textarea.nmf-textarea');
+    for (const ta of list) {
+        syncAutoGrowTextarea(ta);
+    }
+}
+
 export function renderExpandableTextareaHtml({
     dataAttr = '',
     value = '',
@@ -858,13 +918,15 @@ export function renderExpandableTextareaHtml({
     fsTitle = '',
     extraFsAttrs = '',
     extraStyle = '',
+    showFsBtn = false,
+    labelText = '',
 } = {}) {
-    return `
+    const headerRow = (showFsBtn && labelText)
+        ? `<div class="nmf-label"><span>${esc(labelText)}</span>${renderFsExpandBtnHtml({ fsKind, fsField, fsTitle: fsTitle || labelText, placeholder, extraFsAttrs })}</div>`
+        : '';
+    return `${headerRow}
     <div class="nmf-field-box-wrap">
         <textarea class="nmf-textarea" style="min-height:${Number(minHeight) || 62}px;${extraStyle}" ${dataAttr} placeholder="${esc(placeholder)}" ${disabled ? 'disabled' : ''}>${esc(value ?? '')}</textarea>
-        <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="${esc(fsKind)}" data-fs-field="${esc(fsField)}" ${extraFsAttrs} data-fs-title="${esc(fsTitle)}" data-fs-ph="${esc(placeholder)}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">
-            ${NMF_ICONS.expandField}
-        </button>
     </div>`;
 }
 

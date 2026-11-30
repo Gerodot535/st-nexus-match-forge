@@ -1,7 +1,7 @@
 // 8 Character, World & RPG Card Formats synthesized from ST / Chub / JanitorAI / GM-Authoring guides
 // Note (NMF-017): World Sandbox and RPG GM Engine are structured content templates packaged inside standard Character Card V2 (chara_card_v2).
-import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
-import { normalizeUserTagLibrary } from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
+import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
+import { normalizeUserTagLibrary } from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
 
 export const SETTINGS_SCHEMA_VERSION = 9;
 export const VALID_REASONING_EFFORTS = Object.freeze(['auto', 'min', 'low', 'medium', 'high', 'max']);
@@ -2067,6 +2067,44 @@ export function createBlankCardSlot() {
     };
 }
 
+export function normalizeAttachedMusicVibe(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const text = String(raw.text ?? raw.vibeText ?? '').trim();
+    if (!text) return null;
+    return {
+        title: String(raw.title ?? raw.trackTitle ?? '').trim().slice(0, 120),
+        text: text.slice(0, 2400),
+    };
+}
+
+export function normalizeSavedAudioVibesList(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    return rawList
+        .slice(0, 80)
+        .map((it, idx) => {
+            if (!it || typeof it !== 'object') return null;
+            const vibeText = String(it.vibeText ?? it.text ?? '').trim();
+            if (!vibeText) return null;
+            return {
+                id: String(it.id || `avibe_${Date.now().toString(36)}_${idx}`),
+                title: String(it.title ?? it.trackTitle ?? `Трек #${idx + 1}`).trim().slice(0, 120) || `Трек #${idx + 1}`,
+                vibeText: vibeText.slice(0, 2400),
+                createdAt: Number.isFinite(Number(it.createdAt)) ? Number(it.createdAt) : Date.now(),
+            };
+        })
+        .filter(Boolean);
+}
+
+export function createDefaultMusicLabState() {
+    return {
+        mode: 'create', // 'create' | 'attach'
+        useIntake: true,
+        linkedCandidateRef: '__none__',
+        extraNotes: '',
+        tracks: [],
+    };
+}
+
 export function createDefaultPhotoLabState() {
     return {
         photo: { avatarId: '', avatarDataUrl: '', originalAvatarId: '' },
@@ -2214,6 +2252,12 @@ export function createDefaultSession(index = 1) {
             fusionSlotIds: [],
             fusionArtRefs: false,
             fusionHint: '',
+            altarMode: 'fusion',
+            ascendTargetId: '',
+            ascendSacrificeIds: [],
+            ascendWithAi: true,
+            ascendUpdateArt: false,
+            ascendKeepPortraitRef: true,
             lastRevealBatch: [],
         },
         blitz: {
@@ -2230,6 +2274,7 @@ export function createDefaultSession(index = 1) {
         },
         photoLab: createDefaultPhotoLabState(),
         conceptLab: createDefaultConceptLabState(),
+        musicLab: createDefaultMusicLabState(),
         architect: {
             subMode: 'idea',
             useIntake: true,
@@ -2381,6 +2426,7 @@ function normalizeCandidateEntry(rawCand, idx = 0) {
         croppedAspect: String(rawCand.croppedAspect || ''),
         artNaturalRatio: Number.isFinite(Number(rawCand.artNaturalRatio)) ? Number(rawCand.artNaturalRatio) : 0,
         avatarDataUrl: inlineUrl,
+        musicVibe: normalizeAttachedMusicVibe(rawCand.musicVibe),
     };
 }
 
@@ -2467,6 +2513,7 @@ function normalizeGachaCardEntry(rawItem, idx = 0) {
         gachaAspectOverride: String(rawItem.gachaAspectOverride || ''),
         artNaturalRatio: Number.isFinite(Number(rawItem.artNaturalRatio)) ? Number(rawItem.artNaturalRatio) : 0,
         avatarDataUrl: inlineUrl,
+        musicVibe: normalizeAttachedMusicVibe(rawItem.musicVibe),
         createdAt: Number.isFinite(Number(rawItem.createdAt)) ? Number(rawItem.createdAt) : Date.now(),
     };
 }
@@ -2559,6 +2606,7 @@ function normalizeSingleCardSlotObject(rawCard) {
             ? structuredClone(rc.originalCardData)
             : null,
         dirtyFields: Array.isArray(rc.dirtyFields) ? [...new Set(rc.dirtyFields.map(String))] : [],
+        musicVibe: normalizeAttachedMusicVibe(rc.musicVibe),
         savedTranslation,
     };
 }
@@ -2746,6 +2794,7 @@ export function normalizeSession(rawSession, index = 1) {
                 avatarDataUrl: typeof d.avatarDataUrl === 'string' && d.avatarDataUrl.startsWith('data:') ? d.avatarDataUrl : '',
                 originalAvatarId: String(d.originalAvatarId ?? ''),
                 cardDraft: d.cardDraft && typeof d.cardDraft === 'object' ? normalizeSingleCardSlotObject(d.cardDraft) : null,
+                musicVibe: normalizeAttachedMusicVibe(d.musicVibe),
                 createdAt: Number.isFinite(Number(d.createdAt)) ? Number(d.createdAt) : Date.now(),
             };
         }).filter(Boolean)
@@ -2829,6 +2878,7 @@ export function normalizeSession(rawSession, index = 1) {
                     masterCaption: String(cvSingle.masterCaption ?? ''),
                 },
                 seriesFrames: normalizeConceptFramesList(cv.seriesFrames, cv.aspectRatio || '3:2'),
+                musicVibe: normalizeAttachedMusicVibe(cv.musicVibe),
                 updatedAt: Number.isFinite(Number(cv.updatedAt)) ? Number(cv.updatedAt) : Date.now(),
             };
         }).filter(Boolean)
@@ -2962,9 +3012,30 @@ export function normalizeSession(rawSession, index = 1) {
             : [],
         fusionArtRefs: Boolean(rawGacha.fusionArtRefs),
         fusionHint: String(rawGacha.fusionHint ?? ''),
+        altarMode: rawGacha.altarMode === 'ascend' ? 'ascend' : 'fusion',
+        ascendTargetId: validCollectionIds.has(String(rawGacha.ascendTargetId || ''))
+            ? String(rawGacha.ascendTargetId)
+            : '',
+        ascendSacrificeIds: Array.isArray(rawGacha.ascendSacrificeIds)
+            ? [...new Set(rawGacha.ascendSacrificeIds.map(String))].filter((id) => validCollectionIds.has(id) && id !== String(rawGacha.ascendTargetId || ''))
+            : [],
+        ascendWithAi: rawGacha.ascendWithAi !== false,
+        ascendUpdateArt: Boolean(rawGacha.ascendUpdateArt),
+        ascendKeepPortraitRef: rawGacha.ascendKeepPortraitRef !== false,
         lastRevealBatch: Array.isArray(rawGacha.lastRevealBatch)
             ? rawGacha.lastRevealBatch.map(normalizeGachaCardEntry).filter(Boolean).slice(0, 5)
             : [],
+    };
+
+    const rawMusicLab = rawSession.musicLab && typeof rawSession.musicLab === 'object' && !Array.isArray(rawSession.musicLab)
+        ? rawSession.musicLab
+        : {};
+    const musicLab = {
+        mode: rawMusicLab.mode === 'attach' ? 'attach' : 'create',
+        useIntake: rawMusicLab.useIntake !== false,
+        linkedCandidateRef: String(rawMusicLab.linkedCandidateRef ?? '__none__') || '__none__',
+        extraNotes: String(rawMusicLab.extraNotes ?? ''),
+        tracks: normalizeSavedAudioVibesList(rawMusicLab.tracks).slice(0, 8),
     };
 
     const hasExistingWork = Boolean(
@@ -2994,6 +3065,7 @@ export function normalizeSession(rawSession, index = 1) {
         blitz,
         photoLab,
         conceptLab,
+        musicLab,
         architect,
         rework,
         cardSlots,
@@ -3063,6 +3135,7 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
             customStoryModes: [],
             builtinPromptOverrides: { formats: {}, storyModes: {}, greetingStyles: {} },
             userTagLibrary: [],
+            savedAudioVibes: [],
             savedVault: [],
             activeSessionId: '',
             sessions: [createDefaultSession(1)],
@@ -3217,6 +3290,7 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
             return profs.some((p) => p.id === rawDef) ? rawDef : '';
         })(),
         userTagLibrary: normalizeUserTagLibrary(rawCfg.userTagLibrary),
+        savedAudioVibes: normalizeSavedAudioVibesList(rawCfg.savedAudioVibes),
         savedVault,
         activeSessionId,
         sessions,
@@ -5097,6 +5171,13 @@ export function parseCardTranslationResponse(raw, sourceCard = {}, targetLangLab
 export function buildCleanBriefFromEntity(entity) {
     if (!entity || typeof entity !== 'object') return '';
     // Unified Concept Art Vault Entry (Base Hero + Concept Captions)
+    const musicVibeBlock = entity.musicVibe?.text
+        ? [
+            `\n[ATTACHED MUSICAL VIBE INSPIRATION — WEAVE ATMOSPHERE NATURALLY, NEVER QUOTE LYRICS]`,
+            entity.musicVibe.title ? `Track Reference Label: ${sanitizeCardMetaPollution(entity.musicVibe.title)}` : '',
+            String(entity.musicVibe.text).trim(),
+        ].filter(Boolean).join('\n')
+        : '';
     if (entity.singleSheet || Array.isArray(entity.seriesFrames)) {
         const masterCap = String(entity.singleSheet?.masterCaption || '').trim();
         const seriesCaps = Array.isArray(entity.seriesFrames)
@@ -5117,6 +5198,7 @@ export function buildCleanBriefFromEntity(entity) {
                     seriesCaps.length > 0 ? `Concept Series Frame Notes:\n${seriesCaps.join('\n')}` : '',
                 ].filter(Boolean).join('\n')
                 : '',
+            musicVibeBlock,
         ].filter(Boolean).join('\n');
     }
 
@@ -5138,6 +5220,7 @@ export function buildCleanBriefFromEntity(entity) {
         cleanTags ? `Thematic Tags: ${cleanTags}` : '',
         entity.imagePrompt ? `Visual Portrait Direction: ${entity.imagePrompt}` : '',
         cardExcerpt,
+        musicVibeBlock,
     ].filter(Boolean).join('\n');
 }
 
@@ -6193,4 +6276,363 @@ export function parseConceptSeriesPlanResponse(raw, fallbackAspect = '3:2') {
     }
     return frames;
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ISOLATED MUSICAL VIBE EXTRACTION & STEP-BY-STEP GACHA STAR ASCENSION
+// Zero mutation of existing prompts; zero lyrics transcription; +1 star step law.
+// ═══════════════════════════════════════════════════════════════════════════
+
+export function evaluateGachaAscensionProgress(targetCard, sacrificeCards = []) {
+    if (!targetCard || typeof targetCard !== 'object') {
+        return {
+            canAscend: false,
+            isMaxStars: false,
+            curStars: 0,
+            nextStars: 0,
+            requiredPoints: 0,
+            currentPoints: 0,
+            missingPoints: 0,
+        };
+    }
+    const curStars = Math.max(1, Math.min(5, Math.round(Number(targetCard.stars) || 1)));
+    if (curStars >= 5) {
+        return {
+            canAscend: false,
+            isMaxStars: true,
+            curStars: 5,
+            nextStars: 5,
+            requiredPoints: 0,
+            currentPoints: 0,
+            missingPoints: 0,
+        };
+    }
+    const nextStars = curStars + 1;
+    const requiredPoints = curStars;
+    const validSacrifices = (Array.isArray(sacrificeCards) ? sacrificeCards : [])
+        .filter((d) => d && typeof d === 'object' && d.id && d.id !== targetCard.id);
+    const currentPoints = validSacrifices.reduce(
+        (sum, d) => sum + Math.max(1, Math.min(5, Math.round(Number(d.stars) || 1))),
+        0,
+    );
+    const missingPoints = Math.max(0, requiredPoints - currentPoints);
+    return {
+        canAscend: currentPoints >= requiredPoints,
+        isMaxStars: false,
+        curStars,
+        nextStars,
+        requiredPoints,
+        currentPoints,
+        missingPoints,
+    };
+}
+
+const GACHA_ASCEND_JSON_SCHEMA = Object.freeze({
+    name: 'nmf_gacha_ascend_card',
+    strict: true,
+    value: {
+        type: 'object',
+        properties: {
+            epithet: { type: 'string' },
+            archetype: { type: 'string' },
+            pitch: { type: 'string' },
+            appearance: { type: 'string' },
+            quote: { type: 'string' },
+            image_prompt: { type: 'string' },
+        },
+        required: ['epithet', 'archetype', 'pitch', 'appearance', 'quote', 'image_prompt'],
+        additionalProperties: false,
+    },
+});
+
+export function buildGachaStarAscensionRequest(session, targetCard, nextStars = 2, mode = 'prefill_user_msg', { safeFandomArtPrompt = false } = {}) {
+    const it = session?.intake || {};
+    const pMode = it.playerNameMode || 'macro';
+    const macroRule = buildUniversalMacroRule(pMode);
+    const userLangLabel = resolveUserLanguageSpec(it).promptLabel;
+    const curStars = Math.max(1, Math.min(4, Math.round(Number(targetCard?.stars) || 1)));
+    const clampedNext = Math.min(5, curStars + 1);
+
+    const scaleMap = {
+        2: `[STEP ASCENSION: ${curStars}/5 -> 2/5 — MODEST / LOCAL SCALE]: Preserve the character's exact name, core personality, appearance, and setting, evolving their current footing from a raw starting point to a more settled, capable local presence.`,
+        3: `[STEP ASCENSION: ${curStars}/5 -> 3/5 — ESTABLISHED / BALANCED SCALE]: Preserve the character's exact name, core personality, appearance, and setting, evolving them by ONE step into a confident, well-established mid-tier figure within their world.`,
+        4: `[STEP ASCENSION: ${curStars}/5 -> 4/5 — HIGH / STANDOUT SCALE]: Preserve the character's exact name, core personality, appearance, and setting, evolving them by ONE step into a prominent, notably accomplished figure within their world.`,
+        5: `[STEP ASCENSION: ${curStars}/5 -> 5/5 — SUPREME / PEAK SCALE]: Preserve the character's exact name, core personality, appearance, and setting, evolving them to the highest pinnacle of mastery, reach, or significance within their own concept and setting.`,
+    };
+    const scaleDirective = scaleMap[clampedNext] || scaleMap[2];
+    const antiSlopBlock = buildUserAntiSlopDirective(it);
+    const gachaStyleBlock = buildCompactStyleDirectiveForGachaAndBlitz(it);
+    const artMechRule = buildFlexibleAvatarArtMechanismRule(it, { safeFandomArtPrompt });
+
+    const cardContext = [
+        `Name (KEEP UNCHANGED): ${sanitizeCardMetaPollution(targetCard?.name || '')}`,
+        `Current Title / Epithet: ${sanitizeCardMetaPollution(targetCard?.epithet || '')}`,
+        `Current Archetype & Role: ${sanitizeCardMetaPollution(targetCard?.archetype || '')}`,
+        `Current Pitch: ${sanitizeCardMetaPollution(targetCard?.pitch || '')}`,
+        `Current Appearance: ${sanitizeCardMetaPollution(targetCard?.appearance || '')}`,
+        `Current Quote: ${sanitizeCardMetaPollution(targetCard?.quote || '')}`,
+        targetCard?.imagePrompt ? `Current Visual Prompt: ${targetCard.imagePrompt}` : '',
+    ].filter(Boolean).join('\n');
+
+    const coreRules = [
+        `You are NexusMatch Astral Ascension Weaver. Evolve this existing card concept by strictly ONE tier step without changing who they are.`,
+        scaleDirective,
+        `Write epithet, archetype, pitch, appearance, and quote strictly in ${userLangLabel}. Write image_prompt strictly in English.`,
+        antiSlopBlock,
+        gachaStyleBlock,
+        CARD_META_PURITY_RULE,
+        macroRule,
+        artMechRule,
+    ].filter(Boolean).join('\n');
+
+    if (mode === 'json_schema') {
+        return {
+            system: shieldPromptMacrosByPlayerMode(`${coreRules}\nOutput ONLY valid JSON: {"epithet":"","archetype":"","pitch":"","appearance":"","quote":"","image_prompt":""}`, pMode),
+            user: shieldPromptMacrosByPlayerMode(`[CARD TO ASCEND]\n${cardContext}`, pMode),
+            jsonSchema: GACHA_ASCEND_JSON_SCHEMA,
+        };
+    }
+
+    return {
+        system: '',
+        user: shieldPromptMacrosByPlayerMode([
+            `[NEXUSMATCH FORGE // ASTRAL STEP ASCENSION]`,
+            coreRules,
+            ``,
+            `[CARD TO ASCEND]`,
+            cardContext,
+            ``,
+            `[STRICT OUTPUT FORMAT]`,
+            `[[NMF_ASCEND]]`,
+            `[[NMF_A_EPITHET]]Updated 2-4 word title / epithet (NO stars or rarity labels!)[[/NMF_A_EPITHET]]`,
+            `[[NMF_A_ARCHETYPE]]Updated role & standing[[/NMF_A_ARCHETYPE]]`,
+            `[[NMF_A_PITCH]]3 vivid sentences reflecting the evolved step while preserving their core paradox and bond with { {user} }[[/NMF_A_PITCH]]`,
+            `[[NMF_A_LOOKS]]Updated physical presence & attire reflecting this step (preserving face & identity)[[/NMF_A_LOOKS]]`,
+            `[[NMF_A_QUOTE]]Updated memorable in-character voice line[[/NMF_A_QUOTE]]`,
+            `[[NMF_A_IMG]]Updated English visual prompt[[/NMF_A_IMG]]`,
+            `[[/NMF_ASCEND]]`,
+        ].join('\n'), pMode),
+        jsonSchema: null,
+    };
+}
+
+export function parseGachaStarAscensionResponse(rawText, targetCard, nextStars = 2, playerNameMode = 'macro') {
+    const clean = stripReasoning(rawText);
+    const rarityCodeMap = { 1: 'C', 2: 'UC', 3: 'R', 4: 'SR', 5: 'SSR' };
+    const clampedNext = Math.max(2, Math.min(5, Math.round(Number(nextStars) || 2)));
+    const charNameBase = String(targetCard?.name || '').split(',')[0].trim();
+
+    let parsed = null;
+    const tagBlock = extractTagBlock(clean, 'NMF_ASCEND') || clean;
+    const ep = extractTagBlock(tagBlock, 'NMF_A_EPITHET');
+    const ar = extractTagBlock(tagBlock, 'NMF_A_ARCHETYPE');
+    const pi = extractTagBlock(tagBlock, 'NMF_A_PITCH');
+    const lk = extractTagBlock(tagBlock, 'NMF_A_LOOKS');
+    const qu = extractTagBlock(tagBlock, 'NMF_A_QUOTE');
+    const im = extractTagBlock(tagBlock, 'NMF_A_IMG');
+
+    if (pi || ar || ep) {
+        parsed = { epithet: ep, archetype: ar, pitch: pi, appearance: lk, quote: qu, image_prompt: im };
+    } else {
+        parsed = extractJsonLoose(clean, (v) => v && typeof v === 'object' && (v.pitch || v.archetype || v.epithet));
+    }
+
+    if (!parsed) {
+        throw new Error('ИИ не вернул обновлённое описание возвышения. Попробуйте ещё раз или выключите тумблер переписывания текста ИИ.');
+    }
+
+    return {
+        stars: clampedNext,
+        rarity: rarityCodeMap[clampedNext] || 'R',
+        epithet: normalizeCardMacros(sanitizeCardMetaPollution(parsed.epithet || targetCard?.epithet || ''), charNameBase, playerNameMode),
+        archetype: normalizeCardMacros(sanitizeCardMetaPollution(parsed.archetype || targetCard?.archetype || ''), charNameBase, playerNameMode),
+        pitch: normalizeCardMacros(sanitizeCardMetaPollution(parsed.pitch || targetCard?.pitch || ''), charNameBase, playerNameMode),
+        appearance: normalizeCardMacros(sanitizeCardMetaPollution(parsed.appearance || targetCard?.appearance || ''), charNameBase, playerNameMode),
+        quote: normalizeCardMacros(sanitizeCardMetaPollution(parsed.quote || targetCard?.quote || ''), charNameBase, playerNameMode),
+        imagePrompt: String(parsed.image_prompt || parsed.imagePrompt || targetCard?.imagePrompt || '').trim(),
+    };
+}
+
+const AUDIO_VIBE_JSON_SCHEMA = Object.freeze({
+    name: 'nmf_audio_vibe_snapshot',
+    strict: true,
+    value: {
+        type: 'object',
+        properties: {
+            rhythm_and_tempo: { type: 'string' },
+            sonic_palette: { type: 'string' },
+            emotional_arc: { type: 'string' },
+            dramatic_energy: { type: 'string' },
+        },
+        required: ['rhythm_and_tempo', 'sonic_palette', 'emotional_arc', 'dramatic_energy'],
+        additionalProperties: false,
+    },
+});
+
+export function buildAudioVibeExtractionRequest(session, trackLabel = '', mode = 'prefill_user_msg') {
+    const it = session?.intake || {};
+    const outLang = resolveUserLanguageSpec(it).promptLabel;
+    const antiSlopBlock = buildUserAntiSlopDirective(it);
+
+    const coreRules = [
+        `You are an acoustic and cinematic mood analyst for character & world creation.`,
+        `Listen carefully to the attached audio file ONCE and extract a pure, reusable Musical Vibe Snapshot in ${outLang}.`,
+        `STRICT ANTI-LYRICS & COPYRIGHT HYGIENE LAW:`,
+        `- NEVER transcribe, quote, translate, paraphrase, or summarize any sung or spoken words/lyrics from the audio.`,
+        `- NEVER name real-world singers, bands, composers, albums, or song titles.`,
+        `- If vocals are present, describe ONLY vocal timbre, breath, cadence, register, and emotional delivery as a pure instrument, with zero lyrics.`,
+        `- Do NOT invent a specific plot, profession, or fixed setting — describe ONLY the musical rhythm, acoustic texture, emotional tension, movement, and dramatic temperament so it can inspire any character or scene.`,
+        antiSlopBlock,
+    ].filter(Boolean).join('\n');
+
+    if (mode === 'json_schema') {
+        return {
+            system: `${coreRules}\nOutput ONLY valid JSON: {"rhythm_and_tempo":"","sonic_palette":"","emotional_arc":"","dramatic_energy":""}`,
+            user: `Analyze the attached audio track and capture its pure musical vibe snapshot in ${outLang} (strictly zero lyrics).`,
+            jsonSchema: AUDIO_VIBE_JSON_SCHEMA,
+        };
+    }
+
+    return {
+        system: '',
+        user: [
+            `[NEXUSMATCH FORGE // ONE-TIME AUDIO VIBE SNAPSHOT]`,
+            coreRules,
+            ``,
+            `Write the snapshot strictly in ${outLang} using these exact tags:`,
+            `[[NMF_VIBE]]`,
+            `[[NMF_V_RHYTHM]]Tempo, pulse, rhythm, and physical sense of movement[[/NMF_V_RHYTHM]]`,
+            `[[NMF_V_SONIC]]Instrumentation, timbres, acoustic space, and vocal tone (if any, strictly zero lyrics!)[[/NMF_V_SONIC]]`,
+            `[[NMF_V_EMOTION]]Emotional tension, mood contrasts, and inner atmosphere[[/NMF_V_EMOTION]]`,
+            `[[NMF_V_ENERGY]]Dramatic temperament, pacing, and presence inspired by this sound[[/NMF_V_ENERGY]]`,
+            `[[/NMF_VIBE]]`,
+        ].join('\n'),
+        jsonSchema: null,
+    };
+}
+
+export function parseAudioVibeExtractionResponse(rawText, fallbackTitle = 'Трек') {
+    const clean = stripReasoning(rawText);
+    const block = extractTagBlock(clean, 'NMF_VIBE') || clean;
+    let rhythm = extractTagBlock(block, 'NMF_V_RHYTHM');
+    let sonic = extractTagBlock(block, 'NMF_V_SONIC');
+    let emotion = extractTagBlock(block, 'NMF_V_EMOTION');
+    let energy = extractTagBlock(block, 'NMF_V_ENERGY');
+
+    if (!rhythm && !sonic && !emotion) {
+        const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && (v.rhythm_and_tempo || v.sonic_palette || v.emotional_arc));
+        if (j) {
+            rhythm = String(j.rhythm_and_tempo || '').trim();
+            sonic = String(j.sonic_palette || '').trim();
+            emotion = String(j.emotional_arc || '').trim();
+            energy = String(j.dramatic_energy || '').trim();
+        }
+    }
+
+    const lines = [
+        rhythm ? `Ритм и пульс: ${rhythm}` : '',
+        sonic ? `Звучание и тембры: ${sonic}` : '',
+        emotion ? `Настроение и нерв: ${emotion}` : '',
+        energy ? `Пластика и энергия образа: ${energy}` : '',
+    ].filter(Boolean);
+
+    const finalText = lines.length > 0
+        ? lines.join('\n')
+        : sanitizeCardMetaPollution(clean).trim();
+
+    if (!finalText || finalText.length < 12) {
+        throw new Error('ИИ не смог считать музыкальный вайб из файла. Проверьте, что выбранная модель поддерживает аудио (например, Gemini).');
+    }
+
+    const cleanTitle = String(fallbackTitle || 'Трек')
+        .replace(/\.[a-z0-9]{2,5}$/i, '')
+        .trim()
+        .slice(0, 100) || 'Трек';
+
+    return {
+        id: `avibe_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        title: cleanTitle,
+        vibeText: finalText.slice(0, 2400),
+        createdAt: Date.now(),
+    };
+}
+
+export function composeMusicInspirationBrief({ tracks = [], extraNotes = '', seedEntity = null } = {}) {
+    const validTracks = (Array.isArray(tracks) ? tracks : []).filter((t) => String(t?.vibeText || '').trim());
+    const tracksBlock = validTracks.map((t, idx) => (
+        `Track #${idx + 1} (${sanitizeCardMetaPollution(t.title || `Track ${idx + 1}`)}):\n${String(t.vibeText).trim()}`
+    )).join('\n\n');
+    const cleanExtra = String(extraNotes || '').trim();
+
+    const parts = [];
+    if (seedEntity) {
+        parts.push(buildCleanBriefFromEntity(seedEntity));
+    }
+    if (tracksBlock) {
+        parts.push([
+            `[MUSICAL VIBE INSPIRATION — NO LYRICS, WEAVE RHYTHM & ATMOSPHERE ORGANICALLY]`,
+            `Let this sonic mood, tempo, tension, and emotional energy shape the character's temperament, demeanor, pacing, and opening scene (strictly without quoting any song lyrics or naming real musicians):`,
+            tracksBlock,
+        ].join('\n'));
+    }
+    if (cleanExtra) {
+        parts.push(`Additional User Direction:\n${cleanExtra}`);
+    }
+    return parts.filter(Boolean).join('\n\n');
+}
+
+export function listMusicSelectableTargets(session, savedVault = [], rosterChars = []) {
+    const out = [];
+    if (session?.card && (String(session.card.name || '').trim() || String(session.card.description || '').trim())) {
+        out.push({
+            ref: 'editor:active',
+            source: 'editor',
+            badge: 'Редактор V2',
+            badgeEn: 'V2 Editor',
+            name: String(session.card.name || 'Активная V2-карта').trim(),
+            entity: session.card,
+        });
+    }
+    for (const c of (session?.tinder?.liked || [])) {
+        if (c && c.id) {
+            out.push({ ref: `liked:${c.id}`, source: 'tinder', badge: 'Свайпы', badgeEn: 'Swipes', name: c.name || 'Мэтч', entity: c });
+        }
+    }
+    for (const g of (session?.gacha?.collection || [])) {
+        if (g && g.id) {
+            out.push({ ref: `gacha:${g.id}`, source: 'gacha', badge: `Гача ${g.stars || 3} зв.`, badgeEn: `Gacha ${g.stars || 3} st.`, name: g.name || 'Герой Гачи', entity: g });
+        }
+    }
+    for (const cv of (session?.conceptLab?.vault || [])) {
+        if (cv && cv.id) {
+            out.push({ ref: `concept:${cv.id}`, source: 'concept', badge: 'Концепт-арт', badgeEn: 'Concept Art', name: cv.name || 'Концепт', entity: cv });
+        }
+    }
+    for (const pd of (session?.photoLab?.drafts || [])) {
+        if (pd && pd.id) {
+            out.push({ ref: `photo:${pd.id}`, source: 'photo', badge: 'По фото', badgeEn: 'Photo Lab', name: pd.name || 'Герой по фото', entity: pd });
+        }
+    }
+    for (const vc of (Array.isArray(savedVault) ? savedVault : [])) {
+        const vid = vc?.vaultId || vc?.id;
+        if (vc && vid) {
+            out.push({ ref: `vault:${vid}`, source: 'vault', badge: 'Хранилище', badgeEn: 'Vault', name: vc.name || 'Карта Хранилища', entity: vc });
+        }
+    }
+    for (const rc of (Array.isArray(rosterChars) ? rosterChars : [])) {
+        const av = String(rc?.avatar || '').trim();
+        if (av) {
+            out.push({ ref: `tavern:${av}`, source: 'tavern', badge: 'Карта Таверны', badgeEn: 'Tavern Card', name: String(rc.name || av).trim(), entity: rc });
+        }
+    }
+    return out;
+}
+
+export function resolveMusicSelectableTarget(session, ref = '', savedVault = [], rosterChars = []) {
+    const cleanRef = String(ref || '').trim();
+    if (!cleanRef || cleanRef === '__none__') return null;
+    const all = listMusicSelectableTargets(session, savedVault, rosterChars);
+    return all.find((x) => x.ref === cleanRef) || null;
+}
+
+
 

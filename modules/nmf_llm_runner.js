@@ -2,7 +2,7 @@ import {
     getTavernContext,
     lastRequestDiagnostics,
     sanitizePayloadStringForLog,
-} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mx3parr3';
 
 const CHAT_LEAK_MACRO_RE = /\{\{\s*(?:description|charPrompt|char_prompt|personality|scenario|mesExamples|mesExamplesRaw|worldInfoBefore|worldInfoAfter|wiBefore|wiAfter|charDepthPrompt|depth_prompt|charJailbreak|char_version|persona|personaDescription|summary|authorsNote|char_GlobalNote|iig-book|iig_book|char_appearance|user_appearance|lastMessage|lastCharMessage|lastUserMessage|lastMessageId|group|charIfNotGroup|systemPrompt|jailbreak|example_dialogue|lorebook|memories|notebook)\s*\}\}/gi;
 const PRESET_IDENTITY_MACRO_RE = /\{\{\s*(char|char_name|чар|user|user_name|юзер)\s*\}\}/gi;
@@ -400,6 +400,7 @@ export async function runLlmGeneration({
     reasoningEffortOverride = undefined,
     visionImageUrls = [],
     visionOptional = false,
+    audioDataUrls = [],
     signal = null,
 }) {
     const ctx = getTavernContext();
@@ -412,9 +413,16 @@ export async function runLlmGeneration({
             .map((u) => String(u || '').trim())
             .filter((u) => /^data:image\/(?:png|jpe?g|webp|gif);base64,/i.test(u) || /^https?:\/\//i.test(u))
         : [];
+    const cleanAudioUrls = Array.isArray(audioDataUrls)
+        ? audioDataUrls
+            .map((u) => String(u || '').trim())
+            .filter((u) => /^data:audio\/[a-z0-9.+-]+;base64,/i.test(u))
+        : [];
     const hasVisionImages = cleanVisionUrls.length > 0;
+    const hasAudioClips = cleanAudioUrls.length > 0;
+    const hasMultimodalMedia = hasVisionImages || hasAudioClips;
 
-    if (!hasVisionImages && typeof rawDataFn !== 'function' && typeof rawFn !== 'function') {
+    if (!hasMultimodalMedia && typeof rawDataFn !== 'function' && typeof rawFn !== 'function') {
         throw new Error('API генерации SillyTavern недоступно. Проверьте подключение модели.');
     }
 
@@ -432,6 +440,9 @@ export async function runLlmGeneration({
         : (extRootCfg && extRootCfg.overrideReasoningEffort !== false
             ? String(extRootCfg.reasoningEffort || 'auto').trim()
             : '');
+    if (hasAudioClips && !isChatCompletion) {
+        throw new Error('Анализ музыки требует режим Chat Completion (Google AI Studio / Gemini, OpenRouter или OpenAI Audio).');
+    }
     if (hasVisionImages && !isChatCompletion) {
         throw new Error('Генерация по фото (Vision) требует режим Chat Completion (Google AI Studio / Gemini, OpenAI, Claude, Grok, OpenRouter).');
     }
@@ -463,8 +474,12 @@ export async function runLlmGeneration({
         schemaPayload = isChatCompletion && jsonSchema ? jsonSchema : null;
     }
 
+    const mediaParts = [
+        ...cleanVisionUrls.map((u) => ({ type: 'image_url', image_url: { url: u } })),
+        ...cleanAudioUrls.map((u) => ({ type: 'audio_url', audio_url: { url: u } })),
+    ];
     let visionMessagesPayload = null;
-    if (hasVisionImages) {
+    if (hasMultimodalMedia) {
         const subParams = typeof ctx?.substituteParams === 'function'
             ? (str) => String(ctx.substituteParams(String(str ?? '')) ?? '')
             : (str) => String(str ?? '');
@@ -481,7 +496,7 @@ export async function runLlmGeneration({
                         role: 'user',
                         content: [
                             { type: 'text', text: textClean },
-                            ...cleanVisionUrls.map((u) => ({ type: 'image_url', image_url: { url: u } })),
+                            ...mediaParts,
                         ],
                     };
                 }
@@ -494,7 +509,7 @@ export async function runLlmGeneration({
                     role: 'user',
                     content: [
                         { type: 'text', text: String(user || '') },
-                        ...cleanVisionUrls.map((u) => ({ type: 'image_url', image_url: { url: u } })),
+                        ...mediaParts,
                     ],
                 });
             }
@@ -507,7 +522,7 @@ export async function runLlmGeneration({
                 role: 'user',
                 content: [
                     { type: 'text', text: String(promptPayload || user) },
-                    ...cleanVisionUrls.map((u) => ({ type: 'image_url', image_url: { url: u } })),
+                    ...mediaParts,
                 ],
             });
         }
@@ -516,15 +531,20 @@ export async function runLlmGeneration({
         ? promptPayload.map(({ _nmfTask, _nmfOwn, ...rest }) => rest)
         : promptPayload;
 
-    const visionDiagSummary = hasVisionImages
-        ? cleanVisionUrls.map((u, idx) => `[Image #${idx + 1}: ${u.slice(0, 32)}... (~${Math.round((u.length * 0.75) / 1024)} KB)]`)
+    const visionDiagSummary = hasMultimodalMedia
+        ? [
+            ...cleanVisionUrls.map((u, idx) => `[Image #${idx + 1}: ${u.slice(0, 32)}... (~${Math.round((u.length * 0.75) / 1024)} KB)]`),
+            ...cleanAudioUrls.map((u, idx) => `[Audio #${idx + 1}: ${u.slice(0, 28)}... (~${Math.round((u.length * 0.75) / 1024)} KB)]`),
+        ]
         : undefined;
 
     const llmDiag = {
         kind: 'llm',
         startedAt: Date.now(),
         finishedAt: 0,
-        status: hasVisionImages ? 'В процессе (анализ фото Vision ИИ)...' : 'В процессе (генерация текста ИИ)...',
+        status: hasAudioClips
+            ? 'В процессе (анализ музыкального вайба ИИ)...'
+            : (hasVisionImages ? 'В процессе (анализ фото Vision ИИ)...' : 'В процессе (генерация текста ИИ)...'),
         ok: null,
         api: activeApi,
         transportMode,
@@ -556,14 +576,14 @@ export async function runLlmGeneration({
     let cancelledLocally = false;
     const runPromise = (async () => {
         try {
-            if (isChatCompletion && (hasVisionImages || (transportMode === 'prefill_user_msg' && ctx?.ChatCompletionService && typeof ctx.ChatCompletionService.sendRequest === 'function'))) {
+            if (isChatCompletion && (hasMultimodalMedia || (transportMode === 'prefill_user_msg' && ctx?.ChatCompletionService && typeof ctx.ChatCompletionService.sendRequest === 'function'))) {
                 const ccs = ctx?.ChatCompletionService;
                 if (ccs && typeof ccs.processRequest === 'function') {
                     const oai = ctx?.chatCompletionSettings || {};
                     const subParams = typeof ctx?.substituteParams === 'function'
                         ? (str) => String(ctx.substituteParams(String(str ?? '')) ?? '')
                         : (str) => String(str ?? '');
-                    const finalMessages = hasVisionImages
+                    const finalMessages = hasMultimodalMedia
                         ? visionMessagesPayload
                         : (Array.isArray(promptPayload)
                             ? promptPayload.map((m) => {
@@ -576,7 +596,7 @@ export async function runLlmGeneration({
                     const extStreamSetting = stream !== undefined
                         ? Boolean(stream)
                         : Boolean(ctx?.extensionSettings?.st_nexus_match_forge?.enableStreaming);
-                    const useStream = Boolean(extStreamSetting && !hasVisionImages && !schemaPayload);
+                    const useStream = Boolean(extStreamSetting && !hasMultimodalMedia && !schemaPayload);
                     const allowThoughts = Boolean(oai.show_thoughts);
                     const presetMgr = ctx?.getPresetManager?.('openai');
                     const activePresetName = presetMgr?.getSelectedPresetName?.() || '';
@@ -626,8 +646,11 @@ export async function runLlmGeneration({
                         const isRateOrServerErr = /\b(401|402|403|408|429|500|502|503|504)\b|quota|rate\s*limit|timeout|aborted/i.test(vMsg);
                         const isCapabilityReject = !isRateOrServerErr && (
                             /\b(400|404|415|422)\b/.test(vMsg)
-                            || /image_url|multimodal|vision|modality|media|unsupported|content.*array/i.test(vMsg)
+                            || /image_url|audio_url|input_audio|multimodal|vision|audio|modality|media|unsupported|content.*array/i.test(vMsg)
                         );
+                        if (hasAudioClips && isCapabilityReject) {
+                            throw new Error('Текущая выбранная модель не поддерживает прослушивание аудиофайлов напрямую (аудио поддерживают модели линейки Gemini и мультимодальные аудио-модели).');
+                        }
                         if (hasVisionImages && visionOptional && isCapabilityReject && !cancelledLocally && !signal?.aborted && (typeof rawDataFn === 'function' || typeof rawFn === 'function')) {
                             return await runLlmGeneration({
                                 system,

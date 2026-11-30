@@ -46,7 +46,7 @@ import {
     parseBlitzQuestionsResponse,
     buildAuReworkQuestionsRequest,
     buildReworkCardRequest,
-} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
+} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
 
 import {
     setTestTavernContext,
@@ -80,7 +80,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
 
 import {
     saveMediaDataUrl,
@@ -95,7 +95,7 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     clearMemoryVaultForTests,
-} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
+} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
 
 import {
     REVEAL_ASSET_URLS,
@@ -4936,5 +4936,103 @@ test('v1.0.0-beta.2: Infinite Swipe Stream, 380+ Rotatable Settings Atlas, Prose
     assert.equal(fromJson.addedCount, 2);
     assert.equal(fromJson.nextLibrary.length, 5);
 });
+
+test('v1.0.0-beta.2: One-Time Musical Vibe Extraction (Zero Lyrics & Zero Prompt Drift) + Step-by-Step Gacha Star Ascension', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=music_ascend_65');
+    const aMod = await import('../modules/nmf_card_io_and_art.js?v=music_ascend_65');
+    const sess = tMod.createDefaultSession(1);
+
+    // 1. Musical Vibe prompt enforces zero lyrics / zero real artists and never leaks into Swipes or Gacha
+    const vibeReqPre = tMod.buildAudioVibeExtractionRequest(sess, 'night_drive', 'prefill_user_msg');
+    const vibeReqJson = tMod.buildAudioVibeExtractionRequest(sess, 'night_drive', 'json_schema');
+    assert.ok(vibeReqPre.user.includes('NEVER transcribe, quote'));
+    assert.ok(vibeReqJson.system.includes('NEVER transcribe, quote'));
+
+    const parsedSnap = tMod.parseAudioVibeExtractionResponse(
+        '[[NMF_VIBE]][[NMF_V_RHYTHM]]Медленный вязкий бит[[/NMF_V_RHYTHM]][[NMF_V_SONIC]]Низкий бас и гулкое эхо[[/NMF_V_SONIC]][[NMF_V_EMOTION]]Сдержанное ночное напряжение[[/NMF_V_EMOTION]][[NMF_V_ENERGY]]Спокойная собранная пластика[[/NMF_V_ENERGY]][[/NMF_VIBE]]',
+        'track_01.mp3',
+    );
+    assert.equal(parsedSnap.title, 'track_01');
+    assert.ok(parsedSnap.vibeText.includes('Медленный вязкий бит'));
+
+    // Having tracks on musicLab desk NEVER leaks into Tinder Swipes, Gacha Summons, or unrelated candidates
+    sess.musicLab.tracks.push(parsedSnap);
+    const swipePrompt = tMod.buildTinderPreviewRequest(sess, 1, 'prefill_user_msg').user;
+    const gachaPrompt = tMod.buildGachaSummonRequest(sess, ['туман', 'ключ', 'мост'], [3], 'prefill_user_msg').user;
+    assert.equal(swipePrompt.includes('Медленный вязкий бит'), false, 'Music desk never leaks into Swipes');
+    assert.equal(gachaPrompt.includes('Медленный вязкий бит'), false, 'Music desk never leaks into Gacha');
+
+    const plainCand = { id: 'c1', name: 'Леон', pitch: 'Тихий часовщик' };
+    assert.equal(tMod.buildCleanBriefFromEntity(plainCand).includes('ATTACHED MUSICAL VIBE'), false, 'Unattached hero stays 100% untouched');
+    const attachedCand = { ...plainCand, musicVibe: { title: parsedSnap.title, text: parsedSnap.vibeText } };
+    assert.ok(tMod.buildCleanBriefFromEntity(attachedCand).includes('Медленный вязкий бит'), 'Explicitly attached hero receives musical vibe');
+
+    // Multimodal runner forwards audioDataUrls as native SillyTavern audio_url content parts
+    let capturedMessages = null;
+    try {
+        aMod.setTestTavernContext({
+            mainApi: 'openai',
+            chatCompletionSettings: { chat_completion_source: 'makersuite' },
+            ChatCompletionService: {
+                processRequest: async (req) => {
+                    capturedMessages = req.messages;
+                    return { choices: [{ message: { content: '{"rhythm_and_tempo":"steady","sonic_palette":"warm","emotional_arc":"calm","dramatic_energy":"focused"}' } }] };
+                },
+            },
+        });
+        await aMod.runLlmGeneration({
+            system: vibeReqJson.system,
+            user: vibeReqJson.user,
+            jsonSchema: vibeReqJson.jsonSchema,
+            transportMode: 'json_schema',
+            audioDataUrls: ['data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjYwLjE2LjEwMA=='],
+        });
+        const userMsg = capturedMessages.find((m) => m.role === 'user' && Array.isArray(m.content));
+        assert.ok(userMsg, 'Multimodal user message array constructed');
+        assert.ok(userMsg.content.some((p) => p.type === 'audio_url' && p.audio_url?.url?.startsWith('data:audio/mpeg;base64,')));
+    } finally {
+        aMod.setTestTavernContext(null);
+    }
+
+    // 2. Step-by-step Gacha Star Ascension math: strictly +1 star per ritual, points = sacrificed stars
+    const c1 = { id: 'g1', name: 'Ария', stars: 1 };
+    const c2 = { id: 'g2', name: 'Бран', stars: 2 };
+    const c3 = { id: 'g3', name: 'Вера', stars: 3 };
+    const c4 = { id: 'g4', name: 'Грей', stars: 4 };
+    const c5 = { id: 'g5', name: 'Дара', stars: 5 };
+
+    // 1★ -> 2★ requires 1 point (1x 1★ card)
+    const p1to2 = tMod.evaluateGachaAscensionProgress(c1, [{ id: 's1', stars: 1 }]);
+    assert.equal(p1to2.canAscend, true);
+    assert.equal(p1to2.nextStars, 2);
+
+    // 2★ -> 3★ requires 2 points (1x 1★ is NOT enough; 2x 1★ OR 1x 2★ succeeds)
+    assert.equal(tMod.evaluateGachaAscensionProgress(c2, [{ id: 's1', stars: 1 }]).canAscend, false);
+    assert.equal(tMod.evaluateGachaAscensionProgress(c2, [{ id: 's1', stars: 1 }, { id: 's2', stars: 1 }]).canAscend, true);
+    const p2to3Same = tMod.evaluateGachaAscensionProgress(c2, [{ id: 's2b', stars: 2 }]);
+    assert.equal(p2to3Same.canAscend, true);
+    assert.equal(p2to3Same.nextStars, 3);
+
+    // 3★ -> 4★ requires 3 points, and NEVER jumps to 5★ even if oversupplied
+    const p3to4 = tMod.evaluateGachaAscensionProgress(c3, [{ id: 's4', stars: 4 }]);
+    assert.equal(p3to4.canAscend, true);
+    assert.equal(p3to4.nextStars, 4, 'Strictly +1 star step — never skips tiers');
+
+    // 4★ -> 5★ requires 4 points; 5★ cannot ascend further
+    assert.equal(tMod.evaluateGachaAscensionProgress(c4, [{ id: 's2a', stars: 2 }, { id: 's2b', stars: 2 }]).nextStars, 5);
+    assert.equal(tMod.evaluateGachaAscensionProgress(c5, [{ id: 's5', stars: 5 }]).isMaxStars, true);
+
+    const ascReq = tMod.buildGachaStarAscensionRequest(sess, c2, 3, 'prefill_user_msg');
+    assert.ok(ascReq.user.includes('STEP ASCENSION: 2/5 -> 3/5'));
+    const ascParsed = tMod.parseGachaStarAscensionResponse(
+        '[[NMF_ASCEND]][[NMF_A_EPITHET]]Мастер клинка[[/NMF_A_EPITHET]][[NMF_A_ARCHETYPE]]Старший страж[[/NMF_A_ARCHETYPE]][[NMF_A_PITCH]]Уверенный защитник моста рядом с {{user}}.[[/NMF_A_PITCH]][[NMF_A_LOOKS]]Тёмный плащ с серебряной пряжкой[[/NMF_A_LOOKS]][[NMF_A_QUOTE]]Проходи спокойно.[[/NMF_A_QUOTE]][[NMF_A_IMG]]solo portrait of dark coat warden[[/NMF_A_IMG]][[/NMF_ASCEND]]',
+        c2,
+        3,
+    );
+    assert.equal(ascParsed.stars, 3);
+    assert.equal(ascParsed.rarity, 'R');
+    assert.equal(ascParsed.epithet, 'Мастер клинка');
+});
+
 
 

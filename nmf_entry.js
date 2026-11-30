@@ -1,24 +1,24 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './modules/nmf_themes_and_icons.js?v=1.0.0-beta.2-mx22gzt1';
+} from './modules/nmf_themes_and_icons.js?v=1.0.0-beta.2-mx3parr3';
 import {
     isEn,
     tx,
     getThemeDisplay,
     applyEnglishDomTranslation,
-} from './modules/nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
+} from './modules/nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
 import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     isWideCardAspect,
     getTavernContext,
     lastGenerationReasoning,
-} from './modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     hydrateSessionsMedia,
     waitForActiveMediaMigration,
-} from './modules/nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
+} from './modules/nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
 import {
     state,
     esc,
@@ -33,9 +33,10 @@ import {
     displaySessionTitle,
     registerWindowLifecycleHooks,
     renderWindow,
+    syncAllAutoGrowTextareas,
     openForgeDialog,
     closeForgeDialog,
-} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
+} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
 import {
     renderArtStudioTab,
     renderSessionsSheetModal,
@@ -47,7 +48,7 @@ import {
     renderRequestInspectorModal,
     renderLoadingOverlay,
     renderBackgroundBusyStrip,
-} from './modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     renderGachaPrefsSheetModal,
     renderCandidateDossierModal,
@@ -57,7 +58,7 @@ import {
     renderSwipeTab,
     renderSwipeStartModal,
     renderSwipeRejectModal,
-} from './modules/nmf_view_swipes_and_gacha.js?v=1.0.0-beta.2-mx22gzt1';
+} from './modules/nmf_view_swipes_and_gacha.js?v=1.0.0-beta.2-mx3parr3';
 import {
     attachCropperDragGestures,
     renderArtCropperModal,
@@ -72,16 +73,17 @@ import {
     renderEditorTab,
     renderPhotoLabTab,
     renderConceptLabTab,
-} from './modules/nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx22gzt1';
+    renderMusicLabTab,
+} from './modules/nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx3parr3';
 import {
     ensureLiveGachaCooldownTicker,
     maybeAutoTriggerCurrentCardArt,
     attachSwipeCardGestures,
     finalizeSwipeRejectModal,
-} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx22gzt1';
+} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx3parr3';
 import {
     bindWindowDelegation,
-} from './modules/nmf_window_inputs.js?v=1.0.0-beta.2-mx22gzt1';
+} from './modules/nmf_window_inputs.js?v=1.0.0-beta.2-mx3parr3';
 
 export {
     REVEAL_ASSET_URLS,
@@ -94,11 +96,11 @@ export {
     closeForgeDialog,
     buildProceduralCoverDataUrl,
     renderWindow,
-} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
+} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
 export {
     requestCancelBusyTask,
     withBusy,
-} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx22gzt1';
+} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx3parr3';
 
 function ensureDialogMounted() {
     ensureStylesMounted();
@@ -307,6 +309,7 @@ function renderWindowImpl() {
         create: renderCreateTab,
         photo: renderPhotoLabTab,
         concept: renderConceptLabTab,
+        music: renderMusicLabTab,
         art: renderArtStudioTab,
         editor: renderEditorTab,
     }[state.activeTab]?.(sess) || renderHomeTab(sess);
@@ -316,7 +319,7 @@ function renderWindowImpl() {
         + (sess.conceptLab?.vault || []).length
         + (sess.photoLab?.drafts || []).length
         + (cfg.savedVault || []).length;
-    const isStudioArea = ['home', 'swipe', 'blitz', 'create', 'photo', 'concept', 'art'].includes(state.activeTab);
+    const isStudioArea = ['home', 'swipe', 'blitz', 'create', 'photo', 'concept', 'music', 'art'].includes(state.activeTab);
 
     win.innerHTML = `
         <div class="nmf-header">
@@ -392,6 +395,7 @@ function renderWindowImpl() {
         ${renderRequestInspectorModal()}
         <input type="file" id="nmf-cand-photo-upload" accept="image/*" style="display:none"/>
         <input type="file" id="nmf-photo-lab-upload" accept="image/*" style="display:none"/>
+        <input type="file" id="nmf-music-lab-upload" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.webm" style="display:none"/>
         <input type="file" id="nmf-concept-anchor-upload" accept="image/*" style="display:none"/>
         <input type="file" id="nmf-tpl-card-upload" accept=".png,.json,image/png,application/json" style="display:none"/>
         <input type="file" id="nmf-tag-lib-file-upload" accept=".txt,.json,text/plain,application/json" style="display:none"/>
@@ -463,6 +467,7 @@ function renderWindowImpl() {
     if (state.cropModalInfo) {
         attachCropperDragGestures(win);
     }
+    syncAllAutoGrowTextareas(win);
     if (state.activeTab === 'swipe' && state.discoverSubMode !== 'gacha') {
         attachSwipeCardGestures(win);
         maybeAutoTriggerCurrentCardArt();

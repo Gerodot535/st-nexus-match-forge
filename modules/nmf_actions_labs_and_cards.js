@@ -1,10 +1,10 @@
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
 import {
     MAX_LIKED_CANDIDATES,
     setActiveBuiltinPromptOverrides,
@@ -36,7 +36,10 @@ import {
     parseConceptSeriesPlanResponse,
     createDefaultPhotoLabState,
     createDefaultConceptLabState,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
+    createDefaultMusicLabState,
+    composeMusicInspirationBrief,
+    resolveMusicSelectableTarget,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -58,14 +61,14 @@ import {
     detectImageExtensions,
     generateCharacterPortrait,
     runLlmGeneration,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
     saveMediaDataUrl,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
 import {
     state,
     saveSettings,
@@ -82,11 +85,11 @@ import {
     resolveConceptVisionImageUrls,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
 import {
     syncLiveIntakeIndicatorsInDom,
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     buildPortraitRefOptions,
     upsertConceptVaultEntry,
@@ -105,7 +108,7 @@ import {
     resolveEntityAvatarUrlAsync,
     openPostSaveAskPrompt,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx3parr3';
 
 export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'set-blitz-source-mode') {
@@ -2368,5 +2371,245 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                 externalWarning: false,
             };
             renderWindow();
+            return;
+        }
+
+        // MUSICAL VIBE LAB ACTIONS
+        if (act === 'set-music-lab-mode') {
+            if (sess.frozen) return;
+            if (!sess.musicLab) sess.musicLab = createDefaultMusicLabState();
+            sess.musicLab.mode = btn.dataset.mmode === 'attach' ? 'attach' : 'create';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'set-music-use-intake') {
+            if (sess.frozen) return;
+            if (!sess.musicLab) sess.musicLab = createDefaultMusicLabState();
+            sess.musicLab.useIntake = btn.dataset.val !== '0';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'clear-music-desk') {
+            if (sess.frozen) return;
+            sess.musicLab = createDefaultMusicLabState();
+            state.editingVibeId = '';
+            saveSettings();
+            notifySuccessToast(tx('Музыкальный стол очищен (сохранённая фонотека не тронута).', 'Music desk cleared (saved phonotheque untouched).'));
+            return renderWindow();
+        }
+        if (act === 'trigger-music-lab-upload') {
+            if (sess.frozen || state.busy) return;
+            win.querySelector('#nmf-music-lab-upload')?.click();
+            return;
+        }
+        if (act === 'save-music-track-to-lib') {
+            if (!sess.musicLab) return;
+            const idx = Number(btn.dataset.idx ?? -1);
+            const tr = sess.musicLab.tracks?.[idx];
+            if (!tr || !tr.vibeText) return;
+            if (!Array.isArray(cfg.savedAudioVibes)) cfg.savedAudioVibes = [];
+            const exists = cfg.savedAudioVibes.some((sv) => sv.title.toLowerCase() === String(tr.title || '').toLowerCase() && sv.vibeText === tr.vibeText);
+            if (!exists) {
+                cfg.savedAudioVibes.unshift({
+                    id: `avibe_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                    title: String(tr.title || tx('Трек', 'Track')).trim(),
+                    vibeText: String(tr.vibeText).trim(),
+                    createdAt: Date.now(),
+                });
+                if (cfg.savedAudioVibes.length > 80) cfg.savedAudioVibes.length = 80;
+                saveSettings();
+                notifySuccessToast(tx('Слепок сохранён в фонотеку!', 'Snapshot saved to phonotheque!'));
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-edit-music-track') {
+            const vid = String(btn.dataset.id || '');
+            state.editingVibeId = state.editingVibeId === vid ? '' : vid;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'remove-music-desk-track') {
+            if (sess.frozen || !sess.musicLab) return;
+            const idx = Number(btn.dataset.idx ?? -1);
+            if (idx >= 0 && idx < (sess.musicLab.tracks || []).length) {
+                const removed = sess.musicLab.tracks.splice(idx, 1)[0];
+                if (removed && state.editingVibeId === removed.id) state.editingVibeId = '';
+                saveSettings();
+            }
+            return renderWindow();
+        }
+        if (act === 'add-saved-vibe-to-desk') {
+            if (sess.frozen) return;
+            if (!sess.musicLab) sess.musicLab = createDefaultMusicLabState();
+            const sIdx = Number(btn.dataset.idx ?? -1);
+            const sv = cfg.savedAudioVibes?.[sIdx];
+            if (!sv) return;
+            if ((sess.musicLab.tracks || []).length >= 8) {
+                notifyToast(tx('На столе уже 8 треков — уберите лишний перед добавлением.', 'Desk already holds 8 tracks — remove one first.'), true);
+                return;
+            }
+            sess.musicLab.tracks.push({
+                id: `avibe_desk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+                title: sv.title,
+                vibeText: sv.vibeText,
+                createdAt: Date.now(),
+            });
+            saveSettings();
+            notifySuccessToast(tx(`Трек «${sv.title}» добавлен на стол (0 токенов).`, `"${sv.title}" added to desk (0 tokens).`));
+            return renderWindow();
+        }
+        if (act === 'del-saved-vibe-lib') {
+            const sIdx = Number(btn.dataset.idx ?? -1);
+            if (Array.isArray(cfg.savedAudioVibes) && sIdx >= 0 && sIdx < cfg.savedAudioVibes.length) {
+                cfg.savedAudioVibes.splice(sIdx, 1);
+                saveSettings();
+            }
+            return renderWindow();
+        }
+        if (act === 'detach-music-from-target') {
+            if (sess.frozen || !sess.musicLab) return;
+            const target = resolveMusicSelectableTarget(sess, sess.musicLab.linkedCandidateRef, cfg.savedVault || [], state.rosterChars || []);
+            if (target?.entity) {
+                target.entity.musicVibe = null;
+                saveSettings();
+                notifySuccessToast(tx('Музыкальный вайб откреплён от героя.', 'Musical vibe detached from character.'));
+            }
+            return renderWindow();
+        }
+        if (act === 'attach-music-vibe-quiet') {
+            if (sess.frozen || !sess.musicLab) return;
+            const tracks = (sess.musicLab.tracks || []).filter((t) => String(t?.vibeText || '').trim());
+            if (!tracks.length) {
+                notifyToast(tx('Сначала загрузите аудиофайл или выберите слепок из фонотеки.', 'Upload an audio file or pick a saved vibe first.'), true);
+                return;
+            }
+            const target = resolveMusicSelectableTarget(sess, sess.musicLab.linkedCandidateRef, cfg.savedVault || [], state.rosterChars || []);
+            if (!target?.entity || target.source === 'tavern') {
+                notifyToast(tx('Выберите героя Кузницы для тихого прикрепления вайба.', 'Select a Forge hero to attach the vibe.'), true);
+                return;
+            }
+            const combinedTitle = tracks.map((t) => t.title).filter(Boolean).join(' + ').slice(0, 120);
+            const combinedText = [
+                ...tracks.map((t, i) => (tracks.length > 1 ? `[#${i + 1} ${t.title}]:\n${t.vibeText}` : t.vibeText)),
+                String(sess.musicLab.extraNotes || '').trim() ? `Дополнение: ${String(sess.musicLab.extraNotes).trim()}` : '',
+            ].filter(Boolean).join('\n\n').slice(0, 2400);
+            target.entity.musicVibe = { title: combinedTitle, text: combinedText };
+            saveSettings();
+            notifySuccessToast(tx(`Музыкальный вайб прикреплён к «${target.name}» (0 токенов)!`, `Musical vibe attached to "${target.name}" (0 tokens)!`));
+            return renderWindow();
+        }
+        if (act === 'create-card-from-music' || act === 'build-v2-with-music') {
+            if (sess.frozen || !sess.musicLab) return;
+            const tracks = (sess.musicLab.tracks || []).filter((t) => String(t?.vibeText || '').trim());
+            if (!tracks.length) {
+                notifyToast(tx('Сначала загрузите трек, чтобы ИИ считал его вайб.', 'Upload an audio track first so AI can read its vibe.'), true);
+                return;
+            }
+            const isAttachBuild = act === 'build-v2-with-music';
+            const withIntake = isAttachBuild ? false : (sess.musicLab.useIntake !== false);
+            if (!ensureIntakeNsfwAgeAllowed(sess, { usesIntake: withIntake })) return;
+
+            const target = isAttachBuild
+                ? resolveMusicSelectableTarget(sess, sess.musicLab.linkedCandidateRef, cfg.savedVault || [], state.rosterChars || [])
+                : null;
+            if (isAttachBuild && !target) {
+                notifyToast(tx('Выберите героя, к которому применить музыку.', 'Select a character to apply the music to.'), true);
+                return;
+            }
+
+            await withBusy(
+                isAttachBuild
+                    ? tx('Вплетаем музыкальный вайб в V2-карточку героя', 'Weaving musical vibe into hero V2 card')
+                    : tx('Создаём карточку героя из музыкального вайба', 'Forging character card from musical vibe'),
+                async (signal) => {
+                    let seedEntity = target?.entity || null;
+                    let inheritedAvatarUrl = '';
+                    let tavernSourceAvatarId = '';
+                    let inheritedBook = null;
+
+                    if (target?.source === 'tavern') {
+                        const fullChar = await fetchFullTavernCharacter(target.entity.avatar, { signal });
+                        const baseCard = createCardStateFromTavernChar(fullChar || target.entity);
+                        tavernSourceAvatarId = String(target.entity.avatar || '');
+                        inheritedBook = baseCard.originalCardData?.data?.character_book || null;
+                        seedEntity = {
+                            name: baseCard.name,
+                            pitch: baseCard.description,
+                            appearance: '',
+                            quote: baseCard.first_mes ? baseCard.first_mes.slice(0, 320) : '',
+                            tags: baseCard.tags,
+                            imagePrompt: baseCard.imagePrompt || '',
+                        };
+                        try {
+                            inheritedAvatarUrl = await urlToDataUrl(`/characters/${encodeURIComponent(tavernSourceAvatarId)}`);
+                        } catch {}
+                    } else if (seedEntity) {
+                        inheritedAvatarUrl = resolveEntityAvatarUrl(seedEntity) || '';
+                    }
+
+                    const hasExistingPortrait = Boolean(inheritedAvatarUrl && seedEntity?.imagePrompt);
+                    const musicBrief = composeMusicInspirationBrief({
+                        tracks,
+                        extraNotes: sess.musicLab.extraNotes || '',
+                        seedEntity,
+                    });
+                    const req = buildFullCardRequest(sess, musicBrief, cfg.transportMode, {
+                        modeContext: 'architect',
+                        useIntake: withIntake,
+                        safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                        customFormats: cfg.customCardFormats,
+                        skipImagePrompt: hasExistingPortrait,
+                        isolatedOriginType: isAttachBuild ? 'oc' : '',
+                    });
+                    const raw = await runLlmGeneration({
+                        ...req,
+                        transportMode: cfg.transportMode,
+                        presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                        stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                        signal,
+                    });
+                    const parsed = parseFullCardResponse(
+                        raw,
+                        cfg.transportMode,
+                        sess.intake?.playerNameMode || 'macro',
+                        { maxAltGreetings: sess.intake?.altGreetingsCount },
+                    );
+                    const builtCard = createCardStateFromGeneratedDraft(parsed);
+                    const combinedTitle = tracks.map((t) => t.title).filter(Boolean).join(' + ').slice(0, 120);
+                    const combinedText = tracks.map((t) => t.vibeText).join('\n\n').slice(0, 2400);
+                    builtCard.musicVibe = { title: combinedTitle, text: combinedText };
+
+                    if (seedEntity?.imagePrompt && !builtCard.imagePrompt) {
+                        builtCard.imagePrompt = seedEntity.imagePrompt;
+                    }
+                    if (inheritedAvatarUrl) {
+                        await assignEntityMediaWithFallback(builtCard, inheritedAvatarUrl, '');
+                    }
+                    if (tavernSourceAvatarId) {
+                        builtCard.sourceAvatarId = tavernSourceAvatarId;
+                        builtCard.sourceLoadedFromTavern = true;
+                        if (inheritedBook) {
+                            builtCard.originalCardData = { data: { character_book: inheritedBook } };
+                        }
+                    }
+
+                    const targetSlot = target?.source === 'gacha'
+                        ? 'gacha'
+                        : (target?.source === 'tinder'
+                            ? 'swipe'
+                            : (target?.source === 'photo'
+                                ? 'photo'
+                                : (target?.source === 'concept' ? 'concept' : 'architect')));
+                    assignCardIntoSessionSlot(sess, targetSlot, builtCard);
+                    state.lastOverwriteAlert = null;
+                    await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                    state.activeTab = 'editor';
+                    state.editorSubTab = 'main';
+                    saveSettings();
+                    notifySuccessToast(tx('Карточка с музыкальным вайбом готова!', 'Music-inspired V2 card is ready!'));
+                },
+                { taskType: 'llm', cancellable: true },
+            );
+            return;
         }
 }

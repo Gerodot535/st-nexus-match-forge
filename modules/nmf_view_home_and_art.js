@@ -1,12 +1,12 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx3parr3';
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     PRESET_SESSION_TEMPLATES,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
 import {
     getUiLang,
     isEn,
@@ -17,7 +17,7 @@ import {
     localizeGenreTag,
     localizeOptionLabel,
     HELP_TOPICS_EN,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
 import {
     STORY_DYNAMIC_OPTIONS,
     getEffectiveGreetingStylePrompt,
@@ -51,7 +51,7 @@ import {
     createDefaultSession,
     resolveCardFormat,
     getDefaultAntiSlopPreset,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
 import {
     getSupportedAspectRatiosForImageConfig,
     getRandomAspectPoolForSupported,
@@ -64,14 +64,14 @@ import {
     resolveAutoImageSourceSummary,
     getTavernContext,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
 import {
     renderTemplateManagerWidgetHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx3parr3';
 import {
     state,
     esc,
@@ -82,11 +82,12 @@ import {
     syncSessionActiveSlot,
     displaySessionTitle,
     renderTagAssistBoxHtml,
+    renderFsExpandBtnHtml,
     renderExpandableTextareaHtml,
     renderStudioRoomBar,
     HELP_TOPICS,
     helpBtn,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
 
 export function humanizeImageSourceLabel(autoSummary) {
     if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');
@@ -692,6 +693,15 @@ export function syncLiveIntakeIndicatorsInDom(win, sess) {
             ? tx('Анкета заполнена · искать кандидатов по вашим пожеланиям', 'Questionnaire ready · browse candidates tailored to your vibe')
             : tx('Нужна Сюжетная анкета · задайте вайб и роль для точного мэтча', 'Needs Story Questionnaire · set your vibe & role for true matches');
     }
+    const prefsSumEl = win.querySelector('#nmf-intake-prefs-summary');
+    if (prefsSumEl) {
+        const it = sess.intake;
+        const cnt = [it.settingEra, it.userRoleAndDesire, it.tropesWanted, it.hardBans]
+            .filter((v) => Boolean(String(v || '').trim())).length;
+        prefsSumEl.textContent = cnt > 0
+            ? tx(`Заполнено: ${cnt}/4`, `Filled: ${cnt}/4`)
+            : tx('Свобода ИИ', 'AI Freedom');
+    }
 }
 
 export function consolidateLegacyStoryIntakeFields(sess) {
@@ -907,9 +917,15 @@ export function renderUnifiedStoryIntakeFieldsHtml(sess, cfg) {
     const ratingShort = (it.rating || 'sfw').toUpperCase();
     const coreSummaryText = `${originShortLabel} · ${tGenderShort}${it.targetAge ? `, ${it.targetAge}` : ''} · ${ratingShort}`;
     const coreOpen = Boolean(state.intakeCoreSpoilerOpen || ageViolation.blocked || showFandomLine);
+    const filledPrefsCount = [it.settingEra, it.userRoleAndDesire, it.tropesWanted, it.hardBans]
+        .filter((v) => Boolean(String(v || '').trim())).length;
+    const prefsSummaryText = filledPrefsCount > 0
+        ? tx(`Заполнено: ${filledPrefsCount}/4`, `Filled: ${filledPrefsCount}/4`)
+        : tx('Свобода ИИ', 'AI Freedom');
+    const prefsOpen = Boolean(state.intakePrefsSpoilerOpen);
 
     const genreQuickChipsHtml = `
-    <div class="nmf-chip-wrap" id="nmf-genre-inline-chips" style="margin-bottom:6px;padding-bottom:6px;border-bottom:1px dashed var(--nmf-border)">
+    <div class="nmf-chip-wrap" id="nmf-genre-inline-chips" style="margin-top:4px;padding-bottom:6px;border-bottom:1px dashed var(--nmf-border)">
         ${GENRE_PRESETS.map((g) => {
             const dispG = localizeGenreTag(g);
             const active = hasPhraseInCommaField(it.settingEra || '', dispG) || hasPhraseInCommaField(it.settingEra || '', g);
@@ -1028,103 +1044,99 @@ export function renderUnifiedStoryIntakeFieldsHtml(sess, cfg) {
             </div>
         </details>
 
-        <div class="nmf-field">
-            <label class="nmf-label">${esc(tx('1. Сеттинг, эпоха и жанры (текстом или тегами)', '1. Setting, Era & Genres (free text or tags)'))}</label>
-            ${renderExpandableTextareaHtml({
-                dataAttr: 'data-intake="settingEra"',
-                value: it.settingEra,
-                placeholder: tx('Опишите мир и атмосферу своими словами или добавьте идеи из подборки ниже...', 'Describe setting & mood freely in your own words or pick ideas below...'),
-                minHeight: 58,
-                disabled: sess.frozen,
-                fsKind: 'intake',
-                fsField: 'settingEra',
-                fsTitle: tx('1. Сеттинг, эпоха и жанры', '1. Setting, Era & Genres'),
-            })}
-            ${renderTagAssistBoxHtml({
-                targetKey: 'intake_settingEra',
-                category: 'setting',
-                currentValue: it.settingEra,
-                separator: ', ',
-                sess,
-                cfg,
-                collapsible: true,
-                spoilerLabelRu: 'Подборка сеттингов, эпох и жанров (380+ с обновлением)',
-                spoilerLabelEn: 'Setting, Era & Genre Ideas (380+ rotatable)',
-                extraChipsHtml: genreQuickChipsHtml,
-            })}
-        </div>
+        <details class="nmf-spoiler" data-intake-prefs-spoiler="1" ${prefsOpen ? 'open' : ''}>
+            <summary>
+                <span>${esc(tx('Пожелания: сеттинг, сюжет, типаж и стоп-лист', 'Preferences: Setting, Plot, Traits & Hard Bans'))} · <strong id="nmf-intake-prefs-summary" style="color:var(--nmf-accent);font-weight:600">${esc(prefsSummaryText)}</strong></span>
+                ${NMF_ICONS.chevronDown}
+            </summary>
+            <div class="nmf-spoiler-body">
+                <div class="nmf-field">
+                    <label class="nmf-label">${esc(tx('1. Сеттинг, эпоха и жанры (текстом или тегами)', '1. Setting, Era & Genres (free text or tags)'))}</label>
+                    ${renderExpandableTextareaHtml({
+                        dataAttr: 'data-intake="settingEra"',
+                        value: it.settingEra,
+                        placeholder: tx('Опишите мир и атмосферу своими словами или добавьте идеи из подборки ниже...', 'Describe setting & mood freely in your own words or pick ideas below...'),
+                        minHeight: 54,
+                        disabled: sess.frozen,
+                    })}
+                    ${genreQuickChipsHtml}
+                    ${renderTagAssistBoxHtml({
+                        targetKey: 'intake_settingEra',
+                        category: 'setting',
+                        currentValue: it.settingEra,
+                        separator: ', ',
+                        sess,
+                        cfg,
+                        collapsible: false,
+                    })}
+                </div>
 
-        <div class="nmf-field">
-            <label class="nmf-label">${esc(worldMode
-                ? tx('2. Сюжет и роль игрока в этом мире', '2. Premise & Player Role')
-                : (artifactMode
-                    ? tx('2. Как артефакт попадает к вам и завязка', '2. How You Find the Artifact & Premise')
-                    : tx('2. Сюжет и ваша роль (что хотите в истории)', '2. Story Premise & Your Role')))}</label>
-            ${renderExpandableTextareaHtml({
-                dataAttr: 'data-intake="userRoleAndDesire"',
-                value: it.userRoleAndDesire,
-                placeholder: tx('Свободно опишите завязку, кем выступаете вы и чего ждёте от истории (по желанию)...', 'Freely describe your role and desired story premise (optional)...'),
-                minHeight: 68,
-                disabled: sess.frozen,
-                fsKind: 'intake',
-                fsField: 'userRoleAndDesire',
-                fsTitle: tx('2. Сюжет и ваша роль', '2. Story Premise & Your Role'),
-            })}
-        </div>
+                <div style="height:1px;background:var(--nmf-border)"></div>
 
-        <div class="nmf-field">
-            <label class="nmf-label">${esc(worldMode
-                ? tx('3. Детали мира, механики и атмосфера', '3. World Details, Mechanics & Vibe')
-                : (artifactMode
-                    ? tx('3. Свойства, характер и тайны артефакта', '3. Artifact Properties, Lore & Secrets')
-                    : tx('3. Черты, типаж и что хочется видеть в герое', '3. Character Traits, Archetype & Wishes')))}</label>
-            ${renderExpandableTextareaHtml({
-                dataAttr: 'data-intake="tropesWanted"',
-                value: it.tropesWanted,
-                placeholder: tx('Пишите свободным текстом или короткими тегами (длинные фразы не засорят библиотеку тегов)...', 'Write free text or short tags (sentences will never clutter your tag library)...'),
-                minHeight: 58,
-                disabled: sess.frozen,
-                fsKind: 'intake',
-                fsField: 'tropesWanted',
-                fsTitle: tx('3. Черты, типаж и тропы', '3. Character Traits & Tropes'),
-            })}
-            ${renderTagAssistBoxHtml({
-                targetKey: 'intake_tropesWanted',
-                category: 'vibe',
-                currentValue: it.tropesWanted,
-                separator: ', ',
-                sess,
-                cfg,
-                collapsible: true,
-                spoilerLabelRu: 'Подборка черт, ролей и тропов',
-                spoilerLabelEn: 'Trait, Role & Trope Ideas',
-            })}
-        </div>
+                <div class="nmf-field">
+                    <label class="nmf-label">${esc(worldMode
+                        ? tx('2. Сюжет и роль игрока в этом мире', '2. Premise & Player Role')
+                        : (artifactMode
+                            ? tx('2. Как артефакт попадает к вам и завязка', '2. How You Find the Artifact & Premise')
+                            : tx('2. Сюжет и ваша роль (что хотите в истории)', '2. Story Premise & Your Role')))}</label>
+                    ${renderExpandableTextareaHtml({
+                        dataAttr: 'data-intake="userRoleAndDesire"',
+                        value: it.userRoleAndDesire,
+                        placeholder: tx('Свободно опишите завязку, кем выступаете вы и чего ждёте от истории (по желанию)...', 'Freely describe your role and desired story premise (optional)...'),
+                        minHeight: 60,
+                        disabled: sess.frozen,
+                    })}
+                </div>
 
-        <div class="nmf-field">
-            <label class="nmf-label">${esc(tx('4. Стоп-лист (чего точно НЕ хотите)', '4. Hard Bans (What You Do NOT Want)'))}</label>
-            ${renderExpandableTextareaHtml({
-                dataAttr: 'data-intake="hardBans"',
-                value: it.hardBans,
-                placeholder: tx('Напишите своими словами или тегами всё, чего не должно быть в анкетах и карточке...', 'Write in free text or tags anything to strictly exclude...'),
-                minHeight: 54,
-                disabled: sess.frozen,
-                fsKind: 'intake',
-                fsField: 'hardBans',
-                fsTitle: tx('4. Стоп-лист (чего избегать)', '4. Hard Bans (Strictly Avoid)'),
-            })}
-            ${renderTagAssistBoxHtml({
-                targetKey: 'intake_hardBans',
-                category: 'ban',
-                currentValue: it.hardBans,
-                separator: ', ',
-                sess,
-                cfg,
-                collapsible: true,
-                spoilerLabelRu: 'Подборка частых стоп-слов',
-                spoilerLabelEn: 'Common Ban Ideas',
-            })}
-        </div>
+                <div style="height:1px;background:var(--nmf-border)"></div>
+
+                <div class="nmf-field">
+                    <label class="nmf-label">${esc(worldMode
+                        ? tx('3. Детали мира, механики и атмосфера', '3. World Details, Mechanics & Vibe')
+                        : (artifactMode
+                            ? tx('3. Свойства, характер и тайны артефакта', '3. Artifact Properties, Lore & Secrets')
+                            : tx('3. Черты, типаж и что хочется видеть в герое', '3. Character Traits, Archetype & Wishes')))}</label>
+                    ${renderExpandableTextareaHtml({
+                        dataAttr: 'data-intake="tropesWanted"',
+                        value: it.tropesWanted,
+                        placeholder: tx('Пишите свободным текстом или короткими тегами (длинные фразы не засорят библиотеку тегов)...', 'Write free text or short tags (sentences will never clutter your tag library)...'),
+                        minHeight: 54,
+                        disabled: sess.frozen,
+                    })}
+                    ${renderTagAssistBoxHtml({
+                        targetKey: 'intake_tropesWanted',
+                        category: 'vibe',
+                        currentValue: it.tropesWanted,
+                        separator: ', ',
+                        sess,
+                        cfg,
+                        collapsible: false,
+                    })}
+                </div>
+
+                <div style="height:1px;background:var(--nmf-border)"></div>
+
+                <div class="nmf-field">
+                    <label class="nmf-label">${esc(tx('4. Стоп-лист (чего точно НЕ хотите)', '4. Hard Bans (What You Do NOT Want)'))}</label>
+                    ${renderExpandableTextareaHtml({
+                        dataAttr: 'data-intake="hardBans"',
+                        value: it.hardBans,
+                        placeholder: tx('Напишите своими словами или тегами всё, чего не должно быть в анкетах и карточке...', 'Write in free text or tags anything to strictly exclude...'),
+                        minHeight: 52,
+                        disabled: sess.frozen,
+                    })}
+                    ${renderTagAssistBoxHtml({
+                        targetKey: 'intake_hardBans',
+                        category: 'ban',
+                        currentValue: it.hardBans,
+                        separator: ', ',
+                        sess,
+                        cfg,
+                        collapsible: false,
+                    })}
+                </div>
+            </div>
+        </details>
     </div>`;
 }
 
@@ -1285,59 +1297,62 @@ export function renderHomeTab(sess) {
                             </div>
 
                         <!-- 1. TRANSPORT -->
-                        <div class="nmf-sub-group">
-                            <div class="nmf-sub-group-title">
+                        <details class="nmf-spoiler">
+                            <summary>
                                 <span>${esc(tx('1. Способ отправки запроса к ИИ', '1. How Requests Are Sent to AI'))}</span>
-                            </div>
-                            <div class="nmf-seg-bar">
-                                <button type="button" class="nmf-seg-btn ${curModeKey === 'prefill_user_msg' ? 'nmf-active' : ''}" data-act="pick-home-transport" data-mode="prefill_user_msg">
-                                    ${esc(tx('Через пресет Таверны', 'Via Tavern Preset'))}
-                                </button>
-                                <button type="button" class="nmf-seg-btn ${curModeKey === 'json_schema' ? 'nmf-active' : ''}" data-act="pick-home-transport" data-mode="json_schema">
-                                    ${esc(tx('Строгая JSON-схема', 'Strict JSON Schema'))}
-                                </button>
-                            </div>
-                            <div style="font-size:12px;line-height:1.45;color:var(--nmf-text-muted)">${esc(trExplain)}</div>
-
-                            <div class="nmf-toggle-line" data-act="toggle-ext-reasoning">
-                                <div class="nmf-toggle-copy">
-                                    <strong>${esc(tx('Свой уровень мышления ИИ в Кузнице', 'Custom AI Reasoning Effort in Forge'))}</strong>
-                                    <small>${esc(tx('Рекомендуется «Авто» или пониже (min / low) — высокое мышление зацикливает идеи на одних типажах и тратит квоту (пресет РП-чата не меняется)', 'Recommended: Auto or lower (min / low) — high reasoning loops tropes and burns quota (RP chat preset untouched)'))}</small>
+                                ${NMF_ICONS.chevronDown}
+                            </summary>
+                            <div class="nmf-spoiler-body">
+                                <div class="nmf-seg-bar">
+                                    <button type="button" class="nmf-seg-btn ${curModeKey === 'prefill_user_msg' ? 'nmf-active' : ''}" data-act="pick-home-transport" data-mode="prefill_user_msg">
+                                        ${esc(tx('Через пресет Таверны', 'Via Tavern Preset'))}
+                                    </button>
+                                    <button type="button" class="nmf-seg-btn ${curModeKey === 'json_schema' ? 'nmf-active' : ''}" data-act="pick-home-transport" data-mode="json_schema">
+                                        ${esc(tx('Строгая JSON-схема', 'Strict JSON Schema'))}
+                                    </button>
                                 </div>
-                                <div class="nmf-switch ${cfg.overrideReasoningEffort !== false ? 'nmf-on' : ''}"></div>
-                            </div>
+                                <div style="font-size:12px;line-height:1.45;color:var(--nmf-text-muted)">${esc(trExplain)}</div>
 
-                            ${cfg.overrideReasoningEffort !== false ? `
-                            <div class="nmf-field" style="margin:0">
-                                <select class="nmf-select" data-cfg="reasoningEffort">
-                                    <option value="auto" ${(cfg.reasoningEffort || 'auto') === 'auto' ? 'selected' : ''}>${esc(tx('Автоматически (auto — по умолчанию, рекомендуется)', 'Auto (default — recommended)'))}</option>
-                                    <option value="min" ${cfg.reasoningEffort === 'min' ? 'selected' : ''}>${esc(tx('Минимальное / Выкл (min — максимум спонтанности)', 'Minimal / Off (min — maximum spontaneity)'))}</option>
-                                    <option value="low" ${cfg.reasoningEffort === 'low' ? 'selected' : ''}>${esc(tx('Лёгкое (low — рекомендуется пониже)', 'Low (recommended lower effort)'))}</option>
-                                    <option value="medium" ${cfg.reasoningEffort === 'medium' ? 'selected' : ''}>${esc(tx('Среднее (medium)', 'Medium'))}</option>
-                                    <option value="high" ${cfg.reasoningEffort === 'high' ? 'selected' : ''}>${esc(tx('Высокое (high)', 'High'))}</option>
-                                    <option value="max" ${cfg.reasoningEffort === 'max' ? 'selected' : ''}>${esc(tx('Максимальное (max / xhigh)', 'Maximum (max / xhigh)'))}</option>
-                                </select>
-                            </div>` : ''}
-
-                            ${curModeKey === 'prefill_user_msg' ? `
-                            <details class="nmf-spoiler">
-                                <summary><span>${esc(tx('Дополнительно: потоковый режим, очистка чата и коррекция', 'Advanced: Streaming, Chat Cleanup & Override'))}</span>${NMF_ICONS.chevronDown}</summary>
-                                <div class="nmf-spoiler-body">
-                                    <div class="nmf-toggle-line" data-act="toggle-ext-streaming">
-                                        <span style="font-size:11.5px;font-weight:600">${esc(tx('Стриминг ответов внутри расширения (пресет Таверны не меняется)', 'Stream responses inside extension (Tavern preset untouched)'))}</span>
-                                        <div class="nmf-switch ${cfg.enableStreaming ? 'nmf-on' : ''}"></div>
+                                <div class="nmf-toggle-line" data-act="toggle-ext-reasoning">
+                                    <div class="nmf-toggle-copy">
+                                        <strong>${esc(tx('Свой уровень мышления ИИ в Кузнице', 'Custom AI Reasoning Effort in Forge'))}</strong>
+                                        <small>${esc(tx('Рекомендуется «Авто» или пониже (min / low) — высокое мышление зацикливает идеи на одних типажах и тратит квоту (пресет РП-чата не меняется)', 'Recommended: Auto or lower (min / low) — high reasoning loops tropes and burns quota (RP chat preset untouched)'))}</small>
                                     </div>
-                                    <div class="nmf-toggle-line" data-act="toggle-strip-active-char">
-                                        <span style="font-size:11.5px;font-weight:600">${esc(tx('Исключать из пресета поля открытого чара и Лорбука', 'Strip open character & Lorebook macros from preset'))}</span>
-                                        <div class="nmf-switch ${cfg.stripActiveCharFromPreset !== false ? 'nmf-on' : ''}"></div>
-                                    </div>
-                                    <div class="nmf-field">
-                                        <div class="nmf-label"><span>${esc(tx('Промпт коррекции пресета', 'Preset Override Prompt'))}</span><button type="button" class="nmf-chip" data-act="reset-correction-prompt">${esc(tx('Сброс', 'Reset'))}</button></div>
-                                        <textarea class="nmf-textarea" style="min-height:52px;font-size:11px" data-cfg-live="presetCorrectionPrompt">${esc(cfg.presetCorrectionPrompt ?? '')}</textarea>
-                                    </div>
+                                    <div class="nmf-switch ${cfg.overrideReasoningEffort !== false ? 'nmf-on' : ''}"></div>
                                 </div>
-                            </details>` : ''}
-                        </div>
+
+                                ${cfg.overrideReasoningEffort !== false ? `
+                                <div class="nmf-field" style="margin:0">
+                                    <select class="nmf-select" data-cfg="reasoningEffort">
+                                        <option value="auto" ${(cfg.reasoningEffort || 'auto') === 'auto' ? 'selected' : ''}>${esc(tx('Автоматически (auto — по умолчанию, рекомендуется)', 'Auto (default — recommended)'))}</option>
+                                        <option value="min" ${cfg.reasoningEffort === 'min' ? 'selected' : ''}>${esc(tx('Минимальное / Выкл (min — максимум спонтанности)', 'Minimal / Off (min — maximum spontaneity)'))}</option>
+                                        <option value="low" ${cfg.reasoningEffort === 'low' ? 'selected' : ''}>${esc(tx('Лёгкое (low — рекомендуется пониже)', 'Low (recommended lower effort)'))}</option>
+                                        <option value="medium" ${cfg.reasoningEffort === 'medium' ? 'selected' : ''}>${esc(tx('Среднее (medium)', 'Medium'))}</option>
+                                        <option value="high" ${cfg.reasoningEffort === 'high' ? 'selected' : ''}>${esc(tx('Высокое (high)', 'High'))}</option>
+                                        <option value="max" ${cfg.reasoningEffort === 'max' ? 'selected' : ''}>${esc(tx('Максимальное (max / xhigh)', 'Maximum (max / xhigh)'))}</option>
+                                    </select>
+                                </div>` : ''}
+
+                                ${curModeKey === 'prefill_user_msg' ? `
+                                <details class="nmf-spoiler">
+                                    <summary><span>${esc(tx('Дополнительно: потоковый режим, очистка чата и коррекция', 'Advanced: Streaming, Chat Cleanup & Override'))}</span>${NMF_ICONS.chevronDown}</summary>
+                                    <div class="nmf-spoiler-body">
+                                        <div class="nmf-toggle-line" data-act="toggle-ext-streaming">
+                                            <span style="font-size:11.5px;font-weight:600">${esc(tx('Стриминг ответов внутри расширения (пресет Таверны не меняется)', 'Stream responses inside extension (Tavern preset untouched)'))}</span>
+                                            <div class="nmf-switch ${cfg.enableStreaming ? 'nmf-on' : ''}"></div>
+                                        </div>
+                                        <div class="nmf-toggle-line" data-act="toggle-strip-active-char">
+                                            <span style="font-size:11.5px;font-weight:600">${esc(tx('Исключать из пресета поля открытого чара и Лорбука', 'Strip open character & Lorebook macros from preset'))}</span>
+                                            <div class="nmf-switch ${cfg.stripActiveCharFromPreset !== false ? 'nmf-on' : ''}"></div>
+                                        </div>
+                                        <div class="nmf-field">
+                                            <div class="nmf-label"><span>${esc(tx('Промпт коррекции пресета', 'Preset Override Prompt'))}</span><button type="button" class="nmf-chip" data-act="reset-correction-prompt">${esc(tx('Сброс', 'Reset'))}</button></div>
+                                            <textarea class="nmf-textarea" style="min-height:52px;font-size:11px" data-cfg-live="presetCorrectionPrompt">${esc(cfg.presetCorrectionPrompt ?? '')}</textarea>
+                                        </div>
+                                    </div>
+                                </details>` : ''}
+                            </div>
+                        </details>
 
                         <!-- 2. CARD TEMPLATES & WORD COUNT (STRICTLY V2 & CREATE ONLY) -->
                         <details class="nmf-spoiler" ${state.tplInspectorOpen || state.tplCreatorOpen || state.tplExtractorOpen ? 'open' : ''}>
@@ -1370,149 +1385,160 @@ export function renderHomeTab(sess) {
                         </details>
 
                         <!-- 3. UNIFIED LANGUAGES, STYLE & SAVED PROFILES -->
-                        <div class="nmf-sub-group" id="nmf-home-langstyle-panel">
-                            <div class="nmf-sub-group-title">
+                        <details class="nmf-spoiler" id="nmf-home-langstyle-panel" data-home-lang-style-spoiler="1" ${state.homeLangStyleSpoilerOpen || state.greetingStyleInspectorOpen ? 'open' : ''}>
+                            <summary>
                                 <span>${esc(tx('3. Языки, подача и мои правила', '3. Languages, Scene Style & My Rules'))}</span>
-                                ${helpBtn('languages')}
-                            </div>
-
-                            <!-- CLEAN LANGUAGE INPUTS -->
-                            <div style="font-size:11.5px;color:var(--nmf-text-muted);line-height:1.42">
-                                ${esc(tx(`По умолчанию (если оставить поля пустыми) используется язык Таверны: ${tavernLangLabel}. Просто впишите нужный язык своими словами.`, `If left blank, Tavern's default language (${tavernLangLabel}) is used automatically. Simply type the language you want.`))}
-                            </div>
-
-                            <div class="nmf-field">
-                                <label class="nmf-label" style="margin-bottom:1px">${esc(tx('Язык чтений, анкет и описаний в ленте', 'Preview, Feed & Quiz Language'))}</label>
-                                <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Влияет на превью в Свайпах и Гаче, вопросы Блиц-опроса и язык переводного альта', 'Affects Swipe & Gacha previews, Blitz questions, and translated alt target'))}</span>
-                                <input type="text" class="nmf-input" data-clean-lang="user" value="${esc(cleanUserLangVal)}" placeholder="${esc(tx(`По умолчанию — ${tavernLangLabel}`, `Default — ${tavernLangLabel}`))}" ${sess.frozen ? 'disabled' : ''}/>
-                            </div>
-
-                            <div class="nmf-field">
-                                <label class="nmf-label" style="margin-bottom:1px">${esc(tx('Язык карточек', 'Card Language'))}</label>
-                                <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Влияет на Описание, Личность, Сценарий, Примеры диалогов и Заметки автора (Creator Notes)', 'Affects Description, Personality, Scenario, Example Dialogue, and Creator Notes'))}</span>
-                                <input type="text" class="nmf-input" data-clean-lang="card" value="${esc(cleanCardLangVal)}" placeholder="${esc(tx(`По умолчанию — ${tavernLangLabel} (например: English)`, `Default — ${tavernLangLabel} (e.g. English)`))}" ${sess.frozen ? 'disabled' : ''}/>
-                            </div>
-
-                            <div class="nmf-field">
-                                <label class="nmf-label" style="margin-bottom:1px">${esc(tx('Язык основного сообщения', 'Main First Message Language'))}</label>
-                                <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Влияет на Первое ролевое сообщение (открывающую сцену)', 'Affects the Main First Message (opening roleplay scene)'))}</span>
-                                <input type="text" class="nmf-input" data-clean-lang="firstMes" value="${esc(cleanFmLangVal)}" placeholder="${esc(tx(`По умолчанию — ${tavernLangLabel} (например: English)`, `Default — ${tavernLangLabel} (e.g. English)`))}" ${sess.frozen ? 'disabled' : ''}/>
-                            </div>
-
-                            <div class="nmf-field">
-                                <label class="nmf-label">${esc(tx('Нужен ли +1 Альт на языке описаний / чтения?', 'Add +1 Translated Alt Greeting?'))}</label>
-                                <div class="nmf-seg-bar">
-                                    <button type="button" class="nmf-seg-btn ${!wantTranslatedAlt ? 'nmf-active' : ''}" data-act="set-translated-alt-toggle" data-val="0" ${sess.frozen ? 'disabled' : ''}>
-                                        ${esc(tx('Нет', 'No'))}
-                                    </button>
-                                    <button type="button" class="nmf-seg-btn ${wantTranslatedAlt ? 'nmf-active' : ''}" data-act="set-translated-alt-toggle" data-val="1" ${sess.frozen ? 'disabled' : ''}>
-                                        ${esc(tx('Да', 'Yes'))}
-                                    </button>
+                                ${NMF_ICONS.chevronDown}
+                            </summary>
+                            <div class="nmf-spoiler-body">
+                                <!-- CLEAN LANGUAGE INPUTS -->
+                                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--nmf-text-muted);line-height:1.42">
+                                    <span>${esc(tx(`По умолчанию (если оставить поля пустыми) используется язык Таверны: ${tavernLangLabel}. Просто впишите нужный язык своими словами.`, `If left blank, Tavern's default language (${tavernLangLabel}) is used automatically. Simply type the language you want.`))}</span>
+                                    ${helpBtn('languages')}
                                 </div>
-                                <span id="nmf-tr-alt-live-hint" style="font-size:11px;color:var(--nmf-text-muted)">${esc(buildTranslatedAltHintText(it))}</span>
-                            </div>
 
-                            <div style="height:1px;background:var(--nmf-border);margin:2px 0"></div>
-
-                            <!-- SCENE STYLE, POV & SAVED CUSTOM RULES -->
-                            <div class="nmf-field">
-                                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px">
-                                    <label class="nmf-label" style="margin-bottom:0!important">${esc(tx('Литературный стиль', 'Writing Style'))}</label>
-                                    ${(it.greetingStyle || 'fanfic') !== 'preserve' ? `
-                                    <button type="button" class="nmf-story-mode-mini-btn ${state.greetingStyleInspectorOpen ? 'nmf-on' : ''}" data-act="toggle-greeting-style-inspector" ${sess.frozen ? 'disabled' : ''}>
-                                        ${NMF_ICONS.editSmall}
-                                        <span>${esc(state.greetingStyleInspectorOpen ? tx('Скрыть промпт', 'Hide Prompt') : tx('Промпт', 'Prompt'))}</span>
-                                    </button>` : ''}
-                                </div>
-                                <select class="nmf-select" data-intake="greetingStyle" ${sess.frozen ? 'disabled' : ''}>
-                                    ${GREETING_STYLES.map((s) => `<option value="${s.id}" ${(it.greetingStyle || 'fanfic') === s.id ? 'selected' : ''}>${esc(localizeOptionLabel('greetingStyle', s.id, s.label))}</option>`).join('')}
-                                </select>
-                                ${state.greetingStyleInspectorOpen && (it.greetingStyle || 'fanfic') !== 'preserve' ? (() => {
-                                    const gStyleId = it.greetingStyle || 'fanfic';
-                                    const curStylePrompt = getEffectiveGreetingStylePrompt(gStyleId);
-                                    const hasStyleOv = Boolean(cfg?.builtinPromptOverrides?.greetingStyles?.[gStyleId]);
-                                    return `
-                                    <div class="nmf-tpl-inspector" style="margin-top:6px">
-                                        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
-                                            <span style="font-size:11.5px;font-weight:600;color:var(--nmf-text)">${esc(tx('Промпт выбранного стиля (редактируется напрямую)', 'Selected Style Prompt (freely editable)'))}</span>
-                                            ${hasStyleOv ? `
-                                            <button type="button" class="nmf-chip" data-act="reset-builtin-greeting-style" data-style-id="${esc(gStyleId)}" ${sess.frozen ? 'disabled' : ''}>
-                                                ${NMF_ICONS.undo} <span>${esc(tx('Сбросить к стандарту', 'Reset Default'))}</span>
-                                            </button>` : ''}
-                                        </div>
-                                        <textarea class="nmf-textarea" style="min-height:90px;font-family:var(--nmf-font-mono);font-size:11px" data-builtin-gstyle-prompt="${esc(gStyleId)}" ${sess.frozen ? 'disabled' : ''}>${esc(curStylePrompt)}</textarea>
-                                    </div>`;
-                                })() : ''}
-                            </div>
-
-                            <div class="nmf-grid-2-compact">
                                 <div class="nmf-field">
-                                    <label class="nmf-label">${esc(tx('Лицо (POV)', 'POV'))}</label>
-                                    <select class="nmf-select" data-intake="greetingPov" ${sess.frozen ? 'disabled' : ''}>
-                                        ${GREETING_POVS.map((p) => `<option value="${p.id}" ${(it.greetingPov || 'third') === p.id ? 'selected' : ''}>${esc(localizeOptionLabel('greetingPov', p.id, p.label))}</option>`).join('')}
-                                    </select>
+                                    <label class="nmf-label" style="margin-bottom:1px">${esc(tx('Язык чтений, анкет и описаний в ленте', 'Preview, Feed & Quiz Language'))}</label>
+                                    <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Влияет на превью в Свайпах и Гаче, вопросы Блиц-опроса и язык переводного альта', 'Affects Swipe & Gacha previews, Blitz questions, and translated alt target'))}</span>
+                                    <input type="text" class="nmf-input" data-clean-lang="user" value="${esc(cleanUserLangVal)}" placeholder="${esc(tx(`По умолчанию — ${tavernLangLabel}`, `Default — ${tavernLangLabel}`))}" ${sess.frozen ? 'disabled' : ''}/>
                                 </div>
+
                                 <div class="nmf-field">
-                                    <label class="nmf-label">${esc(tx('Имя игрока', 'Player Name'))}</label>
-                                    <select class="nmf-select" data-intake="playerNameMode" ${sess.frozen ? 'disabled' : ''}>
-                                        <option value="macro" ${(it.playerNameMode || 'macro') === 'macro' ? 'selected' : ''}>${esc(tx('Макрос {{user}}', 'Macro {{user}}'))}</option>
-                                        <option value="persona" ${it.playerNameMode === 'persona' ? 'selected' : ''}>${esc(tx('Персона', 'Persona'))}${personaName ? ` (${esc(personaName)})` : ''}</option>
+                                    <label class="nmf-label" style="margin-bottom:1px">${esc(tx('Язык карточек', 'Card Language'))}</label>
+                                    <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Влияет на Описание, Личность, Сценарий, Примеры диалогов и Заметки автора (Creator Notes)', 'Affects Description, Personality, Scenario, Example Dialogue, and Creator Notes'))}</span>
+                                    <input type="text" class="nmf-input" data-clean-lang="card" value="${esc(cleanCardLangVal)}" placeholder="${esc(tx(`По умолчанию — ${tavernLangLabel} (например: English)`, `Default — ${tavernLangLabel} (e.g. English)`))}" ${sess.frozen ? 'disabled' : ''}/>
+                                </div>
+
+                                <div class="nmf-field">
+                                    <label class="nmf-label" style="margin-bottom:1px">${esc(tx('Язык основного сообщения', 'Main First Message Language'))}</label>
+                                    <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Влияет на Первое ролевое сообщение (открывающую сцену)', 'Affects the Main First Message (opening roleplay scene)'))}</span>
+                                    <input type="text" class="nmf-input" data-clean-lang="firstMes" value="${esc(cleanFmLangVal)}" placeholder="${esc(tx(`По умолчанию — ${tavernLangLabel} (например: English)`, `Default — ${tavernLangLabel} (e.g. English)`))}" ${sess.frozen ? 'disabled' : ''}/>
+                                </div>
+
+                                <div class="nmf-field">
+                                    <label class="nmf-label">${esc(tx('Нужен ли +1 Альт на языке описаний / чтения?', 'Add +1 Translated Alt Greeting?'))}</label>
+                                    <div class="nmf-seg-bar">
+                                        <button type="button" class="nmf-seg-btn ${!wantTranslatedAlt ? 'nmf-active' : ''}" data-act="set-translated-alt-toggle" data-val="0" ${sess.frozen ? 'disabled' : ''}>
+                                            ${esc(tx('Нет', 'No'))}
+                                        </button>
+                                        <button type="button" class="nmf-seg-btn ${wantTranslatedAlt ? 'nmf-active' : ''}" data-act="set-translated-alt-toggle" data-val="1" ${sess.frozen ? 'disabled' : ''}>
+                                            ${esc(tx('Да', 'Yes'))}
+                                        </button>
+                                    </div>
+                                    <span id="nmf-tr-alt-live-hint" style="font-size:11px;color:var(--nmf-text-muted)">${esc(buildTranslatedAltHintText(it))}</span>
+                                </div>
+
+                                <div style="height:1px;background:var(--nmf-border);margin:2px 0"></div>
+
+                                <!-- SCENE STYLE, POV & SAVED CUSTOM RULES -->
+                                <div class="nmf-field">
+                                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:5px">
+                                        <label class="nmf-label" style="margin-bottom:0!important">${esc(tx('Литературный стиль', 'Writing Style'))}</label>
+                                        ${(it.greetingStyle || 'fanfic') !== 'preserve' ? `
+                                        <button type="button" class="nmf-story-mode-mini-btn ${state.greetingStyleInspectorOpen ? 'nmf-on' : ''}" data-act="toggle-greeting-style-inspector" ${sess.frozen ? 'disabled' : ''}>
+                                            ${NMF_ICONS.editSmall}
+                                            <span>${esc(state.greetingStyleInspectorOpen ? tx('Скрыть промпт', 'Hide Prompt') : tx('Промпт', 'Prompt'))}</span>
+                                        </button>` : ''}
+                                    </div>
+                                    <select class="nmf-select" data-intake="greetingStyle" ${sess.frozen ? 'disabled' : ''}>
+                                        ${GREETING_STYLES.map((s) => `<option value="${s.id}" ${(it.greetingStyle || 'fanfic') === s.id ? 'selected' : ''}>${esc(localizeOptionLabel('greetingStyle', s.id, s.label))}</option>`).join('')}
                                     </select>
+                                    ${state.greetingStyleInspectorOpen && (it.greetingStyle || 'fanfic') !== 'preserve' ? (() => {
+                                        const gStyleId = it.greetingStyle || 'fanfic';
+                                        const curStylePrompt = getEffectiveGreetingStylePrompt(gStyleId);
+                                        const hasStyleOv = Boolean(cfg?.builtinPromptOverrides?.greetingStyles?.[gStyleId]);
+                                        return `
+                                        <div class="nmf-tpl-inspector" style="margin-top:6px">
+                                            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+                                                <span style="font-size:11.5px;font-weight:600;color:var(--nmf-text)">${esc(tx('Промпт выбранного стиля (редактируется напрямую)', 'Selected Style Prompt (freely editable)'))}</span>
+                                                ${hasStyleOv ? `
+                                                <button type="button" class="nmf-chip" data-act="reset-builtin-greeting-style" data-style-id="${esc(gStyleId)}" ${sess.frozen ? 'disabled' : ''}>
+                                                    ${NMF_ICONS.undo} <span>${esc(tx('Сбросить к стандарту', 'Reset Default'))}</span>
+                                                </button>` : ''}
+                                            </div>
+                                            <textarea class="nmf-textarea" style="min-height:90px;font-family:var(--nmf-font-mono);font-size:11px" data-builtin-gstyle-prompt="${esc(gStyleId)}" ${sess.frozen ? 'disabled' : ''}>${esc(curStylePrompt)}</textarea>
+                                        </div>`;
+                                    })() : ''}
                                 </div>
-                            </div>
 
-                            <div class="nmf-field">
-                                <label class="nmf-label" style="margin-bottom:1px">${esc(tx('Мои особые правила разметки и заметки для первого сообщения', 'My Custom Formatting & First Message Notes'))}</label>
-                                <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Кавычки, мысли и оформление сцены — отправляются строго в финале при написании Первого сообщения (и альтов)', 'Dialogue/thought formatting & scene notes — sent strictly at the final stage when writing the First Message (& alts)'))}</span>
-                                <div class="nmf-field-box-wrap">
-                                    <textarea class="nmf-textarea" style="min-height:74px" data-intake="greetingCustomRules" placeholder="${esc(tx('Например: "Диалоги" — в кавычках, мысли в *звёздочках*, без штампов...', 'e.g. "Dialogue" in quotes, *thoughts* in asterisks...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(it.greetingCustomRules)}</textarea>
-                                    <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="intake" data-fs-field="greetingCustomRules" data-fs-title="${esc(tx('Мои особые правила разметки и заметки для ИИ', 'My Custom Rules & Persistent AI Notes'))}" data-fs-ph="${esc(tx('Например: "Диалоги" — в кавычках, мысли в *звёздочках*...', 'e.g. "Dialogue" in quotes, *thoughts* in asterisks...'))}" title="${esc(tx('На весь экран', 'Fullscreen'))}">
-                                        ${NMF_ICONS.expandField}
-                                    </button>
-                                </div>
-                            </div>
-
-                            <details class="nmf-spoiler" ${extraScenesCnt > 0 ? 'open' : ''}>
-                                <summary><span>${esc(tx('Дополнительные сюжетные завязки (по желанию)', 'Extra Alternative Scene Hooks (Optional)'))}</span>${NMF_ICONS.chevronDown}</summary>
-                                <div class="nmf-spoiler-body">
-                                    <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Добавляет ещё альтернативные свайпы первой сцены с другими ситуациями встречи на основном языке сообщения', 'Adds extra alternative opening scene swipes in the Main First Message language'))}</span>
-                                    <div class="nmf-chip-wrap">
-                                        ${[0, 1, 2, 3].map((cnt) => {
-                                            const lbl = cnt === 0 ? tx('Нет', 'None') : `+${cnt} ${tx('сцен.', 'scene')}`;
-                                            return `<button type="button" class="nmf-chip ${extraScenesCnt === cnt ? 'nmf-on' : ''}" data-act="set-extra-scene-alts" data-cnt="${cnt}" ${sess.frozen ? 'disabled' : ''}>${esc(lbl)}</button>`;
-                                        }).join('')}
+                                <div class="nmf-grid-2-compact">
+                                    <div class="nmf-field">
+                                        <label class="nmf-label">${esc(tx('Лицо (POV)', 'POV'))}</label>
+                                        <select class="nmf-select" data-intake="greetingPov" ${sess.frozen ? 'disabled' : ''}>
+                                            ${GREETING_POVS.map((p) => `<option value="${p.id}" ${(it.greetingPov || 'third') === p.id ? 'selected' : ''}>${esc(localizeOptionLabel('greetingPov', p.id, p.label))}</option>`).join('')}
+                                        </select>
+                                    </div>
+                                    <div class="nmf-field">
+                                        <label class="nmf-label">${esc(tx('Имя игрока', 'Player Name'))}</label>
+                                        <select class="nmf-select" data-intake="playerNameMode" ${sess.frozen ? 'disabled' : ''}>
+                                            <option value="macro" ${(it.playerNameMode || 'macro') === 'macro' ? 'selected' : ''}>${esc(tx('Макрос {{user}}', 'Macro {{user}}'))}</option>
+                                            <option value="persona" ${it.playerNameMode === 'persona' ? 'selected' : ''}>${esc(tx('Персона', 'Persona'))}${personaName ? ` (${esc(personaName)})` : ''}</option>
+                                        </select>
                                     </div>
                                 </div>
-                            </details>
-                        </div>
+
+                                <div class="nmf-field">
+                                    <div class="nmf-label" style="margin-bottom:1px">
+                                        <span>${esc(tx('Мои особые правила разметки и заметки для первого сообщения', 'My Custom Formatting & First Message Notes'))}</span>
+                                        ${renderFsExpandBtnHtml({
+                                            fsKind: 'intake',
+                                            fsField: 'greetingCustomRules',
+                                            fsTitle: tx('Мои особые правила разметки и заметки для ИИ', 'My Custom Rules & Persistent AI Notes'),
+                                            placeholder: tx('Например: "Диалоги" — в кавычках, мысли в *звёздочках*...', 'e.g. "Dialogue" in quotes, *thoughts* in asterisks...'),
+                                        })}
+                                    </div>
+                                    <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Кавычки, мысли и оформление сцены — отправляются строго в финале при написании Первого сообщения (и альтов)', 'Dialogue/thought formatting & scene notes — sent strictly at the final stage when writing the First Message (& alts)'))}</span>
+                                    <textarea class="nmf-textarea" style="min-height:74px" data-intake="greetingCustomRules" placeholder="${esc(tx('Например: "Диалоги" — в кавычках, мысли в *звёздочках*, без штампов...', 'e.g. "Dialogue" in quotes, *thoughts* in asterisks...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(it.greetingCustomRules)}</textarea>
+                                </div>
+
+                                <details class="nmf-spoiler" ${extraScenesCnt > 0 ? 'open' : ''}>
+                                    <summary><span>${esc(tx('Дополнительные сюжетные завязки (по желанию)', 'Extra Alternative Scene Hooks (Optional)'))}</span>${NMF_ICONS.chevronDown}</summary>
+                                    <div class="nmf-spoiler-body">
+                                        <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Добавляет ещё альтернативные свайпы первой сцены с другими ситуациями встречи на основном языке сообщения', 'Adds extra alternative opening scene swipes in the Main First Message language'))}</span>
+                                        <div class="nmf-chip-wrap">
+                                            ${[0, 1, 2, 3].map((cnt) => {
+                                                const lbl = cnt === 0 ? tx('Нет', 'None') : `+${cnt} ${tx('сцен.', 'scene')}`;
+                                                return `<button type="button" class="nmf-chip ${extraScenesCnt === cnt ? 'nmf-on' : ''}" data-act="set-extra-scene-alts" data-cnt="${cnt}" ${sess.frozen ? 'disabled' : ''}>${esc(lbl)}</button>`;
+                                            }).join('')}
+                                        </div>
+                                    </div>
+                                </details>
+                            </div>
+                        </details>
 
                         <!-- 4. CONTROLLED ANTI-SLOP PRESET (INHERITED EVERYWHERE) -->
-                        <div class="nmf-sub-group">
-                            <div class="nmf-sub-group-title">
+                        <details class="nmf-spoiler">
+                            <summary>
                                 <span>${esc(tx('4. Анти-Слоп (управляемый пресет против клише ИИ)', '4. Anti-Slop (Controlled Anti-Cliché Preset)'))}</span>
-                            </div>
-                            <div class="nmf-toggle-line" data-act="toggle-anti-slop">
-                                <div class="nmf-toggle-copy">
-                                    <strong>${esc(tx('Применять пресет Анти-Слопа во всех режимах', 'Apply Anti-Slop Preset Across All Modes'))}</strong>
-                                    <small>${esc(tx('Работает в Свайпах, Гаче, Алтаре, Блице, Концепте, AU и сборке/правке карточек (сохраняется в профиле)', 'Inherited in Swipes, Gacha, Altar, Blitz, Concept, AU, and Card V2 synthesis/edits (saved in profile)'))}</small>
+                                ${NMF_ICONS.chevronDown}
+                            </summary>
+                            <div class="nmf-spoiler-body">
+                                <div class="nmf-toggle-line" data-act="toggle-anti-slop">
+                                    <div class="nmf-toggle-copy">
+                                        <strong>${esc(tx('Применять пресет Анти-Слопа во всех режимах', 'Apply Anti-Slop Preset Across All Modes'))}</strong>
+                                        <small>${esc(tx('Работает в Свайпах, Гаче, Алтаре, Блице, Концепте, AU и сборке/правке карточек (сохраняется в профиле)', 'Inherited in Swipes, Gacha, Altar, Blitz, Concept, AU, and Card V2 synthesis/edits (saved in profile)'))}</small>
+                                    </div>
+                                    <div class="nmf-switch ${it.antiSlopEnabled !== false ? 'nmf-on' : ''}"></div>
                                 </div>
-                                <div class="nmf-switch ${it.antiSlopEnabled !== false ? 'nmf-on' : ''}"></div>
-                            </div>
 
-                            ${it.antiSlopEnabled !== false ? `
-                            <div class="nmf-field">
-                                <div class="nmf-label">
-                                    <span>${esc(tx('Текст пресета Анти-Слопа (можно свободно редактировать)', 'Anti-Slop Preset Rules (freely editable)'))}</span>
-                                    <button type="button" class="nmf-chip" data-act="reset-anti-slop" ${sess.frozen ? 'disabled' : ''}>${esc(tx('Стандартный пресет', 'Reset Default'))}</button>
-                                </div>
-                                <div class="nmf-field-box-wrap">
+                                ${it.antiSlopEnabled !== false ? `
+                                <div class="nmf-field">
+                                    <div class="nmf-label">
+                                        <span>${esc(tx('Текст пресета Анти-Слопа (можно свободно редактировать)', 'Anti-Slop Preset Rules (freely editable)'))}</span>
+                                        <div style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
+                                            <button type="button" class="nmf-chip" data-act="reset-anti-slop" ${sess.frozen ? 'disabled' : ''}>${esc(tx('Стандартный пресет', 'Reset Default'))}</button>
+                                            ${renderFsExpandBtnHtml({
+                                                fsKind: 'intake',
+                                                fsField: 'antiSlopRules',
+                                                fsTitle: tx('Пресет Анти-Слопа', 'Anti-Slop Preset'),
+                                                placeholder: tx('Штампы и клише, которые ИИ не должен генерировать...', 'AI clichés and filler phrases to avoid...'),
+                                            })}
+                                        </div>
+                                    </div>
                                     <textarea class="nmf-textarea" style="min-height:84px;font-size:11.5px;line-height:1.42" data-intake="antiSlopRules" placeholder="${esc(tx('Впишите штампы, фразы и обороты, которые ИИ не должен использовать...', 'List stock phrases and AI clichés that the model must avoid...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(it.antiSlopRules ?? getDefaultAntiSlopPreset())}</textarea>
-                                    <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="intake" data-fs-field="antiSlopRules" data-fs-title="${esc(tx('Пресет Анти-Слопа', 'Anti-Slop Preset'))}" data-fs-ph="${esc(tx('Штампы и клише, которые ИИ не должен генерировать...', 'AI clichés and filler phrases to avoid...'))}" title="${esc(tx('На весь экран', 'Fullscreen'))}">
-                                        ${NMF_ICONS.expandField}
-                                    </button>
-                                </div>
-                            </div>` : ''}
-                        </div>
+                                </div>` : ''}
+                            </div>
+                        </details>
 
                         <div style="display:flex;justify-content:flex-end">
                             <button type="button" class="nmf-btn-primary" data-act="toggle-home-card" data-hcard="setup">
@@ -1596,6 +1622,15 @@ export function renderHomeTab(sess) {
                     <span class="nmf-row-copy">
                         <strong>${esc(tx('Концепт-арт Бюро', 'Concept Art Lab'))}</strong>
                         <small>${esc(tx('Концепт-лист или серия кадров с подписями для сборки чара', 'Concept sheet or photo series with captions for card synthesis'))}</small>
+                    </span>
+                    <span class="nmf-row-chevron">${NMF_ICONS.chevronRight}</span>
+                </button>
+
+                <button type="button" class="nmf-mode-row" data-act="launch-mode-from-home" data-mode="music">
+                    <span class="nmf-tile-icon">${NMF_ICONS.musicWave}</span>
+                    <span class="nmf-row-copy">
+                        <strong>${esc(tx('Музыкальный вайб', 'Musical Vibe'))}</strong>
+                        <small>${esc(tx('Считать вайб трека 1 раз — создать героя из музыки или прикрепить к готовому', 'Read track vibe once — forge a hero from music or attach to an existing one'))}</small>
                     </span>
                     <span class="nmf-row-chevron">${NMF_ICONS.chevronRight}</span>
                 </button>

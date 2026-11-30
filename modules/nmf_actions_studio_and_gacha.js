@@ -4,14 +4,14 @@ import {
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
 import {
     MAX_GACHA_COLLECTION,
     MAX_SAVED_VAULT,
@@ -44,13 +44,16 @@ import {
     parseGachaSummonResponse,
     buildGachaFusionRequest,
     parseGachaFusionResponse,
+    evaluateGachaAscensionProgress,
+    buildGachaStarAscensionRequest,
+    parseGachaStarAscensionResponse,
     buildVisualPromptRefinementRequest,
     parseVisualPromptRefinementResponse,
     buildCardTranslationRequest,
     parseCardTranslationResponse,
     getDefaultAntiSlopPreset,
     resolveBlitzEffectiveSourceMode,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -71,7 +74,7 @@ import {
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -83,7 +86,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -91,6 +94,7 @@ import {
     isForgeDialogVisible,
     resetTransientSessionModals,
     saveSettings,
+    syncAutoGrowTextarea,
     syncSessionActiveSlot,
     assignCardIntoSessionSlot,
     getActiveSession,
@@ -112,16 +116,16 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx3parr3';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
@@ -136,7 +140,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx3parr3';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
@@ -345,9 +349,12 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             state.homeOpenCards.mandatory = false;
             state.homeOpenCards.setup = true;
             state.homeOpenCards.langStyle = true;
+            state.homeLangStyleSpoilerOpen = true;
             renderWindow();
             setTimeout(() => {
-                document.getElementById('nmf-home-langstyle-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                const panel = document.getElementById('nmf-home-langstyle-panel');
+                if (panel && panel.tagName === 'DETAILS') panel.open = true;
+                panel?.scrollIntoView({ behavior: 'smooth', block: 'center' });
             }, 40);
             return;
         }
@@ -501,6 +508,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 const inp = win.querySelector('[data-tinder="promptHint"]');
                 if (inp) {
                     inp.value = sess.tinder.promptHint;
+                    syncAutoGrowTextarea(inp);
                     refreshLiveTagAssistBoxInDom(win, tkey, inp.value, sess, cfg);
                     saveSettings();
                     return;
@@ -518,6 +526,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 const inp = win.querySelector(`[data-gacha-pref="${gField}"]`);
                 if (inp) {
                     inp.value = sess.gacha.wishPrefs[gField];
+                    syncAutoGrowTextarea(inp);
                     refreshLiveTagAssistBoxInDom(win, tkey, inp.value, sess, cfg);
                     saveSettings();
                     return;
@@ -528,6 +537,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 const inp = win.querySelector(`[data-intake="${field}"]`);
                 if (inp) {
                     inp.value = sess.intake[field];
+                    syncAutoGrowTextarea(inp);
                     refreshLiveTagAssistBoxInDom(win, tkey, inp.value, sess, cfg);
                     syncLiveIntakeIndicatorsInDom(win, sess);
                     saveSettings();
@@ -848,6 +858,9 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 state.discoverSubMode = 'swipe';
             } else {
                 state.activeTab = m;
+                if (m === 'music' && (!state.rosterChars || state.rosterChars.length === 0)) {
+                    refreshRosterData().then(() => renderWindow()).catch(() => {});
+                }
             }
             saveSettings();
             return renderWindow();
@@ -2012,6 +2025,28 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
         if (act === 'gacha-toggle-fusion-slot') {
             if (!sess.gacha) return;
             const cid = String(btn.dataset.id || '');
+            if (sess.gacha.altarMode === 'ascend') {
+                const col = sess.gacha.collection || [];
+                const cardObj = col.find((x) => x.id === cid);
+                if (!cardObj) return;
+                if (!Array.isArray(sess.gacha.ascendSacrificeIds)) sess.gacha.ascendSacrificeIds = [];
+                if (sess.gacha.ascendTargetId === cid) {
+                    sess.gacha.ascendTargetId = '';
+                } else if (sess.gacha.ascendSacrificeIds.includes(cid)) {
+                    sess.gacha.ascendSacrificeIds = sess.gacha.ascendSacrificeIds.filter((id) => id !== cid);
+                } else if (!sess.gacha.ascendTargetId) {
+                    if ((Number(cardObj.stars) || 1) >= 5) {
+                        notifyToast(tx('Карта 5 зв. уже на высшей ступени — выберите карту 1–4 зв. в качестве цели возвышения.', '5-star cards are already at max rank — pick a 1-4 star card to ascend.'), true);
+                        return;
+                    }
+                    sess.gacha.ascendTargetId = cid;
+                    sess.gacha.ascendSacrificeIds = sess.gacha.ascendSacrificeIds.filter((id) => id !== cid);
+                } else {
+                    sess.gacha.ascendSacrificeIds.push(cid);
+                }
+                saveSettings();
+                return renderWindow();
+            }
             if (!Array.isArray(sess.gacha.fusionSlotIds)) sess.gacha.fusionSlotIds = [];
             const idx = sess.gacha.fusionSlotIds.indexOf(cid);
             if (idx >= 0) {
@@ -2025,6 +2060,139 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             }
             saveSettings();
             return renderWindow();
+        }
+        if (act === 'set-gacha-altar-mode') {
+            if (!sess.gacha) return;
+            sess.gacha.altarMode = btn.dataset.amode === 'ascend' ? 'ascend' : 'fusion';
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'remove-ascend-sacrifice') {
+            if (!sess.gacha) return;
+            const rid = String(btn.dataset.id || '');
+            sess.gacha.ascendSacrificeIds = (sess.gacha.ascendSacrificeIds || []).filter((id) => id !== rid);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-gacha-ascend-ai') {
+            if (!sess.gacha) return;
+            sess.gacha.ascendWithAi = !(sess.gacha.ascendWithAi !== false);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-gacha-ascend-art') {
+            if (!sess.gacha) return;
+            sess.gacha.ascendUpdateArt = !Boolean(sess.gacha.ascendUpdateArt);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-gacha-ascend-portref') {
+            if (!sess.gacha) return;
+            sess.gacha.ascendKeepPortraitRef = !(sess.gacha.ascendKeepPortraitRef !== false);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'gacha-clear-ascend') {
+            if (sess.gacha) {
+                sess.gacha.ascendTargetId = '';
+                sess.gacha.ascendSacrificeIds = [];
+                saveSettings();
+            }
+            return renderWindow();
+        }
+        if (act === 'gacha-run-ascend') {
+            if (sess.frozen || !sess.gacha) return;
+            const col = sess.gacha.collection || [];
+            const targetCard = col.find((x) => x.id === sess.gacha.ascendTargetId);
+            if (!targetCard) {
+                notifyToast(tx('Выберите карту 1–4 зв. для возвышения.', 'Select a 1-4 star card to ascend.'), true);
+                return;
+            }
+            const sacIds = Array.isArray(sess.gacha.ascendSacrificeIds)
+                ? sess.gacha.ascendSacrificeIds.filter((id) => id !== targetCard.id)
+                : [];
+            const sacrificeCards = sacIds.map((id) => col.find((x) => x.id === id)).filter(Boolean);
+            const prog = evaluateGachaAscensionProgress(targetCard, sacrificeCards);
+            if (prog.isMaxStars) {
+                notifyToast(tx('Эта карта уже достигла высшей ступени 5 зв.!', 'This card is already at max 5-star rank!'), true);
+                return;
+            }
+            if (!prog.canAscend) {
+                notifyToast(tx(`Недостаточно очков жертв: нужно ещё ${prog.missingPoints}.`, `Need ${prog.missingPoints} more sacrifice point(s).`), true);
+                return;
+            }
+            const nextStars = prog.nextStars;
+            const rarityCodeMap = { 1: 'C', 2: 'UC', 3: 'R', 4: 'SR', 5: 'SSR' };
+            const sacSet = new Set(sacrificeCards.map((s) => s.id));
+
+            if (sess.gacha.ascendWithAi === false) {
+                targetCard.stars = nextStars;
+                targetCard.rarity = rarityCodeMap[nextStars] || 'R';
+                sess.gacha.collection = col.filter((x) => !sacSet.has(x.id));
+                sess.gacha.fusionSlotIds = (sess.gacha.fusionSlotIds || []).filter((id) => !sacSet.has(id));
+                sess.gacha.ascendSacrificeIds = [];
+                if (nextStars >= 5) sess.gacha.ascendTargetId = '';
+                clearDanglingCandidateRefs(sess);
+                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                saveSettings();
+                notifySuccessToast(tx(`Карта «${targetCard.name}» возвышена до ${nextStars} зв.!`, `"${targetCard.name}" ascended to ${nextStars} stars!`));
+                return renderWindow();
+            }
+
+            state.altarFusionBusy = true;
+            state.altarDonorSnapshot = sacrificeCards.map((d) => ({ name: d.name, stars: d.stars }));
+            renderWindow();
+
+            try {
+                await withBusy(tx(`Возвышение звезды: ${prog.curStars} -> ${nextStars} зв.`, `Star Ascension: ${prog.curStars} -> ${nextStars} st.`), async (signal) => {
+                    const prevPortraitUrl = resolveEntityAvatarUrl(targetCard) || '';
+                    const req = buildGachaStarAscensionRequest(sess, targetCard, nextStars, cfg.transportMode, {
+                        safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                    });
+                    const raw = await runLlmGeneration({
+                        ...req,
+                        transportMode: cfg.transportMode,
+                        presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                        stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                        signal,
+                    });
+                    const evolved = parseGachaStarAscensionResponse(
+                        raw,
+                        targetCard,
+                        nextStars,
+                        sess.intake?.playerNameMode || 'macro',
+                    );
+                    targetCard.stars = nextStars;
+                    targetCard.rarity = evolved.rarity;
+                    if (evolved.epithet) targetCard.epithet = evolved.epithet;
+                    if (evolved.archetype) targetCard.archetype = evolved.archetype;
+                    if (evolved.pitch) targetCard.pitch = evolved.pitch;
+                    if (evolved.appearance) targetCard.appearance = evolved.appearance;
+                    if (evolved.quote) targetCard.quote = evolved.quote;
+                    if (evolved.imagePrompt) targetCard.imagePrompt = evolved.imagePrompt;
+
+                    sess.gacha.collection = (sess.gacha.collection || []).filter((x) => !sacSet.has(x.id));
+                    sess.gacha.fusionSlotIds = (sess.gacha.fusionSlotIds || []).filter((id) => !sacSet.has(id));
+                    sess.gacha.ascendSacrificeIds = [];
+                    if (nextStars >= 5) sess.gacha.ascendTargetId = '';
+                    clearDanglingCandidateRefs(sess);
+                    await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
+                    saveSettings();
+
+                    if (sess.gacha.ascendUpdateArt && detectImageExtensions().hasAny && cfg.imageSource !== 'off') {
+                        const keepRefUrls = (sess.gacha.ascendKeepPortraitRef !== false && prevPortraitUrl)
+                            ? [prevPortraitUrl]
+                            : null;
+                        triggerCandidateArtInBackground(targetCard, false, keepRefUrls);
+                    }
+                    notifySuccessToast(tx(`Карта «${targetCard.name}» возвышена до ${nextStars} зв.!`, `"${targetCard.name}" ascended to ${nextStars} stars!`));
+                }, { taskType: 'llm', cancellable: true });
+            } finally {
+                state.altarFusionBusy = false;
+                state.altarDonorSnapshot = [];
+                renderWindow();
+            }
+            return;
         }
         if (act === 'gacha-clear-fusion') {
             if (sess.gacha) {
@@ -2502,7 +2670,10 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
         }
         if (act === 'toggle-swipe-same-archetypes') {
             if (sess.frozen) return;
-            sess.tinder.allowSameArchetypes = !Boolean(sess.tinder.allowSameArchetypes);
+            const curAllowSameArch = typeof sess.tinder.allowSameArchetypes === 'boolean'
+                ? sess.tinder.allowSameArchetypes
+                : Boolean(sess.tinder.allowSameNames);
+            sess.tinder.allowSameArchetypes = !curAllowSameArch;
             saveSettings();
             return renderWindow();
         }
@@ -2528,7 +2699,10 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
         if (act === 'toggle-gacha-same-archetypes') {
             if (sess.frozen) return;
             if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
-            sess.gacha.allowSameArchetypes = !Boolean(sess.gacha.allowSameArchetypes);
+            const curGachaSameArch = typeof sess.gacha.allowSameArchetypes === 'boolean'
+                ? sess.gacha.allowSameArchetypes
+                : Boolean(sess.gacha.allowSameNames);
+            sess.gacha.allowSameArchetypes = !curGachaSameArch;
             saveSettings();
             return renderWindow();
         }

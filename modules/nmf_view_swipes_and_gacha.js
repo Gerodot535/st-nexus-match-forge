@@ -1,15 +1,15 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx3parr3';
 import {
     hasPhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
 import {
     isEn,
     tx,
     getThemeUnpackCopy,
     getRarityLabel,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
 import {
     SACRIFICE_FAIL_CHANCE_OPTIONS,
     GACHA_LUCK_OPTIONS,
@@ -26,15 +26,15 @@ import {
     createDefaultSession,
     parseGachaPlusTags,
     computeSacrificeWishGain,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
 import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     detectImageExtensions,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -59,13 +59,13 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
 import {
     renderArtSyncTogglesBlock,
     isSessionStoryQuestionnaireFilled,
     consolidateLegacyStoryIntakeFields,
     renderStoryDynamicFieldHtml,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx3parr3';
 
 export function renderFilterSummaryBanner(sess) {
     const it = sess.intake;
@@ -726,18 +726,18 @@ export function renderGachaSummonSubScreen(sess) {
 
                     <div class="nmf-toggle-line" data-act="toggle-gacha-same-names">
                         <div class="nmf-toggle-copy">
-                            <strong>${esc(tx('Разрешить одинаковые имена (вариации одного героя)', 'Allow Same Names (Character Variations)'))}</strong>
-                            <small>${esc(tx('Включите, чтобы искать одного конкретного героя (например, из разных вселенных)', 'Enable to summon multiple versions of the same named character'))}</small>
+                            <strong>${esc(tx('Разные имена (без повторов)', 'Unique Names (No Repeats)'))}</strong>
+                            <small>${esc(tx('Выключите, если хотите искать вариации одного конкретного героя', 'Turn off to summon multiple versions of one specific named character'))}</small>
                         </div>
-                        <div class="nmf-switch ${gc.allowSameNames ? 'nmf-on' : ''}"></div>
+                        <div class="nmf-switch ${!gc.allowSameNames ? 'nmf-on' : ''}"></div>
                     </div>
 
                     <div class="nmf-toggle-line" data-act="toggle-gacha-same-archetypes">
                         <div class="nmf-toggle-copy">
-                            <strong>${esc(tx('Разрешить одинаковые архетипы (повтор ролей)', 'Allow Same Archetypes (Role Repeats)'))}</strong>
-                            <small>${esc(tx('Когда выключено — ИИ каждый раз берёт новое амплуа и вселенную даже для одного имени', 'When off — AI picks fresh roles & AU concepts every pull even for the same name'))}</small>
+                            <strong>${esc(tx('Разные архетипы (новые роли и миры)', 'Unique Archetypes (Fresh Roles & Worlds)'))}</strong>
+                            <small>${esc(tx('Каждый раз новое амплуа и вселенная (даже для одного имени)', 'Fresh roles & AU concepts every pull (even for the same name)'))}</small>
                         </div>
-                        <div class="nmf-switch ${Boolean(gc.allowSameArchetypes) ? 'nmf-on' : ''}"></div>
+                        <div class="nmf-switch ${!(typeof gc.allowSameArchetypes === 'boolean' ? gc.allowSameArchetypes : Boolean(gc.allowSameNames)) ? 'nmf-on' : ''}"></div>
                     </div>
 
                     <div class="nmf-toggle-line" data-act="toggle-gacha-timer-cfg">
@@ -843,12 +843,7 @@ export function renderGachaSummonSubScreen(sess) {
                 <span>${esc(tx('Формула призыва (3–10 тегов через «+» или запятую)', 'Summon Formula (3-10 tags separated by "+" or comma)'))}</span>
                 <span id="nmf-gacha-tag-counter" style="color:${validFormula ? 'var(--nmf-accent)' : 'var(--nmf-accent-2)'}">${plusTags.length} / 10</span>
             </label>
-            <div class="nmf-field-box-wrap">
-                <textarea class="nmf-textarea" id="nmf-gacha-tags-textarea" style="min-height:64px" data-gacha="tagsInput" placeholder="${esc(tx('Начните вводить слово или откройте идеи тегов ниже...', 'Start typing a word or open tag ideas below...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(gc.tagsInput || '')}</textarea>
-                <button type="button" class="nmf-expand-box-btn" data-act="open-fs-field" data-fs-kind="gacha" data-fs-field="tagsInput" data-fs-title="${esc(tx('Формула призыва Гачи (3–10 тегов)', 'Gacha Summon Formula (3-10 tags)'))}" data-fs-ph="${esc(tx('Теги через «+» или запятую...', 'Tags separated by + or comma...'))}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">
-                    ${NMF_ICONS.expandField}
-                </button>
-            </div>
+            <textarea class="nmf-textarea" id="nmf-gacha-tags-textarea" style="min-height:54px" data-gacha="tagsInput" placeholder="${esc(tx('Начните вводить слово или откройте идеи тегов ниже...', 'Start typing a word or open tag ideas below...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(gc.tagsInput || '')}</textarea>
             ${renderTagAssistBoxHtml({
                 targetKey: 'gacha_tagsInput',
                 category: 'vibe',
@@ -1215,7 +1210,6 @@ export function renderSwipeStartModal(sess) {
                 </div>
 
                 <div class="nmf-field" style="margin:0">
-                    <label class="nmf-label">${esc(tx('Пожелание к ленте (текстом или тегами, необязательно)', 'Feed Wish (free text or tags, optional)'))}</label>
                     ${renderExpandableTextareaHtml({
                         dataAttr: 'data-tinder="promptHint"',
                         value: td.promptHint || '',
@@ -1225,6 +1219,8 @@ export function renderSwipeStartModal(sess) {
                         fsKind: 'tinder',
                         fsField: 'promptHint',
                         fsTitle: tx('Пожелание к ленте Свайпов', 'Swipe Feed Wish'),
+                        showFsBtn: true,
+                        labelText: tx('Пожелание к ленте (текстом или тегами, необязательно)', 'Feed Wish (free text or tags, optional)'),
                     })}
                 </div>
 
@@ -1254,18 +1250,18 @@ export function renderSwipeStartModal(sess) {
 
                 <div class="nmf-toggle-line" data-act="toggle-swipe-same-names">
                     <div class="nmf-toggle-copy">
-                        <strong>${esc(tx('Одинаковые имена (вариации героя)', 'Same Names (Character Variations)'))}</strong>
-                        <small>${esc(tx('Включите, чтобы искать одного конкретного персонажа', 'Enable to search for one specific named character'))}</small>
+                        <strong>${esc(tx('Разные имена (без повторов)', 'Unique Names (No Repeats)'))}</strong>
+                        <small>${esc(tx('Выключите, если хотите искать вариации одного конкретного персонажа', 'Turn off to search for one specific named character'))}</small>
                     </div>
-                    <div class="nmf-switch ${td.allowSameNames ? 'nmf-on' : ''}"></div>
+                    <div class="nmf-switch ${!td.allowSameNames ? 'nmf-on' : ''}"></div>
                 </div>
 
                 <div class="nmf-toggle-line" data-act="toggle-swipe-same-archetypes">
                     <div class="nmf-toggle-copy">
-                        <strong>${esc(tx('Одинаковые архетипы (повтор ролей)', 'Same Archetypes (Role Repeats)'))}</strong>
-                        <small>${esc(tx('Когда выключено — каждый раз новые роли и вселенные (даже с одним именем)', 'When off — fresh roles & AU worlds every time (even with the same name)'))}</small>
+                        <strong>${esc(tx('Разные архетипы (новые роли и миры)', 'Unique Archetypes (Fresh Roles & Worlds)'))}</strong>
+                        <small>${esc(tx('Каждый раз новые роли и вселенные (даже с одним именем)', 'Fresh roles & AU worlds every time (even with the same name)'))}</small>
                     </div>
-                    <div class="nmf-switch ${Boolean(td.allowSameArchetypes) ? 'nmf-on' : ''}"></div>
+                    <div class="nmf-switch ${!(typeof td.allowSameArchetypes === 'boolean' ? td.allowSameArchetypes : Boolean(td.allowSameNames)) ? 'nmf-on' : ''}"></div>
                 </div>
 
                 <div style="display:flex;gap:7px;padding-top:4px;flex-wrap:wrap">

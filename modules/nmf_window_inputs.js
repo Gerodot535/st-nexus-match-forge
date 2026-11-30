@@ -1,10 +1,10 @@
 import {
     resolveSimpleLangScenarioId,
     importTagsFromExternalText,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
 import {
     setActiveBuiltinPromptOverrides,
     getBuiltinFormatDefaultInstructions,
@@ -17,19 +17,23 @@ import {
     resolveConceptSeedCandidate,
     createDefaultPhotoLabState,
     createDefaultConceptLabState,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
+    createDefaultMusicLabState,
+    buildAudioVibeExtractionRequest,
+    parseAudioVibeExtractionResponse,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
 import {
     markCardFieldDirty,
     createCardStateFromImportedJson,
     extractCharaJsonFromPng,
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+    runLlmGeneration,
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     resolveEntityAvatarUrl,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
 import {
     state,
     esc,
@@ -42,33 +46,37 @@ import {
     notifyToast,
     notifySuccessToast,
     readLosslessImageFileAsDataUrl,
+    readAudioFileAsCanonicalDataUrl,
     probeImageDimensionsFromDataUrl,
     refreshLiveTagAssistBoxInDom,
     resolveEntityFromPoolRef,
     syncExtSettingsPanel,
+    syncAutoGrowTextarea,
+    syncAllAutoGrowTextareas,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
 import {
     buildTranslatedAltHintText,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     syncLiveCropperDom,
     summarizeProfileFieldSub,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx3parr3';
 import {
     upsertConceptVaultEntry,
     resetConceptLabDesk,
     loadConceptVaultItemIntoWorkspace,
     finalizeSwipeRejectModal,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx22gzt1';
+    withBusy,
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx3parr3';
 import {
     handleStudioAndGachaClick,
-} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mx3parr3';
 import {
     handleLabsAndCardsClick,
-} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mx3parr3';
 
 const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
     'save-translation-to-vault',
@@ -135,6 +143,9 @@ export function bindWindowDelegation(win) {
         if (!el || !sess) return;
         // Let <select> be handled exclusively by 'change' so conditional inputs (e.g. Custom Gender!) ALWAYS render!
         if (el.tagName === 'SELECT') return;
+        if (el.tagName === 'TEXTAREA') {
+            syncAutoGrowTextarea(el);
+        }
 
         if (el.dataset.styleProfDraft === 'name') {
             state.styleProfileDraftName = el.value;
@@ -263,6 +274,28 @@ export function bindWindowDelegation(win) {
             scheduleSaveSettings();
             return;
         }
+        if (el.dataset.musicLab && el.tagName !== 'SELECT') {
+            if (!sess.musicLab) sess.musicLab = createDefaultMusicLabState();
+            sess.musicLab[el.dataset.musicLab] = el.value;
+            scheduleSaveSettings();
+            return;
+        }
+        if (el.dataset.musicTrackTitle !== undefined) {
+            const tIdx = Number(el.dataset.musicTrackTitle);
+            if (sess.musicLab?.tracks?.[tIdx]) {
+                sess.musicLab.tracks[tIdx].title = el.value;
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.musicTrackText !== undefined) {
+            const tIdx = Number(el.dataset.musicTrackText);
+            if (sess.musicLab?.tracks?.[tIdx]) {
+                sess.musicLab.tracks[tIdx].vibeText = el.value;
+                scheduleSaveSettings();
+            }
+            return;
+        }
         if (el.dataset.rework) {
             const prevAvatar = sess.rework.sourceAvatar;
             sess.rework[el.dataset.rework] = el.value;
@@ -314,6 +347,9 @@ export function bindWindowDelegation(win) {
             } else if (fs.kind === 'photoLab' && fs.field) {
                 if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
                 sess.photoLab[fs.field] = val;
+            } else if (fs.kind === 'musicLab' && fs.field) {
+                if (!sess.musicLab) sess.musicLab = createDefaultMusicLabState();
+                sess.musicLab[fs.field] = val;
             } else if (fs.kind === 'conceptLab' && fs.field) {
                 if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
                 sess.conceptLab[fs.field] = val;
@@ -794,6 +830,32 @@ export function bindWindowDelegation(win) {
             state.tplExtractUploadedCard = null;
             return;
         }
+        if (el.dataset.musicLab === 'linkedCandidateRef' && sess) {
+            if (!sess.musicLab) sess.musicLab = createDefaultMusicLabState();
+            sess.musicLab.linkedCandidateRef = el.value || '__none__';
+            saveSettings();
+            renderWindow();
+            return;
+        }
+        if (el.dataset.gachaAscend && sess?.gacha) {
+            const kind = el.dataset.gachaAscend;
+            if (kind === 'target') {
+                const tid = String(el.value || '');
+                sess.gacha.ascendTargetId = tid;
+                sess.gacha.ascendSacrificeIds = (sess.gacha.ascendSacrificeIds || []).filter((id) => id !== tid);
+            } else if (kind === 'addSacrifice') {
+                const sid = String(el.value || '');
+                if (sid && sid !== sess.gacha.ascendTargetId) {
+                    if (!Array.isArray(sess.gacha.ascendSacrificeIds)) sess.gacha.ascendSacrificeIds = [];
+                    if (!sess.gacha.ascendSacrificeIds.includes(sid)) {
+                        sess.gacha.ascendSacrificeIds.push(sid);
+                    }
+                }
+            }
+            saveSettings();
+            renderWindow();
+            return;
+        }
         if (el.dataset.conceptCand && sess) {
             if (!sess.conceptLab) sess.conceptLab = createDefaultConceptLabState();
             const nextRef = el.value || '__none__';
@@ -944,6 +1006,43 @@ export function bindWindowDelegation(win) {
             } finally {
                 el.value = '';
             }
+            return;
+        }
+        if (el.id === 'nmf-music-lab-upload' && el.files?.[0] && sess) {
+            const pickedFile = el.files[0];
+            el.value = '';
+            if (!sess.musicLab) sess.musicLab = createDefaultMusicLabState();
+            if ((sess.musicLab.tracks || []).length >= 8) {
+                notifyToast(tx('На музыкальном столе уже 8 треков — уберите один перед загрузкой нового.', 'Music desk already holds 8 tracks — remove one before uploading another.'), true);
+                return;
+            }
+            const rawTrackTitle = String(pickedFile.name || tx('Трек', 'Track')).replace(/\.[a-z0-9]{2,5}$/i, '').trim() || tx('Трек', 'Track');
+            try {
+                const audioDataUrl = await readAudioFileAsCanonicalDataUrl(pickedFile);
+                await withBusy(
+                    tx(`Считываем вайб трека «${rawTrackTitle}» (1 раз)...`, `Reading musical vibe of "${rawTrackTitle}" (one-time)...`),
+                    async (signal) => {
+                        const req = buildAudioVibeExtractionRequest(sess, rawTrackTitle, cfg.transportMode);
+                        const raw = await runLlmGeneration({
+                            ...req,
+                            transportMode: cfg.transportMode,
+                            presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                            stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                            audioDataUrls: [audioDataUrl],
+                            signal,
+                        });
+                        const snap = parseAudioVibeExtractionResponse(raw, rawTrackTitle);
+                        if (!Array.isArray(sess.musicLab.tracks)) sess.musicLab.tracks = [];
+                        sess.musicLab.tracks.push(snap);
+                        saveSettings();
+                        notifySuccessToast(tx(`Вайб трека «${snap.title}» считан!`, `Musical vibe of "${snap.title}" captured!`));
+                    },
+                    { taskType: 'llm', cancellable: true },
+                );
+            } catch (err) {
+                notifyToast(err?.message || String(err), true);
+            }
+            renderWindow();
             return;
         }
         if (el.id === 'nmf-photo-lab-upload' && el.files?.[0] && sess) {
@@ -1146,8 +1245,15 @@ export function bindWindowDelegation(win) {
             state.openTagSpoilers[det.dataset.tagSpoiler] = Boolean(det.open);
         } else if (det.dataset?.intakeCoreSpoiler) {
             state.intakeCoreSpoilerOpen = Boolean(det.open);
+        } else if (det.dataset?.intakePrefsSpoiler) {
+            state.intakePrefsSpoilerOpen = Boolean(det.open);
+        } else if (det.dataset?.homeLangStyleSpoiler) {
+            state.homeLangStyleSpoilerOpen = Boolean(det.open);
         } else if (det.dataset?.gachaCoreSpoiler) {
             state.gachaCoreSpoilerOpen = Boolean(det.open);
+        }
+        if (det.open) {
+            syncAllAutoGrowTextareas(det);
         }
     }, true);
 }

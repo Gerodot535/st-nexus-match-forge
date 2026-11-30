@@ -1,10 +1,10 @@
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
 import {
     MAX_LIKED_CANDIDATES,
     MAX_PASSED_CANDIDATES,
@@ -19,7 +19,7 @@ import {
     resolveConceptSeedCandidate,
     buildConceptInspirationBlock,
     createDefaultConceptLabState,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
 import {
     createCardStateFromGeneratedDraft,
     computeCardDiff,
@@ -30,13 +30,13 @@ import {
     detectImageExtensions,
     generateCharacterPortrait,
     runLlmGeneration,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
 import {
     resolveEntityAvatarUrl,
     loadMediaDataUrl,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
 import {
     state,
     getSettings,
@@ -59,10 +59,10 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
 import {
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx22gzt1';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx3parr3';
 
 let nextBusyRunId = 1;
 
@@ -285,13 +285,28 @@ export function resetConceptLabDesk(sess) {
     state.conceptAppendBrief = '';
 }
 
-export function clearDanglingCandidateRefs(sess, deadRef) {
-    if (!sess || !deadRef) return;
-    if (sess.blitz?.selectedCandidateRef === deadRef) {
-        sess.blitz.selectedCandidateRef = '__none__';
+export function clearDanglingCandidateRefs(sess, deadRef = '') {
+    if (!sess) return;
+    if (deadRef) {
+        if (sess.blitz?.selectedCandidateRef === deadRef) {
+            sess.blitz.selectedCandidateRef = '__none__';
+        }
+        if (sess.conceptLab?.linkedCandidateRef === deadRef) {
+            sess.conceptLab.linkedCandidateRef = '__none__';
+        }
+        if (sess.musicLab?.linkedCandidateRef === deadRef) {
+            sess.musicLab.linkedCandidateRef = '__none__';
+        }
+        return;
     }
-    if (sess.conceptLab?.linkedCandidateRef === deadRef) {
-        sess.conceptLab.linkedCandidateRef = '__none__';
+    const gachaIds = new Set((sess.gacha?.collection || []).map((x) => x?.id).filter(Boolean));
+    for (const box of [sess.blitz, sess.conceptLab, sess.musicLab]) {
+        if (!box) continue;
+        const key = 'selectedCandidateRef' in box ? 'selectedCandidateRef' : 'linkedCandidateRef';
+        const val = String(box[key] || '');
+        if (val.startsWith('gacha:') && !gachaIds.has(val.slice('gacha:'.length))) {
+            box[key] = '__none__';
+        }
     }
 }
 
