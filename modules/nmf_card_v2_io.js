@@ -3,7 +3,7 @@ import {
     getCardBackupById,
     base64ToBytes,
     isValidNonEmptyPngBytes,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
 
 // CRC32 table for valid PNG tEXt ('chara') chunk embedding & verification
 const CRC_TABLE = (() => {
@@ -2681,5 +2681,103 @@ export function openPocketCodexForge(cardPayload = null) {
         return true;
     }
     return false;
+}
+
+export async function uploadImageDataUrlToTavernDisk(dataUrl, charName = 'NexusMatch', labelHint = '') {
+    const clean = String(dataUrl || '').trim();
+    if (!clean) throw new Error('Нет изображения для сохранения на диск Таверны.');
+    if (!clean.startsWith('data:')) {
+        return clean.replace(/^\/+/, '');
+    }
+    const m = clean.match(/^data:image\/([a-z0-9+.-]+);base64,([\s\S]+)$/i);
+    if (!m) throw new Error('Неподдерживаемый формат изображения для сохранения на диск.');
+    const rawSub = String(m[1] || 'png').toLowerCase();
+    const format = rawSub === 'jpeg' ? 'jpg' : (['png', 'jpg', 'webp', 'gif'].includes(rawSub) ? rawSub : 'png');
+    const base64Data = m[2].replace(/\s+/g, '');
+    const safeCharFolder = String(charName || 'NexusMatch').trim().replace(/[\\/:*?"<>|]+/g, '_').slice(0, 60) || 'NexusMatch';
+    const safeHint = String(labelHint || 'scene').trim().replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28) || 'scene';
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const filename = `nmf_${safeHint}_${stamp}`;
+
+    const ctx = getTavernContext();
+    if (typeof ctx?.saveBase64AsFile === 'function') {
+        try {
+            const saved = await ctx.saveBase64AsFile(base64Data, safeCharFolder, filename, format);
+            if (saved && typeof saved === 'string') return saved.trim();
+        } catch {
+            // Fall through to direct POST /api/images/upload
+        }
+    }
+
+    const res = await fetch('/api/images/upload', {
+        method: 'POST',
+        headers: getTavernHeaders(),
+        body: JSON.stringify({
+            image: base64Data,
+            format,
+            ch_name: safeCharFolder,
+            filename,
+        }),
+    });
+    if (!res.ok) {
+        const errTxt = await res.text().catch(() => '');
+        throw new Error(`Не удалось сохранить фото на диск Таверны (HTTP ${res.status}${errTxt ? ': ' + errTxt.slice(0, 90) : ''})`);
+    }
+    const data = await res.json();
+    const outPath = String(data?.path || '').trim();
+    if (!outPath) throw new Error('Сервер Таверны не вернул путь сохранённого изображения.');
+    return outPath;
+}
+
+export function buildSillyImagesPersistedImgTag(diskPath, promptHint = '') {
+    const cleanPath = String(diskPath || '').trim();
+    if (!cleanPath) return '';
+    const cleanPrompt = String(promptHint || 'Character opening scene illustration')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 320);
+    const instrJson = JSON.stringify({ prompt: cleanPrompt })
+        .replace(/&/g, '&amp;')
+        .replace(/'/g, '&#39;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    const safeSrc = cleanPath
+        .replace(/&/g, '&amp;')
+        .replace(/"/g, '&quot;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    return `<img data-iig-instruction='${instrJson}' src="${safeSrc}">`;
+}
+
+export async function uploadAudioDataUrlToTavernDisk(dataUrl, trackTitle = 'track') {
+    const clean = String(dataUrl || '').trim();
+    if (!clean.startsWith('data:audio/')) return '';
+    const m = clean.match(/^data:audio\/([a-z0-9+.-]+);base64,([\s\S]+)$/i);
+    if (!m) return '';
+    const rawSub = String(m[1] || 'mpeg').toLowerCase();
+    const extMap = { mpeg: 'mp3', mp3: 'mp3', wav: 'wav', 'x-wav': 'wav', ogg: 'ogg', webm: 'webm', flac: 'flac', mp4: 'm4a', 'x-m4a': 'm4a', aac: 'aac' };
+    const ext = extMap[rawSub] || 'mp3';
+    const base64Data = m[2].replace(/\s+/g, '');
+    const safeBase = String(trackTitle || 'track')
+        .trim()
+        .replace(/[\\/:*?"<>|\s]+/g, '_')
+        .replace(/[^a-zA-Z0-9_\u0400-\u04FF-]+/g, '')
+        .slice(0, 44) || 'track';
+    const stamp = Date.now().toString(36);
+    const fileName = `nmf_audio_${safeBase}_${stamp}.${ext}`;
+
+    try {
+        if (typeof fetch !== 'function') return '';
+        const res = await fetch('/api/files/upload', {
+            method: 'POST',
+            headers: getTavernHeaders(),
+            body: JSON.stringify({ name: fileName, data: base64Data }),
+        });
+        if (!res.ok) return '';
+        const data = await res.json();
+        return String(data?.path || '').trim();
+    } catch {
+        return '';
+    }
 }
 

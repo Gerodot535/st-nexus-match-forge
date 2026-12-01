@@ -46,7 +46,7 @@ import {
     parseBlitzQuestionsResponse,
     buildAuReworkQuestionsRequest,
     buildReworkCardRequest,
-} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
+} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
 
 import {
     setTestTavernContext,
@@ -80,7 +80,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 
 import {
     saveMediaDataUrl,
@@ -95,7 +95,7 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     clearMemoryVaultForTests,
-} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
+} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
 
 import {
     REVEAL_ASSET_URLS,
@@ -5032,6 +5032,76 @@ test('v1.0.0-beta.2: One-Time Musical Vibe Extraction (Zero Lyrics & Zero Prompt
     assert.equal(ascParsed.stars, 3);
     assert.equal(ascParsed.rarity, 'R');
     assert.equal(ascParsed.epithet, 'Мастер клинка');
+});
+
+test('v1.0.0-beta.2+: Song Meaning Extraction, Pinned Music Flow (Blitz/Concept/Image/V2), On-Demand Disk Photo Tag & Counter/Help Toggles', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js');
+    const ioMod = await import('../modules/nmf_card_io_and_art.js');
+    const cMod = await import('../modules/nmf_core_state.js');
+    const sess = tMod.createDefaultSession(1);
+
+    // 1. Song meaning extraction explains true subtext & metaphors (e.g. Paparazzi = obsessive devotion, not camera job)
+    const reqMeaning = tMod.buildAudioVibeExtractionRequest(sess, 'Paparazzi.mp3', 'prefill_user_msg');
+    assert.ok(reqMeaning.user.includes('WHAT THE SONG IS ACTUALLY SINGING ABOUT'));
+    const snapMeaning = tMod.parseAudioVibeExtractionResponse(
+        '[[NMF_VIBE]][[NMF_V_MEANING]]Песня поётся об одержимой, преследующей влюблённости, жажде взаимности и закулисной тоске под маской гламура.[[/NMF_V_MEANING]][[NMF_V_RHYTHM]]Напряжённое пианино с мощным электронным дропом[[/NMF_V_RHYTHM]][[NMF_V_SONIC]]Драматичный женский вокал и струнные[[/NMF_V_SONIC]][[NMF_V_EMOTION]]Тоска и одержимость[[/NMF_V_EMOTION]][[NMF_V_ENERGY]]Надрывная страсть[[/NMF_V_ENERGY]][[/NMF_VIBE]]',
+        'Paparazzi.mp3',
+    );
+    assert.ok(snapMeaning.vibeText.includes('О чём песня и её смысл:'));
+    assert.ok(snapMeaning.vibeText.includes('одержимой, преследующей влюблённости'));
+
+    // 2. Pinned song flows across Blitz, Concept Art, Image & Music Lab, and V2 — while Swipes & Gacha stay 100% clean
+    sess.pinnedMusicVibe = {
+        id: snapMeaning.id,
+        title: snapMeaning.title,
+        text: snapMeaning.vibeText,
+        audioUrl: 'user/files/nmf_audio_Paparazzi.mp3',
+    };
+    const blitzPrompt = tMod.buildBlitzQuestionsRequest(sess, -1, 'prefill_user_msg').user;
+    const conceptPrompt = tMod.buildConceptSinglePlanRequest(sess, null, 'prefill_user_msg').user;
+    const photoPrompt = tMod.buildPhotoToCardRequest(sess, 'prefill_user_msg').user;
+    const v2Prompt = tMod.buildFullCardRequest(sess, 'Custom character idea', 'prefill_user_msg').user;
+    assert.ok(blitzPrompt.includes('одержимой, преследующей влюблённости'), 'Pinned song flows into Blitz');
+    assert.ok(conceptPrompt.includes('одержимой, преследующей влюблённости'), 'Pinned song flows into Concept Art Lab');
+    assert.ok(photoPrompt.includes('одержимой, преследующей влюблённости'), 'Pinned song flows into Image & Music Lab');
+    assert.ok(v2Prompt.includes('одержимой, преследующей влюблённости'), 'Pinned song flows into V2 synthesis');
+    assert.equal(v2Prompt.includes('<img data-iig-instruction'), false, 'Zero background photo-tag prompt drift in V2');
+
+    const swipeClean = tMod.buildTinderPreviewRequest(sess, 1, 'prefill_user_msg').user;
+    const gachaClean = tMod.buildGachaSummonRequest(sess, ['неон', 'дождь', 'сцена'], [4], 'prefill_user_msg').user;
+    assert.equal(swipeClean.includes('одержимой, преследующей влюблённости'), false, 'Pinned song never leaks into Swipes');
+    assert.equal(gachaClean.includes('одержимой, преследующей влюблённости'), false, 'Pinned song never leaks into Gacha');
+
+    // 3. Native SillyImages persisted disk tag & on-demand insertion into First Message
+    const diskTag = ioMod.buildSillyImagesPersistedImgTag('user/images/Luna/nmf_scene_01.png', 'dramatic backstage piano');
+    assert.equal(diskTag, `<img data-iig-instruction='{"prompt":"dramatic backstage piano"}' src="user/images/Luna/nmf_scene_01.png">`);
+    const insReq = tMod.buildInsertPhotoIntoGreetingRequest({
+        greetingText: 'Первый абзац сцены.\n\nВторой абзац сцены.',
+        persistedImgTag: diskTag,
+        placementMode: 'weave',
+        charName: 'Луна',
+    });
+    assert.ok(insReq.user.includes('user/images/Luna/nmf_scene_01.png'));
+    const insParsed = tMod.parseInsertPhotoIntoGreetingResponse(
+        `[[NMF_SCENE_WITH_PHOTO]]Первый абзац сцены.\n\n${diskTag}\n\nВторой абзац сцены.[[/NMF_SCENE_WITH_PHOTO]]`,
+        diskTag,
+        '',
+        'Луна',
+    );
+    assert.ok(insParsed.includes(diskTag));
+
+    // 4. Counter unit switch (Tokens vs Chars) & Show/Hide [ ? ] help buttons
+    const cfg = cMod.getSettings();
+    cfg.counterUnit = 'chars';
+    assert.ok(cMod.formatCounterStat('Привет, мир!', cfg).includes('12'));
+    cfg.counterUnit = 'tokens';
+    assert.match(cMod.formatCounterStat('Привет, мир!', cfg), /ток|tok/i);
+
+    cfg.showHelpButtons = true;
+    assert.ok(cMod.helpBtn('reasoning_effort').includes('nmf-help-q'));
+    cfg.showHelpButtons = false;
+    assert.equal(cMod.helpBtn('reasoning_effort'), '');
+    cfg.showHelpButtons = true;
 });
 
 

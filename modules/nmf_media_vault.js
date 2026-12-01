@@ -660,12 +660,41 @@ export function resolveOriginalEntityMediaUrl(entity) {
     return resolveEntityAvatarUrl(entity);
 }
 
-export function collectReferencedMediaIds(sessions = [], extraIds = [], savedVault = []) {
+export function resolveAudioPlayableUrl(trackOrVibe) {
+    if (!trackOrVibe || typeof trackOrVibe !== 'object') return '';
+    if (trackOrVibe.audioMediaId) {
+        const key = String(trackOrVibe.audioMediaId);
+        const raw = memoryMediaCache.get(key);
+        if (raw) {
+            const cachedObj = memoryObjectUrlCache.get(key);
+            if (cachedObj && cachedObj.sourceLen === raw.length) {
+                return cachedObj.blobUrl;
+            }
+            revokeCachedObjectUrl(key);
+            const blobUrl = dataUrlToFastObjectUrl(raw);
+            memoryObjectUrlCache.set(key, { sourceLen: raw.length, blobUrl });
+            return blobUrl;
+        }
+    }
+    if (typeof trackOrVibe.audioUrl === 'string' && trackOrVibe.audioUrl.trim()) {
+        const rawPath = trackOrVibe.audioUrl.trim();
+        if (/^(?:blob:|data:|https?:|\/(?!\/))/.test(rawPath)) return rawPath;
+        return '/' + rawPath.replace(/^\/+/, '');
+    }
+    return '';
+}
+
+export function collectReferencedMediaIds(sessions = [], extraIds = [], savedVault = [], savedAudioVibes = []) {
     const ids = new Set();
+    const pushVibe = (vb) => {
+        if (!vb || typeof vb !== 'object') return;
+        if (vb.audioMediaId) ids.add(String(vb.audioMediaId));
+    };
     const pushEnt = (ent) => {
         if (!ent || typeof ent !== 'object') return;
         if (ent.avatarId) ids.add(String(ent.avatarId));
         if (ent.originalAvatarId) ids.add(String(ent.originalAvatarId));
+        if (ent.musicVibe) pushVibe(ent.musicVibe);
     };
     if (Array.isArray(extraIds)) {
         for (const eid of extraIds) {
@@ -675,12 +704,20 @@ export function collectReferencedMediaIds(sessions = [], extraIds = [], savedVau
     if (Array.isArray(savedVault)) {
         for (const v of savedVault) pushEnt(v);
     }
+    if (Array.isArray(savedAudioVibes)) {
+        for (const sv of savedAudioVibes) pushVibe(sv);
+    }
     if (!Array.isArray(sessions)) return ids;
     for (const s of sessions) {
         if (!s || typeof s !== 'object') continue;
         pushEnt(s.card);
         if (s.cardSlots && typeof s.cardSlots === 'object') {
             for (const sc of Object.values(s.cardSlots)) pushEnt(sc);
+        }
+        pushVibe(s.pinnedMusicVibe);
+        pushVibe(s.photoLab?.attachedMusic);
+        if (Array.isArray(s.musicLab?.tracks)) {
+            for (const tr of s.musicLab.tracks) pushVibe(tr);
         }
         pushEnt(s.artRefCustom);
         pushEnt(s.photoLab?.photo);
@@ -720,8 +757,8 @@ export function collectReferencedMediaIds(sessions = [], extraIds = [], savedVau
     return ids;
 }
 
-export async function hydrateSessionsMedia(sessions = [], extraIds = [], savedVault = []) {
-    const ids = collectReferencedMediaIds(sessions, extraIds, savedVault);
+export async function hydrateSessionsMedia(sessions = [], extraIds = [], savedVault = [], savedAudioVibes = []) {
+    const ids = collectReferencedMediaIds(sessions, extraIds, savedVault, savedAudioVibes);
     await Promise.all([...ids].map((id) => loadMediaDataUrl(id)));
 }
 
@@ -904,11 +941,50 @@ export function waitForActiveMediaMigration() {
     return activeMigrationChain;
 }
 
-export async function pruneOrphanedMedia(sessions = [], extraIds = [], savedVault = []) {
-    const referenced = collectReferencedMediaIds(sessions, extraIds, savedVault);
+export async function saveAudioDataUrl(dataUrl, existingId = '') {
+    const clean = String(dataUrl || '').trim();
+    if (!clean) {
+        if (existingId) await deleteMediaById(existingId);
+        return '';
+    }
+    const opVaultEpoch = vaultEpoch;
+    const opConnEpoch = dbConnEpoch;
+    const opProvider = hasIndexedDb() ? indexedDB : null;
+    const id = existingId && String(existingId).startsWith('nmf_aud_')
+        ? String(existingId)
+        : ('nmf_aud_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8));
+    revokeCachedObjectUrl(id);
+    memoryMediaCache.set(id, clean);
+    durablyPersistedMediaIds.delete(id);
+
+    const db = await openVaultDb();
+    if (
+        db &&
+        opVaultEpoch === vaultEpoch &&
+        opConnEpoch === dbConnEpoch &&
+        hasIndexedDb() &&
+        opProvider === indexedDB
+    ) {
+        try {
+            await idbPut(db, MEDIA_STORE, { id, dataUrl: clean, updatedAt: Date.now() });
+            const readback = await idbGet(db, MEDIA_STORE, id);
+            if (readback && readback.id === id && readback.dataUrl === clean) {
+                durablyPersistedMediaIds.add(id);
+            }
+        } catch (err) {
+            console.warn('[NexusMatch Forge] Failed to persist audio in IndexedDB:', err);
+        }
+    }
+    return id;
+}
+
+export async function pruneOrphanedMedia(sessions = [], extraIds = [], savedVault = [], savedAudioVibes = null) {
+    const referenced = collectReferencedMediaIds(sessions, extraIds, savedVault, Array.isArray(savedAudioVibes) ? savedAudioVibes : []);
+    const keepUnlistedAudio = !Array.isArray(savedAudioVibes);
     let removed = 0;
 
     for (const key of [...memoryMediaCache.keys()]) {
+        if (keepUnlistedAudio && String(key).startsWith('nmf_aud_')) continue;
         if (!referenced.has(key)) {
             revokeCachedObjectUrl(key);
             memoryMediaCache.delete(key);
@@ -922,6 +998,7 @@ export async function pruneOrphanedMedia(sessions = [], extraIds = [], savedVaul
         try {
             const allKeys = await idbGetAllKeys(db, MEDIA_STORE);
             for (const key of allKeys) {
+                if (keepUnlistedAudio && String(key).startsWith('nmf_aud_')) continue;
                 if (!referenced.has(key)) {
                     await idbDelete(db, MEDIA_STORE, key);
                     removed += 1;

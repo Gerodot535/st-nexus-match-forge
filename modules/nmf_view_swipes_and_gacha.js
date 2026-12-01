@@ -1,15 +1,15 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     hasPhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     isEn,
     tx,
     getThemeUnpackCopy,
     getRarityLabel,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     SACRIFICE_FAIL_CHANCE_OPTIONS,
     GACHA_LUCK_OPTIONS,
@@ -26,15 +26,15 @@ import {
     createDefaultSession,
     parseGachaPlusTags,
     computeSacrificeWishGain,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     detectImageExtensions,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -59,13 +59,13 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     renderArtSyncTogglesBlock,
     isSessionStoryQuestionnaireFilled,
     consolidateLegacyStoryIntakeFields,
     renderStoryDynamicFieldHtml,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 
 export function renderFilterSummaryBanner(sess) {
     const it = sess.intake;
@@ -111,7 +111,7 @@ export function renderFilterSummaryBanner(sess) {
             ${genreSample.map((g) => `<span class="nmf-mini-tag">${esc(g)}</span>`).join('')}
         </div>
         <button type="button" class="nmf-btn-secondary" style="height:26px;padding:0 8px;font-size:10.5px;flex-shrink:0" data-act="open-intake-sheet">
-            ${NMF_ICONS.sliders} Анкета
+            ${NMF_ICONS.sliders} ${esc(tx('Сюжетная анкета', 'Story Questionnaire'))}
         </button>
     </div>`;
 }
@@ -581,11 +581,9 @@ export function renderGachaSummonSubScreen(sess) {
                 </div>
 
                 ${gTab === 'wishes' ? `
-                <div class="nmf-friendly-guide">
-                    ${tx(
-                        'Эта анкета работает <strong>строго только в Гаче</strong> и никогда не смешивается с Сюжетной анкетой. <strong>Совет:</strong> оставьте поля пустыми, если хотите полный рандом и сюрпризы чисто по вашим тегам!',
-                        'Applies <strong>strictly to Gacha</strong> and never mixes with the Main Story Questionnaire. <strong>Tip:</strong> leave fields blank for maximum randomness from your tags!',
-                    )}
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                    <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Источник данных: только Анкета Гачи (Сюжетная анкета не участвует).', 'Data source: Gacha Questionnaire only (Main Story Questionnaire isolated).'))}</span>
+                    ${helpBtn('gacha_questionnaire')}
                 </div>
 
                 <div class="nmf-sub-group">
@@ -709,11 +707,9 @@ export function renderGachaSummonSubScreen(sess) {
                         </button>
                     </div>
                 </div>` : `
-                <div class="nmf-friendly-guide">
-                    ${tx(
-                        '<strong>Как работают редкость и молитвы:</strong> выбранные вами теги и роль сохраняются на любой редкости, а звёзды (1–5 зв.) меняют масштаб, влияние и статус героя. В честном режиме 10-я молитва без 4+ зв. гарантированно приносит 4 или 5 звёзд. Ненужные карты в Коллекции можно приносить в жертву за бонусные Молитвы (+1..+5) или сливать по 2–3 штуки на Алтаре.',
-                        '<strong>How rarity & prayers work:</strong> your tags and chosen role are always respected, while stars (1–5 stars) scale status and scope. In Fair mode, the 10th pull without 4+ stars guarantees 4 or 5 stars. Sacrifice unwanted cards for +1..+5 Bonus Prayers or fuse 2–3 cards on the Altar.',
-                    )}
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                    <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Правила редкости 1–5 зв., таймера Молитв и риска жертвы на Алтаре.', '1–5 star rarity rules, Prayer timer & Altar sacrifice risk.'))}</span>
+                    ${helpBtn('gacha_timer')}
                 </div>
 
                 <div class="nmf-sub-group">
@@ -1061,7 +1057,7 @@ export function renderSwipeTab(sess) {
     const rightRoomTools = isGachaMode
         ? `<button type="button" class="nmf-chip" data-act="open-gacha-collection-tab">${NMF_ICONS.alchemy} <span>${esc(tx('Коллекция и Алтарь', 'Collection & Altar'))} (${(sess.gacha?.collection || []).length})</span></button>`
         : `<button type="button" class="nmf-chip" data-act="open-swipe-start-modal" title="${esc(tx('Настройки пачки и выход из поиска', 'Batch settings & exit search'))}">${NMF_ICONS.gear} <span>×${batchBadge}</span></button>
-           <button type="button" class="nmf-chip" data-act="open-intake-sheet">${NMF_ICONS.sliders} <span>${esc(tx('Анкета', 'Questionnaire'))}</span></button>
+           <button type="button" class="nmf-chip" data-act="open-intake-sheet">${NMF_ICONS.sliders} <span>${esc(tx('Сюжетная анкета', 'Story Questionnaire'))}</span></button>
            <button type="button" class="nmf-chip" data-act="open-passed-archive">${NMF_ICONS.undo} <span>${esc(tx('Мимо', 'Passed'))} (${(sess.tinder?.passed || []).length})</span></button>`;
 
     const modeSwitchBar = renderStudioRoomBar(

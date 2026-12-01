@@ -4,14 +4,14 @@ import {
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     MAX_GACHA_COLLECTION,
     MAX_SAVED_VAULT,
@@ -53,7 +53,7 @@ import {
     parseCardTranslationResponse,
     getDefaultAntiSlopPreset,
     resolveBlitzEffectiveSourceMode,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -74,7 +74,7 @@ import {
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -86,7 +86,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -116,16 +116,16 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
@@ -140,7 +140,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx4dcri5';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
@@ -858,7 +858,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 state.discoverSubMode = 'swipe';
             } else {
                 state.activeTab = m;
-                if (m === 'music' && (!state.rosterChars || state.rosterChars.length === 0)) {
+                if ((m === 'music' || m === 'photo') && (!state.rosterChars || state.rosterChars.length === 0)) {
                     refreshRosterData().then(() => renderWindow()).catch(() => {});
                 }
             }
@@ -990,6 +990,40 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             cfg.overrideReasoningEffort = !(cfg.overrideReasoningEffort !== false);
             if (!cfg.reasoningEffort) cfg.reasoningEffort = 'auto';
             saveSettings();
+            return renderWindow();
+        }
+        if (act === 'set-reasoning-effort') {
+            const val = String(btn.dataset.val || 'auto');
+            if (['auto', 'min', 'low', 'medium', 'high', 'max'].includes(val)) {
+                cfg.overrideReasoningEffort = true;
+                cfg.reasoningEffort = val;
+                saveSettings();
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-show-help-btns') {
+            cfg.showHelpButtons = !(cfg.showHelpButtons !== false);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-counter-unit') {
+            cfg.counterUnit = cfg.counterUnit === 'chars' ? 'tokens' : 'chars';
+            saveSettings();
+            notifySuccessToast(cfg.counterUnit === 'chars'
+                ? tx('Счётчик переключён на Символы.', 'Counter switched to Characters.')
+                : tx('Счётчик переключён на Токены.', 'Counter switched to Tokens.'));
+            return renderWindow();
+        }
+        if (act === 'toggle-music-pin-expand') {
+            state.musicPinExpanded = !state.musicPinExpanded;
+            return renderWindow();
+        }
+        if (act === 'unpin-session-music') {
+            if (sess) {
+                sess.pinnedMusicVibe = null;
+                saveSettings();
+                notifySuccessToast(tx('Песня откреплена от сессии.', 'Song unpinned from session.'));
+            }
             return renderWindow();
         }
         if (act === 'toggle-strip-active-char') {

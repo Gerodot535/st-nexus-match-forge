@@ -3,8 +3,8 @@
 // Strictly zero emojis in code/UI/prompts, zero pill radius, explicit SVG dimensions.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx3parr3';
-import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
+import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx4dcri5';
+import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     CARD_FORMAT_HUMAN_GUIDES,
     CONCEPT_SERIES_COUNT_OPTIONS,
@@ -18,13 +18,58 @@ import {
     isWorldOrRpgMode,
     listMusicSelectableTargets,
     resolveMusicSelectableTarget,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
-import { resolveEntityDisplayUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
+import { resolveEntityDisplayUrl, resolveAudioPlayableUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     detectImageExtensions,
     listImageExtensionBuckets,
     getSupportedAspectRatiosForImageConfig,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+
+function renderLabHelpBtn(cfg, esc, key) {
+    if (cfg && cfg.showHelpButtons === false) return '';
+    return `<button type="button" class="nmf-help-q" data-act="open-help" data-help="${esc(key)}" title="${esc(tx('Подробная подсказка', 'Detailed tip'))}">?</button>`;
+}
+
+function renderLabAudioPlayer(esc, trackOrVibe) {
+    const playUrl = resolveAudioPlayableUrl(trackOrVibe);
+    if (!playUrl) return '';
+    return `<audio controls preload="metadata" class="nmf-audio-player" src="${esc(playUrl)}"></audio>`;
+}
+
+function renderLabPinnedMusicBar({ sess, state, esc, seedEntity = null }) {
+    const entityVibe = seedEntity?.musicVibe?.text ? seedEntity.musicVibe : null;
+    const sessionVibe = sess?.pinnedMusicVibe?.text ? sess.pinnedMusicVibe : null;
+    const activeVibe = entityVibe || sessionVibe;
+    if (!activeVibe) return '';
+    const isFromEntity = Boolean(entityVibe);
+    const title = activeVibe.title || tx('Композиция', 'Track');
+    const playHtml = renderLabAudioPlayer(esc, activeVibe);
+    const isExpanded = Boolean(state?.musicPinExpanded);
+    return `
+    <div class="nmf-music-pin-banner">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <div style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1">
+                <span style="color:var(--nmf-accent);display:inline-flex;flex-shrink:0">${NMF_ICONS.musicWave}</span>
+                <span style="font-size:11.5px;font-weight:700;color:var(--nmf-accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                    ${esc(isFromEntity ? tx(`Песня героя: «${title}»`, `Hero song: "${title}"`) : tx(`Закреплена песня: «${title}»`, `Pinned song: "${title}"`))}
+                </span>
+            </div>
+            <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
+                <button type="button" class="nmf-chip" style="height:24px;padding:0 7px;font-size:10.5px" data-act="toggle-music-pin-expand">
+                    ${esc(isExpanded ? tx('Скрыть смысл', 'Hide meaning') : tx('О чём песня', 'Song meaning'))}
+                </button>
+                ${!isFromEntity ? `
+                <button type="button" class="nmf-icon-btn nmf-sq" style="width:24px;height:24px" data-act="unpin-session-music" title="${esc(tx('Открепить песню от сессии', 'Unpin song'))}">
+                    ${NMF_ICONS.close}
+                </button>` : ''}
+            </div>
+        </div>
+        ${playHtml}
+        ${isExpanded ? `
+        <div style="font-size:11.5px;line-height:1.45;color:var(--nmf-text-muted);white-space:pre-wrap;padding-top:4px;border-top:1px dashed var(--nmf-border)">${esc(activeVibe.text)}</div>` : ''}
+    </div>`;
+}
 
 export function renderTemplateManagerWidgetHtml({
     sess,
@@ -198,28 +243,67 @@ export function renderPhotoLabTabHtml({
     rosterChars = [],
 }) {
     const pl = sess.photoLab || {};
+    const subTab = pl.subTab === 'music' ? 'music' : 'photo';
     const photoUrl = safeImgSrc(resolveEntityDisplayUrl(pl.photo));
     const drafts = Array.isArray(pl.drafts) ? pl.drafts : [];
+    const savedVibes = Array.isArray(cfg.savedAudioVibes) ? cfg.savedAudioVibes : [];
     const latestDraft = pl.lastCreatedId ? (drafts.find((d) => d.id === pl.lastCreatedId) || null) : null;
     const conceptSheetUrl = safeImgSrc(resolveEntityDisplayUrl(sess.conceptLab?.anchorPhoto)) || safeImgSrc(resolveEntityDisplayUrl(sess.conceptLab?.singleSheet));
+    const activePhotoMusic = pl.attachedMusic?.text
+        ? pl.attachedMusic
+        : (sess.pinnedMusicVibe?.text ? sess.pinnedMusicVibe : null);
     const hasPhotoDeskDirty = Boolean(
         photoUrl
+        || pl.attachedMusic?.text
         || String(pl.roleVibeHint || '').trim()
         || String(pl.charName || '').trim()
         || String(pl.extraNotes || '').trim()
         || latestDraft,
     );
+    const ml = sess.musicLab || { tracks: [], extraNotes: '', linkedCandidateRef: '__none__' };
+    const hasMusicDeskDirty = Boolean(
+        (Array.isArray(ml.tracks) && ml.tracks.length > 0)
+        || String(ml.extraNotes || '').trim()
+        || (ml.linkedCandidateRef && ml.linkedCandidateRef !== '__none__'),
+    );
+
+    const topTabsHtml = `
+    <div class="nmf-seg-bar">
+        <button type="button" class="nmf-seg-btn ${subTab === 'photo' ? 'nmf-active' : ''}" data-act="set-photo-lab-subtab" data-sub="photo">
+            ${NMF_ICONS.camera} <span>${esc(tx('По арту и образу', 'From Art & Image'))}</span>
+        </button>
+        <button type="button" class="nmf-seg-btn ${subTab === 'music' ? 'nmf-active' : ''}" data-act="set-photo-lab-subtab" data-sub="music">
+            ${NMF_ICONS.musicWave} <span>${esc(tx('Добавить музыку', 'Add Music'))}${(sess.pinnedMusicVibe?.text || pl.attachedMusic?.text) ? ' · ●' : ''}</span>
+        </button>
+    </div>`;
+
+    if (subTab === 'music') {
+        return `
+        ${renderStudioRoomBar(
+            'Образ по арту и музыке',
+            'Image & Music Lab',
+            `<div style="display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;align-items:center">
+                ${hasMusicDeskDirty ? `<button type="button" class="nmf-chip" data-act="clear-music-desk" ${state.busy || sess.frozen ? 'disabled' : ''}>${NMF_ICONS.trash} <span>${esc(tx('Очистить стол', 'Clear Desk'))}</span></button>` : ''}
+                <button type="button" class="nmf-chip" data-act="open-music-collection">${NMF_ICONS.musicWave} <span>${esc(tx(`Хранилище музыки (${savedVibes.length})`, `Music Vault (${savedVibes.length})`))}</span></button>
+                <button type="button" class="nmf-chip" data-act="open-intake-sheet">${NMF_ICONS.sliders} <span>${esc(tx('Сюжетная анкета', 'Story Questionnaire'))}</span></button>
+                ${renderLabHelpBtn(cfg, esc, 'music_vibe_guide')}
+            </div>`,
+        )}
+        ${topTabsHtml}
+        ${renderMusicLabBodyHtml({ sess, cfg, state, esc, rosterChars })}`;
+    }
 
     return `
     ${renderStudioRoomBar(
-        'Герой по фото',
-        'Character from Photo',
-        `<div style="display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">
+        'Образ по арту и музыке',
+        'Image & Music Lab',
+        `<div style="display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;align-items:center">
             ${hasPhotoDeskDirty ? `<button type="button" class="nmf-chip" data-act="clear-photo-lab-desk" title="${esc(tx('Очистить стол под нового персонажа (Коллекция сохранится)', 'Clear desk for a new character (Collection stays safe)'))}" ${state.busy || sess.frozen ? 'disabled' : ''}>${NMF_ICONS.trash} <span>${esc(tx('Очистить стол', 'Clear Desk'))}</span></button>` : ''}
-            ${drafts.length > 0 ? `<button type="button" class="nmf-chip" data-act="open-photo-collection">${NMF_ICONS.matches} <span>${esc(tx(`Коллекция (${drafts.length})`, `Collection (${drafts.length})`))}</span></button>` : ''}
-            <button type="button" class="nmf-chip" data-act="open-intake-sheet">${NMF_ICONS.sliders} <span>${esc(tx('Анкета', 'Questionnaire'))}</span></button>
+            ${drafts.length > 0 ? `<button type="button" class="nmf-chip" data-act="open-photo-collection">${NMF_ICONS.matches} <span>${esc(tx(`Образы (${drafts.length})`, `Images (${drafts.length})`))}</span></button>` : ''}
+            <button type="button" class="nmf-chip" data-act="open-intake-sheet">${NMF_ICONS.sliders} <span>${esc(tx('Сюжетная анкета', 'Story Questionnaire'))}</span></button>
         </div>`,
     )}
+    ${topTabsHtml}
 
     <div class="nmf-panel">
         <div class="nmf-lab-photo-box">
@@ -244,16 +328,55 @@ export function renderPhotoLabTabHtml({
             </button>` : ''}`}
         </div>
 
+        <!-- EMOTIONAL MUSIC PAIRING FOR PHOTO -->
+        <div class="nmf-sub-group" style="display:flex;flex-direction:column;gap:7px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+                <span class="nmf-label" style="margin:0;display:inline-flex;align-items:center;gap:5px">
+                    ${NMF_ICONS.musicWave}
+                    <span>${esc(tx('Музыка и смысл песни к образу (необязательно)', 'Song Meaning & Soundtrack for This Image (Optional)'))}</span>
+                    ${renderLabHelpBtn(cfg, esc, 'music_vibe_guide')}
+                </span>
+                <div style="display:inline-flex;gap:5px;flex-wrap:wrap">
+                    <button type="button" class="nmf-chip" data-act="trigger-photo-music-upload" ${state.busy || sess.frozen ? 'disabled' : ''}>
+                        ${NMF_ICONS.upload} <span>${esc(tx('+ Песня', '+ Song'))}</span>
+                    </button>
+                    ${savedVibes.length > 0 ? `
+                    <button type="button" class="nmf-chip" data-act="open-music-collection">
+                        <span>${esc(tx(`Хранилище (${savedVibes.length})`, `Vault (${savedVibes.length})`))}</span>
+                    </button>` : ''}
+                </div>
+            </div>
+
+            ${activePhotoMusic ? `
+            <div class="nmf-music-pin-banner" style="padding:7px 9px">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                    <span style="font-size:11.5px;font-weight:700;color:var(--nmf-accent)">
+                        ${esc(pl.attachedMusic?.text ? tx(`К арту прикреплена песня: «${activePhotoMusic.title || 'Трек'}»`, `Attached to art: "${activePhotoMusic.title || 'Track'}"`) : tx(`Закреплена на сессию: «${activePhotoMusic.title || 'Трек'}»`, `Session pinned: "${activePhotoMusic.title || 'Track'}"`))}
+                    </span>
+                    <button type="button" class="nmf-icon-btn nmf-sq" style="width:24px;height:24px" data-act="${pl.attachedMusic?.text ? 'clear-photo-attached-music' : 'unpin-session-music'}" title="${esc(tx('Открепить музыку', 'Detach music'))}">
+                        ${NMF_ICONS.close}
+                    </button>
+                </div>
+                ${renderLabAudioPlayer(esc, activePhotoMusic)}
+                <div style="font-size:11px;line-height:1.42;color:var(--nmf-text-muted);white-space:pre-wrap">${esc(activePhotoMusic.text)}</div>
+            </div>` : (savedVibes.length > 0 ? `
+            <select class="nmf-select" data-photo-pick-saved-music="1" ${sess.frozen ? 'disabled' : ''}>
+                <option value="">${esc(tx(`— Или выбрать готовую песню из Хранилища музыки (${savedVibes.length}) —`, `— Or pick a saved song from Music Vault (${savedVibes.length}) —`))}</option>
+                ${savedVibes.map((sv, sIdx) => `<option value="${sIdx}">${esc(sv.title)}</option>`).join('')}
+            </select>` : `
+            <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Можно загрузить композицию: ИИ соединит визуальный образ с арта и глубокий смысл песни.', 'Upload a song to blend the visual artwork with the song\'s emotional story and subtext.'))}</span>`)}
+        </div>
+
         <div class="nmf-field">
             <div class="nmf-label">
                 <span>${esc(tx('Кем сделать героя, характер и завязка (несколько штрихов)', 'Role, Personality & Opening Hook (Optional)'))}</span>
-                <button type="button" class="nmf-label-fs-btn" data-act="open-fs-field" data-fs-kind="photoLab" data-fs-field="roleVibeHint" data-fs-title="${esc(tx('Роль, характер и завязка (По фото)', 'Role, Personality & Hook (Photo Lab)'))}" data-fs-ph="${esc(tx('Опишите вайб и роль героя...', 'Describe character role & vibe...'))}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">${NMF_ICONS.expandField}</button>
+                <button type="button" class="nmf-label-fs-btn" data-act="open-fs-field" data-fs-kind="photoLab" data-fs-field="roleVibeHint" data-fs-title="${esc(tx('Роль, характер и завязка (Образ)', 'Role, Personality & Hook (Image Lab)'))}" data-fs-ph="${esc(tx('Опишите вайб и роль героя...', 'Describe character role & vibe...'))}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">${NMF_ICONS.expandField}</button>
             </div>
             <textarea class="nmf-textarea" style="min-height:64px" data-photo-lab="roleVibeHint" placeholder="${esc(tx('Опишите вайб и роль героя или оставьте пустым на усмотрение ИИ...', 'Add a few character hints or leave blank for AI...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(pl.roleVibeHint || '')}</textarea>
         </div>
 
         <details class="nmf-spoiler">
-            <summary><span>${esc(tx('Шаблон анкеты, имя и доп. настройки', 'Template, Name & Extra Options'))}</span>${NMF_ICONS.chevronDown}</summary>
+            <summary><span>${esc(tx('Шаблон анкеты, имя и связь с Сюжетной анкетой', 'Template, Name & Story Questionnaire'))}</span>${NMF_ICONS.chevronDown}</summary>
             <div class="nmf-spoiler-body">
                 ${renderTemplateManagerWidgetHtml({ sess, cfg, state, esc, rosterChars })}
                 <div class="nmf-field">
@@ -263,19 +386,24 @@ export function renderPhotoLabTabHtml({
                 <div class="nmf-field">
                     <div class="nmf-label">
                         <span>${esc(tx('Дополнительные детали', 'Extra Notes'))}</span>
-                        <button type="button" class="nmf-label-fs-btn" data-act="open-fs-field" data-fs-kind="photoLab" data-fs-field="extraNotes" data-fs-title="${esc(tx('Дополнительные детали (По фото)', 'Extra Notes (Photo Lab)'))}" data-fs-ph="${esc(tx('Сеттинг, рейтинг, стиль...', 'Setting, rating, style...'))}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">${NMF_ICONS.expandField}</button>
+                        <button type="button" class="nmf-label-fs-btn" data-act="open-fs-field" data-fs-kind="photoLab" data-fs-field="extraNotes" data-fs-title="${esc(tx('Дополнительные детали (Образ)', 'Extra Notes (Image Lab)'))}" data-fs-ph="${esc(tx('Сеттинг, рейтинг, стиль...', 'Setting, rating, style...'))}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">${NMF_ICONS.expandField}</button>
                     </div>
                     <textarea class="nmf-textarea" style="min-height:54px" data-photo-lab="extraNotes" placeholder="${esc(tx('Сеттинг, рейтинг, стиль или любые пожелания...', 'Setting, rating, style, or any extra notes...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(pl.extraNotes || '')}</textarea>
                 </div>
                 <div class="nmf-toggle-line" data-act="toggle-photo-use-intake">
-                    <span style="font-size:12px;font-weight:600">${esc(tx('Учитывать общую Сюжетную анкету сессии', 'Apply main Session Story Questionnaire'))}</span>
+                    <div class="nmf-toggle-copy">
+                        <strong>${esc(tx('Брать данные из Главной Сюжетной анкеты сессии', 'Pull data from Main Session Story Questionnaire'))}</strong>
+                        <small>${esc(pl.useIntake
+                            ? tx('Активно: учитываются пол, возраст, тропы и стоп-лист из Сюжетной анкеты на стартовом экране (Анкета Гачи не задействована).', 'Active: includes gender, age, tropes & ban list from the Main Story Questionnaire (Gacha Questionnaire excluded).')
+                            : tx('Выключено: карточка строится строго по арту, прикреплённой песне и заметкам выше без анкет.', 'Off: builds strictly from the artwork, attached song & notes above without questionnaires.'))}</small>
+                    </div>
                     <div class="nmf-switch ${pl.useIntake ? 'nmf-on' : ''}"></div>
                 </div>
             </div>
         </details>
 
         <button type="button" class="nmf-btn-primary" style="width:100%" data-act="run-photo-to-card" ${state.busy || sess.frozen || !photoUrl ? 'disabled' : ''}>
-            ${NMF_ICONS.spark} ${esc(tx('Создать анкету по фото', 'Create Profile from Photo'))}
+            ${NMF_ICONS.spark} ${esc(activePhotoMusic ? tx('Создать карточку по арту и музыке', 'Create Card from Art & Music') : tx('Создать карточку по арту', 'Create Card from Art'))}
         </button>
     </div>
 
@@ -371,9 +499,11 @@ export function renderConceptLabTabHtml({
         `<div style="display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">
             ${hasConceptDeskDirty ? `<button type="button" class="nmf-chip" data-act="clear-concept-desk" title="${esc(tx('Очистить стол под нового персонажа (Коллекция сохранится)', 'Clear desk for a new character (Collection stays safe)'))}" ${state.busy || sess.frozen ? 'disabled' : ''}>${NMF_ICONS.trash} <span>${esc(tx('Очистить стол', 'Clear Desk'))}</span></button>` : ''}
             ${conceptVaultCount > 0 ? `<button type="button" class="nmf-chip" data-act="open-concept-collection">${NMF_ICONS.matches} <span>${esc(tx(`Коллекция (${conceptVaultCount})`, `Collection (${conceptVaultCount})`))}</span></button>` : ''}
-            <button type="button" class="nmf-chip" data-act="open-intake-sheet">${NMF_ICONS.sliders} <span>${esc(tx('Анкета', 'Questionnaire'))}</span></button>
+            <button type="button" class="nmf-chip" data-act="open-intake-sheet">${NMF_ICONS.sliders} <span>${esc(tx('Сюжетная анкета', 'Story Questionnaire'))}</span></button>
         </div>`,
     )}
+
+    ${renderLabPinnedMusicBar({ sess, state, esc, seedEntity })}
 
     <!-- COMPACT SUBJECT & ANCHOR CARD -->
     <div class="nmf-panel" style="gap:10px">
@@ -833,12 +963,12 @@ export function renderPhotoCollectionViewHtml({
         return `
         <div class="nmf-panel" style="align-items:center;text-align:center;padding:28px 16px;border-style:dashed">
             <span style="color:var(--nmf-accent)">${NMF_ICONS.camera}</span>
-            <div style="font-family:var(--nmf-font-title);font-size:16px;font-weight:700">${esc(tx('Анкет по фото пока нет', 'No Photo Profiles Yet'))}</div>
+            <div style="font-family:var(--nmf-font-title);font-size:16px;font-weight:700">${esc(tx('Сохранённых образов пока нет', 'No Saved Image Profiles Yet'))}</div>
             <div style="font-size:12px;color:var(--nmf-text-muted);max-width:340px;line-height:1.45">
-                ${esc(tx('Загрузите фото чара или локации в лаборатории «Герой по фото», чтобы создать первую базовую анкету.', 'Upload character or world art in the Character from Photo lab to build an initial profile.'))}
+                ${esc(tx('Загрузите иллюстрацию (и при желании добавьте песню) в разделе «Образ по арту и музыке», чтобы создать первую карточку.', 'Upload artwork (and optionally pair a song) in Image & Music Lab to build your first profile.'))}
             </div>
             <button type="button" class="nmf-btn-primary" style="margin-top:6px" data-act="launch-mode-from-home" data-mode="photo">
-                ${NMF_ICONS.camera} ${esc(tx('Открыть «Герой по фото»', 'Open Character from Photo'))}
+                ${NMF_ICONS.camera} ${esc(tx('Открыть «Образ по арту и музыке»', 'Open Image & Music Lab'))}
             </button>
         </div>`;
     }
@@ -878,12 +1008,11 @@ export function renderPhotoCollectionViewHtml({
 // MUSICAL VIBE LAB — ONE-TIME AUDIO TRACK VIBE EXTRACTION, PHONOTHEQUE & HERO ATTACHMENT
 // ═══════════════════════════════════════════════════════════════════════════
 
-export function renderMusicLabTabHtml({
+function renderMusicLabBodyHtml({
     sess,
     cfg,
     state,
     esc,
-    renderStudioRoomBar,
     rosterChars = [],
 }) {
     const ml = sess.musicLab || { mode: 'create', useIntake: true, linkedCandidateRef: '__none__', extraNotes: '', tracks: [] };
@@ -891,121 +1020,101 @@ export function renderMusicLabTabHtml({
     const tracks = Array.isArray(ml.tracks) ? ml.tracks : [];
     const savedVibes = Array.isArray(cfg.savedAudioVibes) ? cfg.savedAudioVibes : [];
     const hasTracks = tracks.length > 0;
-    const hasDeskData = hasTracks || Boolean(String(ml.extraNotes || '').trim()) || (ml.linkedCandidateRef && ml.linkedCandidateRef !== '__none__');
+    const pinnedVibe = sess.pinnedMusicVibe?.text ? sess.pinnedMusicVibe : null;
 
     const targets = listMusicSelectableTargets(sess, cfg.savedVault || [], rosterChars);
     const selectedTarget = resolveMusicSelectableTarget(sess, ml.linkedCandidateRef, cfg.savedVault || [], rosterChars);
     const targetAttachedVibe = selectedTarget?.entity?.musicVibe || null;
 
-    const clearBtnHtml = hasDeskData
-        ? `<button type="button" class="nmf-chip" data-act="clear-music-desk" ${state.busy || sess.frozen ? 'disabled' : ''} title="${esc(tx('Очистить стол (сохранённая фонотека слепков останется нетронутой)', 'Clear desk (saved phonotheque stays intact)'))}">${NMF_ICONS.rework} <span>${esc(tx('Очистить стол', 'Clear Desk'))}</span></button>`
-        : '';
-
     const tracksListHtml = tracks.length === 0
         ? `<div style="padding:14px 10px;border:1px dashed var(--nmf-border);border-radius:var(--nmf-radius);text-align:center;font-size:12px;color:var(--nmf-text-muted);line-height:1.45">
-            ${esc(tx('Пока не загружено ни одного трека. Добавьте аудиофайл — ИИ прослушает его один раз и создаст чистый слепок вайба (без текста песни). Треки можно добавлять по очереди.', 'No tracks on the desk yet. Upload an audio file — AI listens to it once and extracts a pure vibe snapshot (zero lyrics). Add tracks one by one.'))}
+            ${esc(tx('Загрузите песню или выберите её из Хранилища музыки — ИИ прослушает файл один раз, раскроет настоящий смысл песни (о чём поётся и какая в ней метафора) и сохранит композицию с плеером.', 'Upload a song or pick one from the Music Vault — AI listens once, unpacks what the song is truly singing about, and saves it with an audio player.'))}
         </div>`
         : `<div style="display:flex;flex-direction:column;gap:8px">
             ${tracks.map((tr, idx) => {
                 const isEditing = state.editingVibeId === tr.id;
-                const alreadyInLib = savedVibes.some((sv) => sv.title.toLowerCase() === String(tr.title || '').toLowerCase() && sv.vibeText === tr.vibeText);
+                const isPinnedNow = Boolean(pinnedVibe && (pinnedVibe.id === tr.id || (pinnedVibe.title === tr.title && pinnedVibe.text === tr.vibeText)));
+                const playerHtml = renderLabAudioPlayer(esc, tr);
                 return `
-                <div class="nmf-vibe-card">
+                <div class="nmf-vibe-card" style="${isPinnedNow ? 'border-color:var(--nmf-accent)' : ''}">
                     <div class="nmf-vibe-head">
                         <span class="nmf-vibe-title">#${idx + 1} · ${esc(tr.title || tx('Трек', 'Track'))}</span>
-                        <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
-                            ${!alreadyInLib ? `
-                            <button type="button" class="nmf-chip" style="height:24px;padding:0 7px;font-size:10px" data-act="save-music-track-to-lib" data-idx="${idx}" title="${esc(tx('Сохранить этот слепок в личную фонотеку', 'Save snapshot to your personal phonotheque'))}">
-                                + ${esc(tx('В фонотеку', 'Save'))}
-                            </button>` : `<span style="font-size:10px;color:var(--nmf-text-muted);padding:0 4px">${esc(tx('В фонотеке', 'Saved'))}</span>`}
-                            <button type="button" class="nmf-icon-btn nmf-sq" style="width:24px;height:24px" data-act="toggle-edit-music-track" data-id="${esc(tr.id)}" title="${esc(tx('Подправить слепок вручную', 'Edit vibe snapshot'))}">
+                        <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;flex-wrap:wrap">
+                            <button type="button" class="nmf-chip ${isPinnedNow ? 'nmf-on' : ''}" style="height:24px;padding:0 8px;font-size:10.5px" data-act="pin-desk-music-track" data-idx="${idx}" title="${esc(tx('Закрепить описание смысла песни для Блица, Концепт-арта и V2', 'Pin song meaning across Blitz, Concept Art & V2'))}">
+                                ${NMF_ICONS.pin} <span>${esc(isPinnedNow ? tx('Закреплено', 'Pinned') : tx('Закрепить', 'Pin'))}</span>
+                            </button>
+                            <button type="button" class="nmf-chip" style="height:24px;padding:0 7px;font-size:10.5px" data-act="send-desk-music-to-photo" data-idx="${idx}" title="${esc(tx('Прикрепить эту песню к вкладке «По арту и образу»', 'Attach this song to the Art & Image tab'))}">
+                                ${NMF_ICONS.camera} <span>${esc(tx('К арту', 'To Art'))}</span>
+                            </button>
+                            <button type="button" class="nmf-icon-btn nmf-sq" style="width:24px;height:24px" data-act="toggle-edit-music-track" data-id="${esc(tr.id)}" title="${esc(tx('Подправить описание вручную', 'Edit description'))}">
                                 ${NMF_ICONS.editSmall}
                             </button>
-                            <button type="button" class="nmf-icon-btn nmf-sq" style="width:24px;height:24px" data-act="remove-music-desk-track" data-idx="${idx}" title="${esc(tx('Убрать со стола', 'Remove from desk'))}">
+                            <button type="button" class="nmf-icon-btn nmf-sq" style="width:24px;height:24px" data-act="remove-music-desk-track" data-idx="${idx}" title="${esc(tx('Убрать со стола (останется в Хранилище музыки)', 'Remove from desk (stays in Music Vault)'))}">
                                 ${NMF_ICONS.close}
                             </button>
                         </div>
                     </div>
+                    ${playerHtml}
                     ${isEditing ? `
                     <div style="display:flex;flex-direction:column;gap:5px">
-                        <input type="text" class="nmf-input" data-music-track-title="${idx}" value="${esc(tr.title || '')}" placeholder="${esc(tx('Название слепка...', 'Snapshot label...'))}" ${sess.frozen ? 'disabled' : ''}/>
-                        <textarea class="nmf-textarea" style="min-height:82px;font-size:12px" data-music-track-text="${idx}" ${sess.frozen ? 'disabled' : ''}>${esc(tr.vibeText || '')}</textarea>
+                        <input type="text" class="nmf-input" data-music-track-title="${idx}" value="${esc(tr.title || '')}" placeholder="${esc(tx('Название песни...', 'Song title...'))}" ${sess.frozen ? 'disabled' : ''}/>
+                        <textarea class="nmf-textarea" style="min-height:88px;font-size:12px" data-music-track-text="${idx}" ${sess.frozen ? 'disabled' : ''}>${esc(tr.vibeText || '')}</textarea>
                     </div>` : `
                     <div style="font-size:12px;line-height:1.48;color:var(--nmf-text);white-space:pre-wrap">${esc(tr.vibeText || '')}</div>`}
                 </div>`;
             }).join('')}
         </div>`;
 
-    const phonothequeHtml = `
-    <details class="nmf-spoiler">
-        <summary>
-            <span>${esc(tx(`Моя фонотека слепков (${savedVibes.length})`, `Saved Vibe Phonotheque (${savedVibes.length})`))}</span>
-            ${NMF_ICONS.chevronDown}
-        </summary>
-        <div class="nmf-spoiler-body">
-            ${savedVibes.length === 0
-                ? `<span style="font-size:11.5px;color:var(--nmf-text-muted)">${esc(tx('Сохранённых слепков пока нет. Нажмите «+ В фонотеку» на любом считанном треке, чтобы бесплатно использовать его снова в других сессиях (фонотека никогда не подмешивается в промпты сама по себе).', 'No saved snapshots yet. Tap "+ Save" on any analyzed track to reuse it for 0 tokens across sessions (never injected automatically).'))}</span>`
-                : `<div style="display:flex;flex-direction:column;gap:6px">
-                    ${savedVibes.map((sv, sIdx) => `
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border:1px solid var(--nmf-border);border-radius:var(--nmf-radius);background:var(--nmf-bg)">
-                        <div style="min-width:0;flex:1">
-                            <div style="font-size:12px;font-weight:700;color:var(--nmf-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sv.title)}</div>
-                            <div style="font-size:10.5px;color:var(--nmf-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(sv.vibeText)}</div>
-                        </div>
-                        <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
-                            <button type="button" class="nmf-chip" data-act="add-saved-vibe-to-desk" data-idx="${sIdx}" ${sess.frozen ? 'disabled' : ''}>+ ${esc(tx('На стол', 'Use'))}</button>
-                            <button type="button" class="nmf-icon-btn nmf-sq" style="width:24px;height:24px" data-act="del-saved-vibe-lib" data-idx="${sIdx}" title="${esc(tx('Удалить из фонотеки', 'Delete'))}">${NMF_ICONS.trash}</button>
-                        </div>
-                    </div>`).join('')}
-                </div>`}
-        </div>
-    </details>`;
-
     return `
-    ${renderStudioRoomBar('Музыкальный вайб', 'Musical Vibe', clearBtnHtml)}
+    ${renderLabPinnedMusicBar({ sess, state, esc })}
 
     <div class="nmf-panel" style="display:flex;flex-direction:column;gap:10px">
         <div class="nmf-seg-bar">
             <button type="button" class="nmf-seg-btn ${mode === 'create' ? 'nmf-active' : ''}" data-act="set-music-lab-mode" data-mmode="create">
-                ${esc(tx('Создать героя из музыки', 'Create Hero from Music'))}
+                ${esc(tx('Создать героя из песни', 'Create Hero from Song'))}
             </button>
             <button type="button" class="nmf-seg-btn ${mode === 'attach' ? 'nmf-active' : ''}" data-act="set-music-lab-mode" data-mmode="attach">
                 ${esc(tx('Прикрепить к герою', 'Attach to Hero'))}
             </button>
         </div>
 
-        <div class="nmf-friendly-guide">
-            ${tx(
-                'Аудиофайл отправляется в ИИ <strong>ровно один раз</strong> при загрузке: модель считывает ритм, тембр, акустику и настроение в лёгкий текстовый слепок (строго без слов песни). Можно добавлять треки по очереди.',
-                'Each audio file is sent to AI <strong>strictly once</strong> upon upload: the model captures rhythm, timbre, acoustics, and mood into a lightweight snapshot (strictly zero lyrics). Add tracks one by one.',
-            )}
-        </div>
-
         <div class="nmf-sub-group">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                <span class="nmf-label" style="margin:0">${esc(tx(`1. Треки на столе (${tracks.length})`, `1. Tracks on Desk (${tracks.length})`))}</span>
-                <button type="button" class="nmf-btn-secondary" style="height:32px;padding:0 11px;font-size:11.5px" data-act="trigger-music-lab-upload" ${state.busy || sess.frozen ? 'disabled' : ''}>
-                    ${NMF_ICONS.upload} ${esc(hasTracks ? tx('+ Добавить ещё трек', '+ Add Next Track') : tx('+ Загрузить аудиофайл', '+ Upload Audio File'))}
-                </button>
+                <span class="nmf-label" style="margin:0;display:inline-flex;align-items:center;gap:5px">
+                    <span>${esc(tx(`1. Композиции на столе (${tracks.length})`, `1. Songs on Desk (${tracks.length})`))}</span>
+                    ${renderLabHelpBtn(cfg, esc, 'music_vibe_guide')}
+                </span>
+                <div style="display:inline-flex;gap:5px;flex-wrap:wrap">
+                    <button type="button" class="nmf-btn-secondary" style="height:31px;padding:0 10px;font-size:11.5px" data-act="trigger-music-lab-upload" ${state.busy || sess.frozen ? 'disabled' : ''}>
+                        ${NMF_ICONS.upload} ${esc(hasTracks ? tx('+ Ещё песня', '+ Add Song') : tx('+ Загрузить песню', '+ Upload Song'))}
+                    </button>
+                    <button type="button" class="nmf-chip" style="height:31px" data-act="open-music-collection">
+                        ${NMF_ICONS.vault} <span>${esc(tx(`В Хранилище (${savedVibes.length})`, `Music Vault (${savedVibes.length})`))}</span>
+                    </button>
+                </div>
             </div>
             ${tracksListHtml}
-            ${phonothequeHtml}
+            ${savedVibes.length > 0 ? `
+            <select class="nmf-select" data-music-pick-saved-to-desk="1" ${sess.frozen ? 'disabled' : ''}>
+                <option value="">${esc(tx(`— Быстро добавить песню из Хранилища музыки (${savedVibes.length}) —`, `— Quickly add a song from Music Vault (${savedVibes.length}) —`))}</option>
+                ${savedVibes.map((sv, sIdx) => `<option value="${sIdx}">${esc(sv.title)}</option>`).join('')}
+            </select>` : ''}
         </div>
 
         ${mode === 'attach' ? `
         <div class="nmf-sub-group">
             <div class="nmf-field">
-                <label class="nmf-label">${esc(tx('2. Кому передать музыкальное вдохновение', '2. Choose Target Character / Card'))}</label>
+                <label class="nmf-label">${esc(tx('2. Кому передать смысл и вайб песни', '2. Choose Target Character / Card'))}</label>
                 <select class="nmf-select" data-music-lab="linkedCandidateRef" ${sess.frozen ? 'disabled' : ''}>
-                    <option value="__none__">${esc(tx('— Выберите героя из Свайпов, Гачи, Концепта, Фото или Таверны —', '— Pick a hero from Swipes, Gacha, Concept, Photo, or Tavern —'))}</option>
-                    ${targets.map((t) => `<option value="${esc(t.ref)}" ${ml.linkedCandidateRef === t.ref ? 'selected' : ''}>[${esc(isEn() ? t.badgeEn : t.badge)}] ${esc(t.name)}${t.entity?.musicVibe?.text ? ` · ${esc(tx('Вайб', 'Vibe'))}` : ''}</option>`).join('')}
+                    <option value="__none__">${esc(tx('— Выберите героя из Свайпов, Гачи, Концепта, Образа, Хранилища или Таверны —', '— Pick a hero from Swipes, Gacha, Concept, Image, Vault, or Tavern —'))}</option>
+                    ${targets.map((t) => `<option value="${esc(t.ref)}" ${ml.linkedCandidateRef === t.ref ? 'selected' : ''}>[${esc(isEn() ? t.badgeEn : t.badge)}] ${esc(t.name)}${t.entity?.musicVibe?.text ? ` · ${esc(tx('Песня', 'Song'))}` : ''}</option>`).join('')}
                 </select>
             </div>
 
             ${selectedTarget && targetAttachedVibe?.text ? `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--nmf-border-active);border-radius:var(--nmf-radius);background:var(--nmf-bg)">
                 <div style="min-width:0;flex:1">
-                    <div style="font-size:11.5px;font-weight:700;color:var(--nmf-accent)">${esc(tx('Уже прикреплён вайб:', 'Attached vibe:'))} ${esc(targetAttachedVibe.title || tx('Трек', 'Track'))}</div>
+                    <div style="font-size:11.5px;font-weight:700;color:var(--nmf-accent)">${esc(tx('Уже прикреплена песня:', 'Attached song:'))} ${esc(targetAttachedVibe.title || tx('Трек', 'Track'))}</div>
                     <div style="font-size:11px;color:var(--nmf-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(targetAttachedVibe.text)}</div>
                 </div>
                 <button type="button" class="nmf-chip nmf-ban" data-act="detach-music-from-target" ${sess.frozen ? 'disabled' : ''}>${esc(tx('Открепить', 'Detach'))}</button>
@@ -1014,37 +1123,42 @@ export function renderMusicLabTabHtml({
             <div class="nmf-field">
                 <div class="nmf-label">
                     <span>${esc(tx('Штрих от себя при вплетении (необязательно)', 'Optional Direction Note'))}</span>
-                    <button type="button" class="nmf-label-fs-btn" data-act="open-fs-field" data-fs-kind="musicLab" data-fs-field="extraNotes" data-fs-title="${esc(tx('Пожелание к музыкальному вайбу', 'Musical Vibe Note'))}" data-fs-ph="${esc(tx('Как именно отразить эту музыку в образе или первой сцене...', 'How this music should color the character or opening scene...'))}">${NMF_ICONS.expandField}</button>
+                    <button type="button" class="nmf-label-fs-btn" data-act="open-fs-field" data-fs-kind="musicLab" data-fs-field="extraNotes" data-fs-title="${esc(tx('Пожелание к музыкальному вайбу', 'Musical Vibe Note'))}" data-fs-ph="${esc(tx('Как именно отразить эту песню в образе или первой сцене...', 'How this song should color the character or opening scene...'))}">${NMF_ICONS.expandField}</button>
                 </div>
-                <textarea class="nmf-textarea" style="min-height:54px" data-music-lab="extraNotes" placeholder="${esc(tx('По желанию уточните, как музыка должна повлиять на характер или первую сцену...', 'Optionally note how the music should shape their demeanor or opening scene...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(ml.extraNotes || '')}</textarea>
+                <textarea class="nmf-textarea" style="min-height:54px" data-music-lab="extraNotes" placeholder="${esc(tx('По желанию уточните, как смысл песни должен повлиять на характер или первую сцену...', 'Optionally note how the song meaning should shape their demeanor or opening scene...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(ml.extraNotes || '')}</textarea>
             </div>
 
             <div style="display:flex;flex-direction:column;gap:7px">
                 ${selectedTarget?.source !== 'tavern' ? `
                 <button type="button" class="nmf-btn-secondary" style="width:100%" data-act="attach-music-vibe-quiet" ${state.busy || sess.frozen || !hasTracks || !selectedTarget ? 'disabled' : ''}>
-                    ${NMF_ICONS.musicWave} ${esc(tx('Прикрепить слепок к герою (0 токенов · учтётся при сборке V2)', 'Attach Vibe to Hero (0 tokens · used when building V2)'))}
+                    ${NMF_ICONS.musicWave} ${esc(tx('Прикрепить песню к герою (0 токенов · для Блица, Концепта и V2)', 'Attach Song to Hero (0 tokens · for Blitz, Concept & V2)'))}
                 </button>` : ''}
                 <button type="button" class="nmf-btn-primary" style="width:100%" data-act="build-v2-with-music" ${state.busy || sess.frozen || !hasTracks || !selectedTarget ? 'disabled' : ''}>
-                    ${NMF_ICONS.spark} ${esc(tx('Собрать / обновить V2-карточку героя под эту музыку', 'Build / Update Hero V2 Card with This Music'))}
+                    ${NMF_ICONS.spark} ${esc(tx('Собрать / обновить V2-карточку героя под эту песню', 'Build / Update Hero V2 Card with This Song'))}
                 </button>
             </div>
         </div>` : `
         <div class="nmf-sub-group">
             <div class="nmf-seg-bar">
                 <button type="button" class="nmf-seg-btn ${ml.useIntake !== false ? 'nmf-active' : ''}" data-act="set-music-use-intake" data-val="1">
-                    ${esc(tx('Музыка + Сюжетная анкета', 'Music + Story Questionnaire'))}
+                    ${esc(tx('Из Главной Сюжетной анкеты', 'With Main Story Questionnaire'))}
                 </button>
                 <button type="button" class="nmf-seg-btn ${ml.useIntake === false ? 'nmf-active' : ''}" data-act="set-music-use-intake" data-val="0">
-                    ${esc(tx('Чисто из музыки (без Анкеты)', 'Purely from Music (No Questionnaire)'))}
+                    ${esc(tx('Без анкеты (чисто по песне)', 'No Questionnaire (Song Only)'))}
                 </button>
+            </div>
+            <div style="font-size:11px;color:var(--nmf-text-muted)">
+                ${esc(ml.useIntake !== false
+                    ? tx('Данные берутся из Главной Сюжетной анкеты сессии на стартовом экране (Анкета Гачи изолирована).', 'Pulls gender, role & tropes from the Main Session Story Questionnaire (Gacha Questionnaire isolated).')
+                    : tx('Карточка создаётся на 100% из смысла песни и вашей заметки ниже без участия анкет.', 'Builds 100% from the song meaning and your note below without any questionnaire.'))}
             </div>
 
             <div class="nmf-field">
                 <div class="nmf-label">
                     <span>${esc(tx('Штрих от себя: сеттинг, роль или деталь (необязательно)', 'Optional Hint: Setting, Role or Detail'))}</span>
-                    <button type="button" class="nmf-label-fs-btn" data-act="open-fs-field" data-fs-kind="musicLab" data-fs-field="extraNotes" data-fs-title="${esc(tx('Заметка к созданию из музыки', 'Music Creation Note'))}" data-fs-ph="${esc(tx('Любая деталь по желанию или оставьте пустым для полной свободы ИИ...', 'Any optional detail, or leave blank for pure musical inspiration...'))}">${NMF_ICONS.expandField}</button>
+                    <button type="button" class="nmf-label-fs-btn" data-act="open-fs-field" data-fs-kind="musicLab" data-fs-field="extraNotes" data-fs-title="${esc(tx('Заметка к созданию из песни', 'Song Creation Note'))}" data-fs-ph="${esc(tx('Любая деталь по желанию или оставьте пустым для полной свободы ИИ...', 'Any optional detail, or leave blank for pure musical inspiration...'))}">${NMF_ICONS.expandField}</button>
                 </div>
-                <textarea class="nmf-textarea" style="min-height:58px" data-music-lab="extraNotes" placeholder="${esc(tx('Оставьте пустым, чтобы ИИ сам родил героя из вайба трека, или добавьте пару штрихов...', 'Leave blank for AI to birth a hero purely from the music vibe, or add a hint...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(ml.extraNotes || '')}</textarea>
+                <textarea class="nmf-textarea" style="min-height:58px" data-music-lab="extraNotes" placeholder="${esc(tx('Оставьте пустым, чтобы ИИ сам создал героя из смысла песни, или добавьте пару штрихов...', 'Leave blank for AI to create a hero from the song meaning, or add a hint...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(ml.extraNotes || '')}</textarea>
             </div>
 
             <details class="nmf-spoiler">
@@ -1055,8 +1169,123 @@ export function renderMusicLabTabHtml({
             </details>
 
             <button type="button" class="nmf-btn-primary" style="width:100%" data-act="create-card-from-music" ${state.busy || sess.frozen || !hasTracks ? 'disabled' : ''}>
-                ${NMF_ICONS.spark} ${esc(tx('Создать карточку героя из музыки', 'Forge Character Card from Music'))}
+                ${NMF_ICONS.spark} ${esc(tx('Создать карточку героя из смысла песни', 'Forge Character Card from Song Meaning'))}
             </button>
+        </div>`}
+    </div>`;
+}
+
+export function renderMusicLabTabHtml({
+    sess,
+    cfg,
+    state,
+    esc,
+    renderStudioRoomBar,
+    rosterChars = [],
+}) {
+    const ml = sess.musicLab || { tracks: [], extraNotes: '', linkedCandidateRef: '__none__' };
+    const savedVibes = Array.isArray(cfg.savedAudioVibes) ? cfg.savedAudioVibes : [];
+    const hasDeskData = Boolean(
+        (Array.isArray(ml.tracks) && ml.tracks.length > 0)
+        || String(ml.extraNotes || '').trim()
+        || (ml.linkedCandidateRef && ml.linkedCandidateRef !== '__none__'),
+    );
+    const rightHtml = `<div style="display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;align-items:center">
+        ${hasDeskData ? `<button type="button" class="nmf-chip" data-act="clear-music-desk" ${state.busy || sess.frozen ? 'disabled' : ''}>${NMF_ICONS.trash} <span>${esc(tx('Очистить стол', 'Clear Desk'))}</span></button>` : ''}
+        <button type="button" class="nmf-chip" data-act="open-music-collection">${NMF_ICONS.vault} <span>${esc(tx(`Хранилище музыки (${savedVibes.length})`, `Music Vault (${savedVibes.length})`))}</span></button>
+        ${renderLabHelpBtn(cfg, esc, 'music_vibe_guide')}
+    </div>`;
+    return `
+    ${renderStudioRoomBar('Музыка и смысл песни', 'Music & Song Meaning', rightHtml)}
+    ${renderMusicLabBodyHtml({ sess, cfg, state, esc, rosterChars })}`;
+}
+
+export function renderMusicVaultCollectionHtml({
+    sess,
+    cfg,
+    state,
+    esc,
+    rosterChars = [],
+}) {
+    const savedVibes = Array.isArray(cfg.savedAudioVibes) ? cfg.savedAudioVibes : [];
+    const pinnedVibe = sess?.pinnedMusicVibe?.text ? sess.pinnedMusicVibe : null;
+    const targets = listMusicSelectableTargets(sess, cfg.savedVault || [], rosterChars).filter((t) => t.source !== 'tavern');
+    const attachMap = state.musicAttachTargetMap || {};
+
+    return `
+    <div style="display:flex;flex-direction:column;gap:10px">
+        <div class="nmf-panel" style="display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 12px">
+            <div style="display:inline-flex;align-items:center;gap:7px">
+                <span style="color:var(--nmf-accent);display:inline-flex">${NMF_ICONS.musicWave}</span>
+                <span style="font-family:var(--nmf-font-title);font-size:14px;font-weight:700">${esc(tx(`Хранилище музыки (${savedVibes.length})`, `Music Vault (${savedVibes.length})`))}</span>
+                ${renderLabHelpBtn(cfg, esc, 'music_vibe_guide')}
+            </div>
+            <button type="button" class="nmf-btn-primary" style="min-height:32px;padding:0 12px;font-size:11.5px" data-act="trigger-music-vault-upload" ${state.busy ? 'disabled' : ''}>
+                ${NMF_ICONS.upload} ${esc(tx('+ Загрузить песню', '+ Upload Song'))}
+            </button>
+        </div>
+
+        ${renderLabPinnedMusicBar({ sess, state, esc })}
+
+        ${savedVibes.length === 0 ? `
+        <div class="nmf-panel" style="align-items:center;text-align:center;padding:28px 16px;border-style:dashed">
+            <span style="color:var(--nmf-accent)">${NMF_ICONS.musicWave}</span>
+            <div style="font-family:var(--nmf-font-title);font-size:16px;font-weight:700">${esc(tx('В Хранилище музыки пока пусто', 'Music Vault Is Empty'))}</div>
+            <div style="font-size:12px;color:var(--nmf-text-muted);max-width:360px;line-height:1.45">
+                ${esc(tx('Загрузите любую композицию — ИИ расскажет, о чём поётся в песне и какой у неё истинный смысл, а трек сохранится здесь со встроенным аудиоплеером.', 'Upload any track — AI explains what the song is truly singing about, and your track stays here with a built-in player.'))}
+            </div>
+            <button type="button" class="nmf-btn-primary" style="margin-top:6px" data-act="trigger-music-vault-upload" ${state.busy ? 'disabled' : ''}>
+                ${NMF_ICONS.upload} ${esc(tx('Загрузить первую композицию', 'Upload First Song'))}
+            </button>
+        </div>` : `
+        <div style="display:flex;flex-direction:column;gap:9px">
+            ${savedVibes.map((sv, sIdx) => {
+                const isEditing = state.editingVibeId === sv.id;
+                const isPinned = Boolean(pinnedVibe && (pinnedVibe.id === sv.id || (pinnedVibe.title === sv.title && pinnedVibe.text === sv.vibeText)));
+                const playerHtml = renderLabAudioPlayer(esc, sv);
+                const pickedRef = attachMap[sv.id] || '';
+                return `
+                <div class="nmf-vibe-card" style="${isPinned ? 'border-color:var(--nmf-accent)' : ''}">
+                    <div class="nmf-vibe-head">
+                        <div style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1">
+                            <span class="nmf-vibe-title">${esc(sv.title || tx('Трек', 'Track'))}</span>
+                            ${isPinned ? `<span style="font-family:var(--nmf-font-mono);font-size:9px;padding:2px 5px;border-radius:4px;border:1px solid var(--nmf-accent);color:var(--nmf-accent);flex-shrink:0">${esc(tx('ЗАКРЕПЛЕНА', 'PINNED'))}</span>` : ''}
+                        </div>
+                        <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;flex-wrap:wrap">
+                            <button type="button" class="nmf-chip ${isPinned ? 'nmf-on' : ''}" style="height:25px;padding:0 8px;font-size:10.5px" data-act="pin-vault-music" data-idx="${sIdx}" title="${esc(tx('Закрепить на сессию (кочует в Блиц, Концепт-арт и V2)', 'Pin to session (flows into Blitz, Concept Art & V2)'))}">
+                                ${NMF_ICONS.pin} <span>${esc(isPinned ? tx('Открепить', 'Unpin') : tx('Закрепить', 'Pin'))}</span>
+                            </button>
+                            <button type="button" class="nmf-chip" style="height:25px;padding:0 7px;font-size:10.5px" data-act="use-vault-music-in-photo" data-idx="${sIdx}" title="${esc(tx('Открыть в «Образ по арту и музыке»', 'Use in Image & Music Lab'))}">
+                                ${NMF_ICONS.camera} <span>${esc(tx('К образу', 'To Image'))}</span>
+                            </button>
+                            <button type="button" class="nmf-icon-btn nmf-sq" style="width:25px;height:25px" data-act="toggle-edit-vault-music" data-id="${esc(sv.id)}" title="${esc(tx('Редактировать название и смысл', 'Edit title & meaning'))}">
+                                ${NMF_ICONS.editSmall}
+                            </button>
+                            <button type="button" class="nmf-icon-btn nmf-sq" style="width:25px;height:25px" data-act="del-saved-vibe-lib" data-idx="${sIdx}" title="${esc(tx('Удалить композицию из Хранилища', 'Delete from Music Vault'))}">
+                                ${NMF_ICONS.trash}
+                            </button>
+                        </div>
+                    </div>
+                    ${playerHtml}
+                    ${isEditing ? `
+                    <div style="display:flex;flex-direction:column;gap:5px">
+                        <input type="text" class="nmf-input" data-vault-music-title="${sIdx}" value="${esc(sv.title || '')}" placeholder="${esc(tx('Название композиции...', 'Song title...'))}"/>
+                        <textarea class="nmf-textarea" style="min-height:90px;font-size:12px" data-vault-music-text="${sIdx}">${esc(sv.vibeText || '')}</textarea>
+                    </div>` : `
+                    <div style="font-size:12px;line-height:1.48;color:var(--nmf-text);white-space:pre-wrap">${esc(sv.vibeText || '')}</div>`}
+
+                    ${targets.length > 0 ? `
+                    <div style="display:flex;gap:5px;align-items:center;padding-top:6px;border-top:1px dashed var(--nmf-border);flex-wrap:wrap">
+                        <select class="nmf-select" style="flex:1;min-width:150px;height:30px;font-size:11px;padding:0 8px" data-vault-music-target="${esc(sv.id)}">
+                            <option value="">${esc(tx('— Привязать к герою в Хранилище / сессии —', '— Attach to a hero in Vault / session —'))}</option>
+                            ${targets.map((t) => `<option value="${esc(t.ref)}" ${pickedRef === t.ref ? 'selected' : ''}>[${esc(isEn() ? t.badgeEn : t.badge)}] ${esc(t.name)}${t.entity?.musicVibe?.text ? ` · ●` : ''}</option>`).join('')}
+                        </select>
+                        <button type="button" class="nmf-btn-secondary" style="min-height:30px;padding:0 10px;font-size:11px" data-act="attach-vault-music-to-hero" data-idx="${sIdx}" data-vid="${esc(sv.id)}">
+                            ${esc(tx('Прикрепить (0 ток.)', 'Attach (0 tok.)'))}
+                        </button>
+                    </div>` : ''}
+                </div>`;
+            }).join('')}
         </div>`}
     </div>`;
 }

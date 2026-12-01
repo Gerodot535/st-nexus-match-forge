@@ -1,7 +1,7 @@
 // 8 Character, World & RPG Card Formats synthesized from ST / Chub / JanitorAI / GM-Authoring guides
 // Note (NMF-017): World Sandbox and RPG GM Engine are structured content templates packaged inside standard Character Card V2 (chara_card_v2).
-import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
-import { normalizeUserTagLibrary } from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
+import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
+import { normalizeUserTagLibrary } from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
 
 export const SETTINGS_SCHEMA_VERSION = 9;
 export const VALID_REASONING_EFFORTS = Object.freeze(['auto', 'min', 'low', 'medium', 'high', 'max']);
@@ -394,7 +394,7 @@ export const CARD_SLOT_DEFS = Object.freeze([
     { id: 'swipe', label: 'Свайпы' },
     { id: 'gacha', label: 'Гача' },
     { id: 'blitz', label: 'Блиц' },
-    { id: 'photo', label: 'По фото' },
+    { id: 'photo', label: 'Образ' },
     { id: 'concept', label: 'Концепт' },
     { id: 'architect', label: 'Генератор' },
     { id: 'manual', label: 'Ручной' },
@@ -1505,6 +1505,7 @@ export function normalizeStyleProfiles(rawList) {
             greetingCustomRules: String(item.greetingCustomRules ?? ''),
             antiSlopEnabled: item.antiSlopEnabled !== false,
             antiSlopRules: item.antiSlopRules !== undefined ? upgradeLegacyAntiSlopRules(item.antiSlopRules) : getDefaultAntiSlopPreset(),
+            counterUnit: item.counterUnit === 'chars' ? 'chars' : 'tokens',
             updatedAt: Number.isFinite(Number(item.updatedAt)) ? Number(item.updatedAt) : Date.now(),
         });
     }
@@ -1553,6 +1554,7 @@ export function extractStyleProfileFromIntake(intake = {}, name = 'Мой про
         greetingCustomRules: String(safe.greetingCustomRules ?? ''),
         antiSlopEnabled: safe.antiSlopEnabled !== false,
         antiSlopRules: safe.antiSlopRules !== undefined ? String(safe.antiSlopRules ?? '') : getDefaultAntiSlopPreset(),
+        counterUnit: safeCfg?.counterUnit === 'chars' ? 'chars' : 'tokens',
         updatedAt: Date.now(),
     }])[0];
 }
@@ -1579,6 +1581,9 @@ export function applyStyleProfileToIntake(intake = {}, profile = null, cfg = nul
         }
         if (profile.presetCorrectionPrompt !== null && profile.presetCorrectionPrompt !== undefined) {
             safeCfg.presetCorrectionPrompt = String(profile.presetCorrectionPrompt);
+        }
+        if (profile.counterUnit === 'chars' || profile.counterUnit === 'tokens') {
+            safeCfg.counterUnit = profile.counterUnit;
         }
     }
 
@@ -2071,10 +2076,17 @@ export function normalizeAttachedMusicVibe(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     const text = String(raw.text ?? raw.vibeText ?? '').trim();
     if (!text) return null;
-    return {
+    const out = {
+        id: String(raw.id || '').trim().slice(0, 80),
         title: String(raw.title ?? raw.trackTitle ?? '').trim().slice(0, 120),
-        text: text.slice(0, 2400),
+        text: text.slice(0, 2800),
+        audioUrl: String(raw.audioUrl || '').trim().slice(0, 420),
+        audioMediaId: String(raw.audioMediaId || '').trim().slice(0, 90),
     };
+    if (!out.id) delete out.id;
+    if (!out.audioUrl) delete out.audioUrl;
+    if (!out.audioMediaId) delete out.audioMediaId;
+    return out;
 }
 
 export function normalizeSavedAudioVibesList(rawList) {
@@ -2085,12 +2097,17 @@ export function normalizeSavedAudioVibesList(rawList) {
             if (!it || typeof it !== 'object') return null;
             const vibeText = String(it.vibeText ?? it.text ?? '').trim();
             if (!vibeText) return null;
-            return {
+            const entry = {
                 id: String(it.id || `avibe_${Date.now().toString(36)}_${idx}`),
                 title: String(it.title ?? it.trackTitle ?? `Трек #${idx + 1}`).trim().slice(0, 120) || `Трек #${idx + 1}`,
-                vibeText: vibeText.slice(0, 2400),
+                vibeText: vibeText.slice(0, 2800),
+                audioUrl: String(it.audioUrl || '').trim().slice(0, 420),
+                audioMediaId: String(it.audioMediaId || '').trim().slice(0, 90),
                 createdAt: Number.isFinite(Number(it.createdAt)) ? Number(it.createdAt) : Date.now(),
             };
+            if (!entry.audioUrl) delete entry.audioUrl;
+            if (!entry.audioMediaId) delete entry.audioMediaId;
+            return entry;
         })
         .filter(Boolean);
 }
@@ -2107,7 +2124,9 @@ export function createDefaultMusicLabState() {
 
 export function createDefaultPhotoLabState() {
     return {
+        subTab: 'photo', // 'photo' | 'music'
         photo: { avatarId: '', avatarDataUrl: '', originalAvatarId: '' },
+        attachedMusic: null,
         useIntake: false,
         charName: '',
         roleVibeHint: '',
@@ -2275,6 +2294,7 @@ export function createDefaultSession(index = 1) {
         photoLab: createDefaultPhotoLabState(),
         conceptLab: createDefaultConceptLabState(),
         musicLab: createDefaultMusicLabState(),
+        pinnedMusicVibe: null,
         architect: {
             subMode: 'idea',
             useIntake: true,
@@ -2800,6 +2820,7 @@ export function normalizeSession(rawSession, index = 1) {
         }).filter(Boolean)
         : [];
     const photoLab = {
+        subTab: rawPhotoLab.subTab === 'music' ? 'music' : 'photo',
         photo: {
             avatarId: String(rawPhotoEnt.avatarId ?? ''),
             avatarDataUrl: typeof rawPhotoEnt.avatarDataUrl === 'string' && rawPhotoEnt.avatarDataUrl.startsWith('data:')
@@ -2807,6 +2828,7 @@ export function normalizeSession(rawSession, index = 1) {
                 : '',
             originalAvatarId: String(rawPhotoEnt.originalAvatarId ?? ''),
         },
+        attachedMusic: normalizeAttachedMusicVibe(rawPhotoLab.attachedMusic),
         useIntake: Boolean(rawPhotoLab.useIntake),
         charName: String(rawPhotoLab.charName ?? ''),
         roleVibeHint: String(rawPhotoLab.roleVibeHint ?? ''),
@@ -3066,6 +3088,7 @@ export function normalizeSession(rawSession, index = 1) {
         photoLab,
         conceptLab,
         musicLab,
+        pinnedMusicVibe: normalizeAttachedMusicVibe(rawSession.pinnedMusicVibe),
         architect,
         rework,
         cardSlots,
@@ -3108,6 +3131,8 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
             enableStreaming: false,
             overrideReasoningEffort: true,
             reasoningEffort: 'auto',
+            counterUnit: 'tokens',
+            showHelpButtons: true,
             presetCorrectionPrompt: DEFAULT_PRESET_CORRECTION_PROMPT,
             imageSource: 'auto',
             imageProfileId: '',
@@ -3224,6 +3249,8 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
         enableStreaming: Boolean(rawCfg.enableStreaming),
         overrideReasoningEffort: rawCfg.overrideReasoningEffort !== false,
         reasoningEffort: VALID_REASONING_EFFORTS.includes(rawCfg.reasoningEffort) ? rawCfg.reasoningEffort : 'auto',
+        counterUnit: rawCfg.counterUnit === 'chars' ? 'chars' : 'tokens',
+        showHelpButtons: rawCfg.showHelpButtons !== false,
         presetCorrectionPrompt: rawCfg.presetCorrectionPrompt !== undefined && rawCfg.presetCorrectionPrompt !== null
             ? ((String(rawCfg.presetCorrectionPrompt).includes('Think using the user preset parameters')
                 || String(rawCfg.presetCorrectionPrompt).trim() === LEGACY_PRESET_CORRECTION_PROMPT_V1.trim())
@@ -3697,7 +3724,14 @@ export function buildFullCardRequest(session, extraBrief = '', mode = 'prefill_u
         : summarizeIntakeBlock(session, { modeContext, purpose: 'full' });
     const cardLangSpec = resolveCardLanguageSpec(effectiveIntake);
     const pMode = effectiveIntake.playerNameMode || 'macro';
-    const safeBrief = shieldPromptMacrosByPlayerMode(extraBrief, pMode);
+    const pinnedVibeForCard = (!String(extraBrief || '').includes('MUSICAL VIBE'))
+        ? normalizeAttachedMusicVibe(session?.pinnedMusicVibe)
+        : null;
+    const combinedExtraBrief = [
+        String(extraBrief || '').trim(),
+        pinnedVibeForCard ? formatMusicVibePromptBlock(pinnedVibeForCard) : '',
+    ].filter(Boolean).join('\n\n');
+    const safeBrief = shieldPromptMacrosByPlayerMode(combinedExtraBrief, pMode);
     const greetStyleBlock = buildGreetingStyleDirective(effectiveIntake);
     const greetLangCountBlock = buildGreetingLanguagesAndCountDirective(effectiveIntake);
     const altCnt = effectiveIntake.altGreetingsCount !== undefined
@@ -4134,9 +4168,13 @@ export function buildBlitzQuestionsRequest(session, singleIndexToReplace = -1, m
     const linkedConceptInsp = (seedEntity && seedHit?.source !== 'concept' && seedHit?.ref)
         ? buildConceptInspirationBlock(session, seedHit.ref)
         : '';
+    const blitzPinnedVibe = (!seedEntity?.musicVibe?.text)
+        ? normalizeAttachedMusicVibe(session?.pinnedMusicVibe)
+        : null;
     const fullSeedAndConceptBlock = [
         seedCharacterBlock,
         linkedConceptInsp ? `\n${shieldMacrosForPrompt(linkedConceptInsp)}` : '',
+        blitzPinnedVibe ? `\n${shieldMacrosForPrompt(formatMusicVibePromptBlock(blitzPinnedVibe))}` : '',
     ].filter(Boolean).join('\n');
 
     const naturalQuestionToneRule = [
@@ -5168,15 +5206,29 @@ export function parseCardTranslationResponse(raw, sourceCard = {}, targetLangLab
  * Builds a pure, game-telemetry-free character brief from a Swipe Match or Gacha Collection item
  * so stars, rarity, match %, and word counters NEVER leak into SillyTavern Character Card V2 fields.
  */
+export function resolveEffectiveMusicVibe(session, entity = null) {
+    if (entity?.musicVibe?.text) return normalizeAttachedMusicVibe(entity.musicVibe);
+    if (session?.pinnedMusicVibe?.text) return normalizeAttachedMusicVibe(session.pinnedMusicVibe);
+    return null;
+}
+
+export function formatMusicVibePromptBlock(vibe) {
+    const clean = normalizeAttachedMusicVibe(vibe);
+    if (!clean?.text) return '';
+    return [
+        `[ATTACHED MUSICAL VIBE & SONG MEANING INSPIRATION — WEAVE EMOTIONAL SUBTEXT NATURALLY, NEVER QUOTE LYRICS]`,
+        clean.title
+            ? `Song Reference Label: ${sanitizeCardMetaPollution(clean.title)} (IMPORTANT: NEVER interpret the filename/title literally as a job or cliché — draw ONLY from the song's true emotional meaning, subtext, relationship tension, and sonic atmosphere described below!)`
+            : '',
+        String(clean.text).trim(),
+    ].filter(Boolean).join('\n');
+}
+
 export function buildCleanBriefFromEntity(entity) {
     if (!entity || typeof entity !== 'object') return '';
     // Unified Concept Art Vault Entry (Base Hero + Concept Captions)
     const musicVibeBlock = entity.musicVibe?.text
-        ? [
-            `\n[ATTACHED MUSICAL VIBE INSPIRATION — WEAVE ATMOSPHERE NATURALLY, NEVER QUOTE LYRICS]`,
-            entity.musicVibe.title ? `Track Reference Label: ${sanitizeCardMetaPollution(entity.musicVibe.title)}` : '',
-            String(entity.musicVibe.text).trim(),
-        ].filter(Boolean).join('\n')
+        ? `\n${formatMusicVibePromptBlock(entity.musicVibe)}`
         : '';
     if (entity.singleSheet || Array.isArray(entity.seriesFrames)) {
         const masterCap = String(entity.singleSheet?.masterCaption || '').trim();
@@ -5762,6 +5814,7 @@ export function buildPhotoToCardRequest(session, mode = 'prefill_user_msg', { cu
     const charNameHint = String(pl.charName || '').trim();
     const roleHint = String(pl.roleVibeHint || '').trim();
     const extraNotes = String(pl.extraNotes || '').trim();
+    const photoMusicVibe = normalizeAttachedMusicVibe(pl.attachedMusic) || normalizeAttachedMusicVibe(session?.pinnedMusicVibe);
 
     const visionBriefLines = [
         `[VISION CHARACTER / WORLD SYNTHESIS FROM ATTACHED ARTWORK — MANDATORY]`,
@@ -5771,6 +5824,7 @@ export function buildPhotoToCardRequest(session, mode = 'prefill_user_msg', { cu
         charNameHint ? `- Requested Name: ${charNameHint}` : `- Invent a memorable, fitting name matching the visual design and setting.`,
         roleHint ? `- Requested Role / Archetype / Dynamic with Player: ${roleHint}` : '',
         extraNotes ? `- Additional User Parameters & Wishes: ${extraNotes}` : '',
+        photoMusicVibe ? `\n${formatMusicVibePromptBlock(photoMusicVibe)}` : '',
     ].filter(Boolean).join('\n');
 
     return buildFullCardRequest(session, visionBriefLines, mode, {
@@ -5996,9 +6050,13 @@ export function buildConceptSinglePlanRequest(
         buildUserAntiSlopDirective(session?.intake),
     ].filter(Boolean).join('\n');
 
+    const conceptPinnedVibe = (!seedEntity?.musicVibe?.text)
+        ? normalizeAttachedMusicVibe(session?.pinnedMusicVibe)
+        : null;
     const userInput = [
         `[SUBJECT BASELINE]`,
         subjectBrief || 'Original subject.',
+        conceptPinnedVibe ? `\n${formatMusicVibePromptBlock(conceptPinnedVibe)}` : '',
         existingSeriesSummary ? `\n[EXISTING CONCEPT SERIES FRAMES IN THIS ALBUM]\n${existingSeriesSummary}` : '',
         themeHint ? `\n[USER THEME & DESIRED DETAILS ON THE CONCEPT SHEET]\n${themeHint}` : '',
     ].filter(Boolean).join('\n');
@@ -6079,10 +6137,17 @@ export function buildConceptSeriesQuestionsRequest(session, seedEntity = null, s
         buildUserAntiSlopDirective(session?.intake),
     ].filter(Boolean).join('\n');
 
+    const conceptQuizPinnedVibe = (!seedEntity?.musicVibe?.text)
+        ? normalizeAttachedMusicVibe(session?.pinnedMusicVibe)
+        : null;
+    const conceptQuizVibeLine = conceptQuizPinnedVibe
+        ? `\n${formatMusicVibePromptBlock(conceptQuizPinnedVibe)}\n`
+        : '';
+
     if (mode === 'json_schema') {
         return {
             system: shieldMacrosForPrompt(`${coreGuide}\n${withChoices ? 'Provide 3 concise clickable ideas per question.' : 'Keep options [].'}\nOutput ONLY valid JSON: {"questions":[{"question":"","options":[]}]}`),
-            user: shieldMacrosForPrompt(`[SUBJECT]\n${subjectBrief}\n${themeBrief ? `[SERIES THEME]: ${themeBrief}\n` : ''}${existingList}`),
+            user: shieldMacrosForPrompt(`[SUBJECT]\n${subjectBrief}\n${conceptQuizVibeLine}${themeBrief ? `[SERIES THEME]: ${themeBrief}\n` : ''}${existingList}`),
             jsonSchema: BLITZ_QUESTIONS_JSON_SCHEMA,
         };
     }
@@ -6094,6 +6159,7 @@ export function buildConceptSeriesQuestionsRequest(session, seedEntity = null, s
             coreGuide,
             withChoices ? `For each question, include 3 vivid clickable option ideas separated by " | ".` : ``,
             `[SUBJECT]\n${subjectBrief}`,
+            conceptQuizVibeLine,
             themeBrief ? `[SERIES THEME]: ${themeBrief}` : ``,
             existingList,
             ``,
@@ -6191,9 +6257,13 @@ export function buildConceptSeriesPlanRequest(
         buildUserAntiSlopDirective(session?.intake),
     ].filter(Boolean).join('\n');
 
+    const seriesPinnedVibe = (!seedEntity?.musicVibe?.text)
+        ? normalizeAttachedMusicVibe(session?.pinnedMusicVibe)
+        : null;
     const userInput = [
         `[SUBJECT BASELINE]`,
         subjectBrief || 'Original subject.',
+        seriesPinnedVibe ? `\n${formatMusicVibePromptBlock(seriesPinnedVibe)}` : '',
         priorSheetCap ? `\n${priorSheetCap}` : '',
         priorFramesBlock ? `\n[ALREADY CREATED SERIES FRAMES — DO NOT REPEAT THESE]\n${priorFramesBlock}` : '',
         themeBrief ? `\n[${isAppend ? 'NEW ADDITION WISHES' : 'SERIES THEME & WISHES'}]\n${themeBrief}` : '',
@@ -6458,12 +6528,13 @@ const AUDIO_VIBE_JSON_SCHEMA = Object.freeze({
     value: {
         type: 'object',
         properties: {
+            song_meaning: { type: 'string' },
             rhythm_and_tempo: { type: 'string' },
             sonic_palette: { type: 'string' },
             emotional_arc: { type: 'string' },
             dramatic_energy: { type: 'string' },
         },
-        required: ['rhythm_and_tempo', 'sonic_palette', 'emotional_arc', 'dramatic_energy'],
+        required: ['song_meaning', 'rhythm_and_tempo', 'sonic_palette', 'emotional_arc', 'dramatic_energy'],
         additionalProperties: false,
     },
 });
@@ -6474,20 +6545,24 @@ export function buildAudioVibeExtractionRequest(session, trackLabel = '', mode =
     const antiSlopBlock = buildUserAntiSlopDirective(it);
 
     const coreRules = [
-        `You are an acoustic and cinematic mood analyst for character & world creation.`,
-        `Listen carefully to the attached audio file ONCE and extract a pure, reusable Musical Vibe Snapshot in ${outLang}.`,
-        `STRICT ANTI-LYRICS & COPYRIGHT HYGIENE LAW:`,
-        `- NEVER transcribe, quote, translate, paraphrase, or summarize any sung or spoken words/lyrics from the audio.`,
-        `- NEVER name real-world singers, bands, composers, albums, or song titles.`,
-        `- If vocals are present, describe ONLY vocal timbre, breath, cadence, register, and emotional delivery as a pure instrument, with zero lyrics.`,
-        `- Do NOT invent a specific plot, profession, or fixed setting — describe ONLY the musical rhythm, acoustic texture, emotional tension, movement, and dramatic temperament so it can inspire any character or scene.`,
+        `You are an insightful music & lyrical subtext analyst for character & world creation.`,
+        `Listen carefully to the attached audio file ONCE and extract a rich, reusable Song Meaning & Musical Vibe Snapshot in ${outLang}.`,
+        `1. TRUE SONG MEANING & SUBTEXT (MOST IMPORTANT):`,
+        `- Clearly explain in your own expressive words WHAT THE SONG IS ACTUALLY SINGING ABOUT — its true emotional story, psychological subtext, hidden metaphor, and human/relationship drama!`,
+        `- NEVER fall for literal surface words or hooks! If the vocals use a figurative metaphor (for example, comparing passionate pursuit or obsessive devotion to photographers/flashing lights, royalty, monsters, fire, etc.), unpack the REAL emotional truth behind the metaphor (obsession, longing, bittersweet glamour, devotion, heartbreak, defiance) rather than turning a figure of speech into a literal job or cliché!`,
+        `- If the track is purely instrumental without vocals, note that it is instrumental and describe the inner story and emotional scene its melody conveys.`,
+        `2. COPYRIGHT & VERBATIM HYGIENE:`,
+        `- NEVER transcribe, quote, or copy verbatim song lyrics word-for-word from the audio.`,
+        `- NEVER name real-world singers, bands, composers, or album titles.`,
+        `3. SOUND & VOCAL DELIVERY:`,
+        `- Also capture the vocal delivery (if present), contrast between sections (e.g. quiet piano vs explosive chorus), rhythm, instrumentation, and dramatic energy.`,
         antiSlopBlock,
     ].filter(Boolean).join('\n');
 
     if (mode === 'json_schema') {
         return {
-            system: `${coreRules}\nOutput ONLY valid JSON: {"rhythm_and_tempo":"","sonic_palette":"","emotional_arc":"","dramatic_energy":""}`,
-            user: `Analyze the attached audio track and capture its pure musical vibe snapshot in ${outLang} (strictly zero lyrics).`,
+            system: `${coreRules}\nOutput ONLY valid JSON: {"song_meaning":"","rhythm_and_tempo":"","sonic_palette":"","emotional_arc":"","dramatic_energy":""}`,
+            user: `Analyze the attached audio track in ${outLang}: explain what the song is truly singing about (its deeper meaning, metaphor, and emotional story — NEVER transcribe, quote verbatim lyrics) plus its soundscape and energy.`,
             jsonSchema: AUDIO_VIBE_JSON_SCHEMA,
         };
     }
@@ -6495,15 +6570,16 @@ export function buildAudioVibeExtractionRequest(session, trackLabel = '', mode =
     return {
         system: '',
         user: [
-            `[NEXUSMATCH FORGE // ONE-TIME AUDIO VIBE SNAPSHOT]`,
+            `[NEXUSMATCH FORGE // ONE-TIME SONG MEANING & AUDIO VIBE SNAPSHOT]`,
             coreRules,
             ``,
             `Write the snapshot strictly in ${outLang} using these exact tags:`,
             `[[NMF_VIBE]]`,
-            `[[NMF_V_RHYTHM]]Tempo, pulse, rhythm, and physical sense of movement[[/NMF_V_RHYTHM]]`,
-            `[[NMF_V_SONIC]]Instrumentation, timbres, acoustic space, and vocal tone (if any, strictly zero lyrics!)[[/NMF_V_SONIC]]`,
-            `[[NMF_V_EMOTION]]Emotional tension, mood contrasts, and inner atmosphere[[/NMF_V_EMOTION]]`,
-            `[[NMF_V_ENERGY]]Dramatic temperament, pacing, and presence inspired by this sound[[/NMF_V_ENERGY]]`,
+            `[[NMF_V_MEANING]]What the song is truly singing about: its real emotional story, psychological subtext, relationship tension, and true meaning behind any metaphors (in your own words, zero verbatim quotes)[[/NMF_V_MEANING]]`,
+            `[[NMF_V_RHYTHM]]Tempo, pulse, rhythm, and section contrasts[[/NMF_V_RHYTHM]]`,
+            `[[NMF_V_SONIC]]Instrumentation, arrangement, and vocal tone/delivery[[/NMF_V_SONIC]]`,
+            `[[NMF_V_EMOTION]]Emotional tension, mood nuances, and inner atmosphere[[/NMF_V_EMOTION]]`,
+            `[[NMF_V_ENERGY]]Dramatic temperament, character presence, and pacing inspired by this song[[/NMF_V_ENERGY]]`,
             `[[/NMF_VIBE]]`,
         ].join('\n'),
         jsonSchema: null,
@@ -6513,14 +6589,16 @@ export function buildAudioVibeExtractionRequest(session, trackLabel = '', mode =
 export function parseAudioVibeExtractionResponse(rawText, fallbackTitle = 'Трек') {
     const clean = stripReasoning(rawText);
     const block = extractTagBlock(clean, 'NMF_VIBE') || clean;
+    let meaning = extractTagBlock(block, 'NMF_V_MEANING');
     let rhythm = extractTagBlock(block, 'NMF_V_RHYTHM');
     let sonic = extractTagBlock(block, 'NMF_V_SONIC');
     let emotion = extractTagBlock(block, 'NMF_V_EMOTION');
     let energy = extractTagBlock(block, 'NMF_V_ENERGY');
 
-    if (!rhythm && !sonic && !emotion) {
-        const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && (v.rhythm_and_tempo || v.sonic_palette || v.emotional_arc));
+    if (!meaning && !rhythm && !sonic && !emotion) {
+        const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && (v.song_meaning || v.rhythm_and_tempo || v.sonic_palette || v.emotional_arc));
         if (j) {
+            meaning = String(j.song_meaning || '').trim();
             rhythm = String(j.rhythm_and_tempo || '').trim();
             sonic = String(j.sonic_palette || '').trim();
             emotion = String(j.emotional_arc || '').trim();
@@ -6529,10 +6607,11 @@ export function parseAudioVibeExtractionResponse(rawText, fallbackTitle = 'Тр�
     }
 
     const lines = [
+        meaning ? `О чём песня и её смысл: ${meaning}` : '',
         rhythm ? `Ритм и пульс: ${rhythm}` : '',
-        sonic ? `Звучание и тембры: ${sonic}` : '',
+        sonic ? `Звучание и вокал: ${sonic}` : '',
         emotion ? `Настроение и нерв: ${emotion}` : '',
-        energy ? `Пластика и энергия образа: ${energy}` : '',
+        energy ? `Характер и энергия образа: ${energy}` : '',
     ].filter(Boolean);
 
     const finalText = lines.length > 0
@@ -6540,7 +6619,7 @@ export function parseAudioVibeExtractionResponse(rawText, fallbackTitle = 'Тр�
         : sanitizeCardMetaPollution(clean).trim();
 
     if (!finalText || finalText.length < 12) {
-        throw new Error('ИИ не смог считать музыкальный вайб из файла. Проверьте, что выбранная модель поддерживает аудио (например, Gemini).');
+        throw new Error('ИИ не смог считать смысл и вайб трека из файла. Проверьте, что выбранная модель поддерживает аудио (например, Gemini).');
     }
 
     const cleanTitle = String(fallbackTitle || 'Трек')
@@ -6551,7 +6630,7 @@ export function parseAudioVibeExtractionResponse(rawText, fallbackTitle = 'Тр�
     return {
         id: `avibe_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
         title: cleanTitle,
-        vibeText: finalText.slice(0, 2400),
+        vibeText: finalText.slice(0, 2800),
         createdAt: Date.now(),
     };
 }
@@ -6559,7 +6638,7 @@ export function parseAudioVibeExtractionResponse(rawText, fallbackTitle = 'Тр�
 export function composeMusicInspirationBrief({ tracks = [], extraNotes = '', seedEntity = null } = {}) {
     const validTracks = (Array.isArray(tracks) ? tracks : []).filter((t) => String(t?.vibeText || '').trim());
     const tracksBlock = validTracks.map((t, idx) => (
-        `Track #${idx + 1} (${sanitizeCardMetaPollution(t.title || `Track ${idx + 1}`)}):\n${String(t.vibeText).trim()}`
+        `Track #${idx + 1} (${sanitizeCardMetaPollution(t.title || `Track ${idx + 1}`)} — use the true emotional meaning & subtext below, NEVER turn the filename into a literal job/cliché!):\n${String(t.vibeText).trim()}`
     )).join('\n\n');
     const cleanExtra = String(extraNotes || '').trim();
 
@@ -6569,8 +6648,8 @@ export function composeMusicInspirationBrief({ tracks = [], extraNotes = '', see
     }
     if (tracksBlock) {
         parts.push([
-            `[MUSICAL VIBE INSPIRATION — NO LYRICS, WEAVE RHYTHM & ATMOSPHERE ORGANICALLY]`,
-            `Let this sonic mood, tempo, tension, and emotional energy shape the character's temperament, demeanor, pacing, and opening scene (strictly without quoting any song lyrics or naming real musicians):`,
+            `[MUSICAL VIBE & SONG MEANING INSPIRATION — WEAVE SUBTEXT & ATMOSPHERE ORGANICALLY, ZERO LYRIC QUOTES]`,
+            `Let the song's true emotional meaning, relationship subtext, tension, and soundscape shape the character's psychology, demeanor, conflict, and opening scene (strictly without quoting song lyrics or naming real musicians):`,
             tracksBlock,
         ].join('\n'));
     }
@@ -6578,6 +6657,100 @@ export function composeMusicInspirationBrief({ tracks = [], extraNotes = '', see
         parts.push(`Additional User Direction:\n${cleanExtra}`);
     }
     return parts.filter(Boolean).join('\n\n');
+}
+
+const INSERT_PHOTO_GREETING_JSON_SCHEMA = Object.freeze({
+    name: 'nmf_insert_photo_greeting',
+    strict: true,
+    value: {
+        type: 'object',
+        properties: {
+            updated_greeting: { type: 'string' },
+        },
+        required: ['updated_greeting'],
+        additionalProperties: false,
+    },
+});
+
+export function buildInsertPhotoIntoGreetingRequest({
+    greetingText = '',
+    persistedImgTag = '',
+    placementMode = 'weave', // 'weave' | 'rebuild_around_photo'
+    charName = '',
+    userNote = '',
+    intake = {},
+    mode = 'prefill_user_msg',
+} = {}) {
+    const pMode = intake?.playerNameMode || 'macro';
+    const fmLangLabel = resolveFirstMessageLanguageLabel(intake);
+    const greetWords = resolveGreetingTarget(intake);
+    const cleanNote = String(userNote || '').trim();
+    const isRebuild = placementMode === 'rebuild_around_photo';
+
+    const coreRules = [
+        `You are an Opening Scene Visual Editor for SillyTavern.`,
+        `You are given a pre-saved disk image HTML tag that renders an already-created illustration instantly from disk:`,
+        `EXACT IMAGE TAG TO INSERT ONCE:\n${persistedImgTag}`,
+        `CRITICAL TAG INTEGRITY RULES:`,
+        `- Insert the EXACT <img ...> tag character-for-character ONCE on its own clean paragraph line where the visual moment hits best.`,
+        `- NEVER alter its src="..." path or data-iig-instruction attribute, NEVER invent extra image tags, and NEVER wrap the output in markdown code fences.`,
+        isRebuild
+            ? `- Rewrite or craft a vivid Opening Scene (~${greetWords} words) in ${fmLangLabel} centered around the visual moment of this artwork${charName ? ` featuring ${charName}` : ''}, placing the exact <img ...> tag at the strongest cinematic beat.`
+            : `- Keep the existing Opening Scene prose, language, formatting, and plot intact! Choose the single best visual beat between paragraphs, optionally smooth 1-2 surrounding transition sentences if helpful, and place the exact <img ...> tag there.`,
+        `Never write dialogue, thoughts, or actions for the player.`,
+        buildUniversalMacroRule(pMode),
+        buildGreetingStyleDirective(intake),
+        buildUserAntiSlopDirective(intake),
+    ].filter(Boolean).join('\n');
+
+    const userBody = [
+        charName ? `Character / Card Name: ${charName}` : '',
+        cleanNote ? `User Scene Note / Photo Description: ${cleanNote}` : '',
+        `Current Opening Scene Text:\n${greetingText || '(Empty — write a fresh opening scene incorporating the exact disk image tag once!)'}`,
+    ].filter(Boolean).join('\n\n');
+
+    if (mode === 'json_schema') {
+        return {
+            system: shieldPromptMacrosByPlayerMode(`${coreRules}\nOutput ONLY valid JSON: {"updated_greeting":""}`, pMode),
+            user: shieldPromptMacrosByPlayerMode(userBody, pMode),
+            jsonSchema: INSERT_PHOTO_GREETING_JSON_SCHEMA,
+        };
+    }
+
+    return {
+        system: '',
+        user: shieldPromptMacrosByPlayerMode([
+            `[NEXUSMATCH FORGE // INSERT DISK IMAGE INTO OPENING SCENE]`,
+            coreRules,
+            ``,
+            userBody,
+            ``,
+            `Output strictly inside this tag:`,
+            `[[NMF_SCENE_WITH_PHOTO]]Updated opening scene containing the exact <img ...> tag once[[/NMF_SCENE_WITH_PHOTO]]`,
+        ].join('\n'), pMode),
+        jsonSchema: null,
+    };
+}
+
+export function parseInsertPhotoIntoGreetingResponse(rawText, persistedImgTag, fallbackGreeting = '', charName = '', playerNameMode = 'macro') {
+    const clean = stripReasoning(rawText);
+    let out = extractTagBlock(clean, 'NMF_SCENE_WITH_PHOTO');
+    if (!out) {
+        const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && typeof v.updated_greeting === 'string');
+        if (j?.updated_greeting) out = j.updated_greeting.trim();
+    }
+    if (!out && clean.includes('<img')) {
+        out = clean.trim();
+    }
+    let normalized = sanitizeCardMetaPollution(normalizeCardMacros(out || '', charName, playerNameMode)).trim();
+    if (!normalized) {
+        normalized = fallbackGreeting
+            ? `${persistedImgTag}\n\n${String(fallbackGreeting).trim()}`
+            : persistedImgTag;
+    } else if (!normalized.includes('src=')) {
+        normalized = `${persistedImgTag}\n\n${normalized}`;
+    }
+    return normalized;
 }
 
 export function listMusicSelectableTargets(session, savedVault = [], rosterChars = []) {

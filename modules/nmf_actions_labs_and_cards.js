@@ -1,10 +1,10 @@
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     MAX_LIKED_CANDIDATES,
     setActiveBuiltinPromptOverrides,
@@ -39,7 +39,10 @@ import {
     createDefaultMusicLabState,
     composeMusicInspirationBrief,
     resolveMusicSelectableTarget,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
+    normalizeAttachedMusicVibe,
+    buildInsertPhotoIntoGreetingRequest,
+    parseInsertPhotoIntoGreetingResponse,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -61,14 +64,17 @@ import {
     detectImageExtensions,
     generateCharacterPortrait,
     runLlmGeneration,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
+    uploadImageDataUrlToTavernDisk,
+    buildSillyImagesPersistedImgTag,
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
     saveMediaDataUrl,
+    deleteMediaById,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     state,
     saveSettings,
@@ -85,11 +91,11 @@ import {
     resolveConceptVisionImageUrls,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     syncLiveIntakeIndicatorsInDom,
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     buildPortraitRefOptions,
     upsertConceptVaultEntry,
@@ -108,7 +114,7 @@ import {
     resolveEntityAvatarUrlAsync,
     openPostSaveAskPrompt,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx4dcri5';
 
 export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'set-blitz-source-mode') {
@@ -375,6 +381,7 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
             if (sess.frozen) return;
             if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
             sess.photoLab.photo = { avatarId: '', avatarDataUrl: '', originalAvatarId: '' };
+            sess.photoLab.attachedMusic = null;
             sess.photoLab.roleVibeHint = '';
             sess.photoLab.charName = '';
             sess.photoLab.extraNotes = '';
@@ -382,9 +389,30 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
             state.resetScrollAndSpoilersOnce = true;
             saveSettings();
             renderWindow();
-            notifySuccessToast(tx('Стол «Герой по фото» очищен под нового персонажа (Коллекция сохранена).', 'Photo Lab desk cleared for a new character (Collection preserved).'));
+            notifySuccessToast(tx('Стол «Образ» очищен под нового персонажа (Коллекция сохранена).', 'Image Lab desk cleared for a new character (Collection preserved).'));
             await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
             return;
+        }
+        if (act === 'set-photo-lab-subtab') {
+            if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+            sess.photoLab.subTab = btn.dataset.sub === 'music' ? 'music' : 'photo';
+            if (sess.photoLab.subTab === 'music' && (!state.rosterChars || state.rosterChars.length === 0)) {
+                fetchFullTavernCharacter; // keep module ref warm
+            }
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'trigger-photo-music-upload') {
+            if (sess.frozen) return;
+            win.querySelector('#nmf-photo-music-upload')?.click();
+            return;
+        }
+        if (act === 'clear-photo-attached-music') {
+            if (sess.photoLab) {
+                sess.photoLab.attachedMusic = null;
+                saveSettings();
+            }
+            return renderWindow();
         }
         if (act === 'toggle-photo-use-intake') {
             if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
@@ -427,16 +455,21 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                 );
                 const cardDraft = createCardStateFromGeneratedDraft(parsed, {
                     avatarId: '',
-                    fallbackName: sess.photoLab.charName || 'Герой по фото',
+                    fallbackName: sess.photoLab.charName || 'Герой из образа',
                 });
                 const dims = await probeImageDimensionsFromDataUrl(photoDataUrl);
                 if (dims.w && dims.h) cardDraft.artNaturalRatio = dims.w / dims.h;
                 await assignEntityMediaWithFallback(cardDraft, photoDataUrl, '');
                 cardDraft.avatarDirty = true;
+                const usedPhotoMusic = normalizeAttachedMusicVibe(sess.photoLab.attachedMusic)
+                    || normalizeAttachedMusicVibe(sess.pinnedMusicVibe);
+                if (usedPhotoMusic) {
+                    cardDraft.musicVibe = usedPhotoMusic;
+                }
 
                 const draftEntry = {
                     id: 'photo_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
-                    name: cardDraft.name || 'Герой по фото',
+                    name: cardDraft.name || 'Герой из образа',
                     archetype: (cardDraft.personality || '').split('\n')[0].slice(0, 80),
                     pitch: (cardDraft.creator_notes || cardDraft.scenario || cardDraft.description || '').slice(0, 320),
                     appearance: (cardDraft.description || '').slice(0, 800),
@@ -450,6 +483,7 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                     avatarDataUrl: cardDraft.avatarDataUrl || '',
                     originalAvatarId: '',
                     cardDraft,
+                    musicVibe: usedPhotoMusic || null,
                     createdAt: Date.now(),
                 };
                 if (!Array.isArray(sess.photoLab.drafts)) sess.photoLab.drafts = [];
@@ -2458,11 +2492,270 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
             notifySuccessToast(tx(`Трек «${sv.title}» добавлен на стол (0 токенов).`, `"${sv.title}" added to desk (0 tokens).`));
             return renderWindow();
         }
+        if (act === 'open-music-collection') {
+            state.activeTab = 'matches';
+            state.matchesSubTab = 'music_collection';
+            return renderWindow();
+        }
+        if (act === 'trigger-music-vault-upload') {
+            win.querySelector('#nmf-music-vault-upload')?.click();
+            return;
+        }
+        if (act === 'pin-desk-music-track') {
+            const idx = Number(btn.dataset.idx ?? -1);
+            const tr = sess.musicLab?.tracks?.[idx];
+            if (!tr) return;
+            const curPin = sess.pinnedMusicVibe;
+            if (curPin && (curPin.id === tr.id || (curPin.title === tr.title && curPin.text === tr.vibeText))) {
+                sess.pinnedMusicVibe = null;
+                saveSettings();
+                notifySuccessToast(tx('Песня откреплена от сессии.', 'Song unpinned from session.'));
+            } else {
+                sess.pinnedMusicVibe = normalizeAttachedMusicVibe({
+                    id: tr.id,
+                    title: tr.title,
+                    text: tr.vibeText,
+                    audioUrl: tr.audioUrl || '',
+                    audioMediaId: tr.audioMediaId || '',
+                });
+                saveSettings();
+                notifySuccessToast(tx(`Песня «${tr.title}» закреплена: смысл кочует в Блиц, Концепт-арт и V2!`, `"${tr.title}" pinned across Blitz, Concept Art & V2!`));
+            }
+            return renderWindow();
+        }
+        if (act === 'send-desk-music-to-photo') {
+            const idx = Number(btn.dataset.idx ?? -1);
+            const tr = sess.musicLab?.tracks?.[idx];
+            if (!tr) return;
+            if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+            sess.photoLab.attachedMusic = normalizeAttachedMusicVibe({
+                id: tr.id,
+                title: tr.title,
+                text: tr.vibeText,
+                audioUrl: tr.audioUrl || '',
+                audioMediaId: tr.audioMediaId || '',
+            });
+            sess.photoLab.subTab = 'photo';
+            state.activeTab = 'photo';
+            saveSettings();
+            notifySuccessToast(tx(`Песня «${tr.title}» добавлена к вкладке «По арту и образу»!`, `"${tr.title}" attached to Art & Image tab!`));
+            return renderWindow();
+        }
+        if (act === 'pin-vault-music') {
+            const sIdx = Number(btn.dataset.idx ?? -1);
+            const sv = cfg.savedAudioVibes?.[sIdx];
+            if (!sv || !sess) return;
+            const curPin = sess.pinnedMusicVibe;
+            if (curPin && (curPin.id === sv.id || (curPin.title === sv.title && curPin.text === sv.vibeText))) {
+                sess.pinnedMusicVibe = null;
+                saveSettings();
+                notifySuccessToast(tx('Песня откреплена от сессии.', 'Song unpinned from session.'));
+            } else {
+                sess.pinnedMusicVibe = normalizeAttachedMusicVibe({
+                    id: sv.id,
+                    title: sv.title,
+                    text: sv.vibeText,
+                    audioUrl: sv.audioUrl || '',
+                    audioMediaId: sv.audioMediaId || '',
+                });
+                saveSettings();
+                notifySuccessToast(tx(`Песня «${sv.title}» закреплена для Блица, Концепт-арта и V2!`, `"${sv.title}" pinned for Blitz, Concept Art & V2!`));
+            }
+            return renderWindow();
+        }
+        if (act === 'use-vault-music-in-photo') {
+            const sIdx = Number(btn.dataset.idx ?? -1);
+            const sv = cfg.savedAudioVibes?.[sIdx];
+            if (!sv || !sess) return;
+            if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+            sess.photoLab.attachedMusic = normalizeAttachedMusicVibe({
+                id: sv.id,
+                title: sv.title,
+                text: sv.vibeText,
+                audioUrl: sv.audioUrl || '',
+                audioMediaId: sv.audioMediaId || '',
+            });
+            sess.photoLab.subTab = 'photo';
+            state.activeTab = 'photo';
+            saveSettings();
+            notifySuccessToast(tx(`Песня «${sv.title}» передана в «Образ по арту и музыке»!`, `"${sv.title}" sent to Image & Music Lab!`));
+            return renderWindow();
+        }
+        if (act === 'toggle-edit-vault-music') {
+            const id = String(btn.dataset.id || '');
+            state.editingVibeId = state.editingVibeId === id ? '' : id;
+            return renderWindow();
+        }
+        if (act === 'attach-vault-music-to-hero') {
+            const sIdx = Number(btn.dataset.idx ?? -1);
+            const vid = String(btn.dataset.vid || '');
+            const sv = cfg.savedAudioVibes?.[sIdx];
+            if (!sv || !sess) return;
+            const ref = state.musicAttachTargetMap?.[vid] || '';
+            const target = resolveMusicSelectableTarget(sess, ref, cfg.savedVault || [], state.rosterChars || []);
+            if (!target?.entity || target.source === 'tavern') {
+                notifyToast(tx('Сначала выберите героя в выпадающем списке слева от кнопки.', 'Pick a hero in the dropdown first.'), true);
+                return;
+            }
+            target.entity.musicVibe = normalizeAttachedMusicVibe({
+                id: sv.id,
+                title: sv.title,
+                text: sv.vibeText,
+                audioUrl: sv.audioUrl || '',
+                audioMediaId: sv.audioMediaId || '',
+            });
+            saveSettings();
+            notifySuccessToast(tx(`Песня «${sv.title}» прикреплена к «${target.name}» (0 токенов)!`, `"${sv.title}" attached to "${target.name}" (0 tokens)!`));
+            return renderWindow();
+        }
         if (act === 'del-saved-vibe-lib') {
             const sIdx = Number(btn.dataset.idx ?? -1);
             if (Array.isArray(cfg.savedAudioVibes) && sIdx >= 0 && sIdx < cfg.savedAudioVibes.length) {
-                cfg.savedAudioVibes.splice(sIdx, 1);
+                const removed = cfg.savedAudioVibes.splice(sIdx, 1)[0];
+                if (removed?.audioMediaId) {
+                    deleteMediaById(removed.audioMediaId).catch(() => {});
+                }
+                if (sess?.pinnedMusicVibe && (sess.pinnedMusicVibe.id === removed?.id || sess.pinnedMusicVibe.title === removed?.title)) {
+                    sess.pinnedMusicVibe = null;
+                }
                 saveSettings();
+            }
+            return renderWindow();
+        }
+        if (act === 'open-scene-photo-modal') {
+            if (sess.frozen) return;
+            state.scenePhotoModalOpen = true;
+            if (!state.scenePhotoPlacementMode) state.scenePhotoPlacementMode = 'weave';
+            if (!state.scenePhotoTargetField) state.scenePhotoTargetField = 'first_mes';
+            return renderWindow();
+        }
+        if (act === 'close-scene-photo-modal') {
+            state.scenePhotoModalOpen = false;
+            return renderWindow();
+        }
+        if (act === 'trigger-scene-photo-upload') {
+            win.querySelector('#nmf-scene-photo-upload')?.click();
+            return;
+        }
+        if (act === 'pick-scene-photo-mode') {
+            const pm = String(btn.dataset.pmode || 'weave');
+            if (['top_instant', 'weave', 'rebuild_around_photo', 'bottom_instant'].includes(pm)) {
+                state.scenePhotoPlacementMode = pm;
+            }
+            return renderWindow();
+        }
+        if (act === 'execute-scene-photo-insert') {
+            if (sess.frozen) return;
+            syncSessionActiveSlot(sess);
+            const c = sess.card;
+            const srcKey = state.scenePhotoSourceKey || 'card_avatar';
+            let rawDataUrl = '';
+            let promptHint = c.imagePrompt || c.name || 'Character opening scene';
+
+            if (srcKey === 'card_avatar') {
+                rawDataUrl = resolveEntityAvatarUrl(c);
+            } else if (srcKey === 'photo_lab') {
+                rawDataUrl = resolveEntityAvatarUrl(sess.photoLab?.photo);
+            } else if (srcKey === 'concept_sheet') {
+                rawDataUrl = resolveEntityAvatarUrl(sess.conceptLab?.singleSheet);
+                promptHint = sess.conceptLab?.singleSheet?.visualPrompt || promptHint;
+            } else if (srcKey.startsWith('concept_frame:')) {
+                const fIdx = Number(srcKey.split(':')[1] || 0);
+                const fr = sess.conceptLab?.seriesFrames?.[fIdx];
+                rawDataUrl = resolveEntityAvatarUrl(fr);
+                promptHint = fr?.visualPrompt || fr?.title || promptHint;
+            } else if (srcKey === 'custom_upload') {
+                rawDataUrl = state.scenePhotoCustomDataUrl || '';
+            }
+
+            // Fallback to first available image if default key wasn't populated yet
+            if (!rawDataUrl) {
+                rawDataUrl = resolveEntityAvatarUrl(c)
+                    || resolveEntityAvatarUrl(sess.photoLab?.photo)
+                    || resolveEntityAvatarUrl(sess.conceptLab?.singleSheet)
+                    || state.scenePhotoCustomDataUrl
+                    || '';
+            }
+            if (!rawDataUrl) {
+                notifyToast(tx('Сначала выберите или загрузите изображение для вставки.', 'Choose or upload an image first.'), true);
+                return;
+            }
+
+            const targetField = state.scenePhotoTargetField || 'first_mes';
+            const isAlt = targetField.startsWith('alt:');
+            const altIdx = isAlt ? Number(targetField.split(':')[1] || 0) : -1;
+            const curSceneText = isAlt
+                ? String(c.alternate_greetings?.[altIdx] || '')
+                : String(c.first_mes || '');
+            const pMode = state.scenePhotoPlacementMode || 'weave';
+
+            try {
+                if (pMode === 'top_instant' || pMode === 'bottom_instant') {
+                    const diskPath = await uploadImageDataUrlToTavernDisk(rawDataUrl, c.name || 'NexusMatch', 'scene');
+                    const imgTag = buildSillyImagesPersistedImgTag(diskPath, state.scenePhotoNote || promptHint);
+                    const nextText = pMode === 'top_instant'
+                        ? (curSceneText.trim() ? `${imgTag}\n\n${curSceneText.trim()}` : imgTag)
+                        : (curSceneText.trim() ? `${curSceneText.trim()}\n\n${imgTag}` : imgTag);
+                    if (isAlt && Array.isArray(c.alternate_greetings) && altIdx >= 0 && altIdx < c.alternate_greetings.length) {
+                        c.alternate_greetings[altIdx] = nextText;
+                        markCardFieldDirty(c, 'alternate_greetings');
+                        state.profileOpenCards.alt_greetings = true;
+                    } else {
+                        c.first_mes = nextText;
+                        markCardFieldDirty(c, 'first_mes');
+                        state.profileOpenCards.first_mes = true;
+                    }
+                    state.scenePhotoModalOpen = false;
+                    saveSettings();
+                    notifySuccessToast(tx('Готовое фото сохранено на диск и вставлено в сцену (0 токенов)!', 'Photo saved to disk and inserted into scene (0 tokens)!'));
+                    return renderWindow();
+                }
+
+                await withBusy(
+                    tx('Сохраняем фото на диск и вплетаем кадр в сцену...', 'Saving photo to disk and weaving into scene...'),
+                    async (signal) => {
+                        const diskPath = await uploadImageDataUrlToTavernDisk(rawDataUrl, c.name || 'NexusMatch', 'scene');
+                        const imgTag = buildSillyImagesPersistedImgTag(diskPath, state.scenePhotoNote || promptHint);
+                        const req = buildInsertPhotoIntoGreetingRequest({
+                            greetingText: curSceneText,
+                            persistedImgTag: imgTag,
+                            placementMode: pMode,
+                            charName: c.name || '',
+                            userNote: state.scenePhotoNote || '',
+                            intake: sess.intake || {},
+                            mode: cfg.transportMode,
+                        });
+                        const raw = await runLlmGeneration({
+                            ...req,
+                            transportMode: cfg.transportMode,
+                            presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                            stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                            signal,
+                        });
+                        const updatedScene = parseInsertPhotoIntoGreetingResponse(
+                            raw,
+                            imgTag,
+                            curSceneText,
+                            c.name || '',
+                            sess.intake?.playerNameMode || 'macro',
+                        );
+                        if (isAlt && Array.isArray(c.alternate_greetings) && altIdx >= 0 && altIdx < c.alternate_greetings.length) {
+                            c.alternate_greetings[altIdx] = updatedScene;
+                            markCardFieldDirty(c, 'alternate_greetings');
+                            state.profileOpenCards.alt_greetings = true;
+                        } else {
+                            c.first_mes = updatedScene;
+                            markCardFieldDirty(c, 'first_mes');
+                            state.profileOpenCards.first_mes = true;
+                        }
+                        state.scenePhotoModalOpen = false;
+                        saveSettings();
+                        notifySuccessToast(tx('Фото сохранено на диск и органично вписано в сцену!', 'Photo saved to disk and woven into the opening scene!'));
+                    },
+                    { taskType: 'llm', cancellable: true },
+                );
+            } catch (err) {
+                notifyToast(err?.message || String(err), true);
             }
             return renderWindow();
         }

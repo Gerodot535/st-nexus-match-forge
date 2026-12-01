@@ -2,6 +2,16 @@
 
 All notable changes to **NexusMatch Forge** are documented in this file.
 
+## [2.0.0-beta.1] - Public Beta v2: Modular Core, Music Vault, Infinite Swipes & Ascension (2026-12-01)
+
+### Major Architecture Refactoring & Feature Wave (`66/66` Audit Suite)
+- **10-Layer Acyclic Modular Architecture (`0` Cycles):** Decomposed the 778 KB `nmf_entry.js` monolith down to a sleek 26.5 KB entry point across 19 clean ES modules (`nmf_core_state.js`, `nmf_view_home_and_art.js`, `nmf_view_swipes_and_gacha.js`, `nmf_view_editor_and_collection.js`, `nmf_runtime_actions.js`, `nmf_actions_studio_and_gacha.js`, `nmf_actions_labs_and_cards.js`, `nmf_window_inputs.js`, `nmf_card_v2_io.js`, `nmf_art_engine.js`, `nmf_llm_runner.js`, plus compatibility facade), verified via AST (`acorn`) + DFS dependency graph check.
+- **Character from Art & Music + Built-In Music Vault:** Added a dual-tab **Art & Music** workspace ("From Art & Image" + "Add Music") that analyzes a song's deeper meaning, mood, and subtext via native SillyTavern `audio_url` (copyright-clean: zero verbatim lyrics or artist names). Includes a visual **Collection -> Music Vault** with an inline audio player, persistent storage, and a floating track pin that carries seamlessly into Blitz, Concept Art Bureau, Photo/Art Lab, and full V2 synthesis.
+- **Step-by-Step Gacha Card Ascension (`+1★`):** Inside the Soul Alchemy Altar, ascend any `1★–4★` card one rank at a time (`1->2` for 1 pt, `2->3` for 2 pts, `3->4` for 3 pts, `4->5` for 4 pts) with a quota-saving toggle (AI lore evolution vs instant zero-token rank-up) and optional face-preservation reference when repainting the cover.
+- **Infinite Tinder Swipes by Default & Anti-Match Radar:** Swipes now default to uninterrupted **Infinite Mode** (`infiniteMode: true`) — matching immediately deals the next card without modal tables, while the quick dislike/stop-word card pops up only on **Pass**. Enabled **Send Skipped Anti-Matches**, **Unique Names**, and **Unique Archetypes** by default, paired with free-text wish/avoid fields and a refreshable `380+` bilingual **Settings & Eras** database (`↻ More`).
+- **On-Demand Photo in First Message (`SillyImages` Native Tag):** Added a dedicated **Photo in 1st Msg** action in the Editor with 4 clean insertion modes for disk-saved frames in native `SillyImages` format (zero background prompt migration).
+- **Interactive Thinking Levels Grid, Token/Char Switch & Calm UI Polish:** Upgraded AI thinking control to an interactive SillyTavern `1.19.0+` grid (`Auto · Min · Low · Medium · High · Max`), added a **Tokens / Chars** counter toggle in the Editor toolbar, moved long inline explanations into compact `[ ? ]` popovers (with a master hide switch in Settings), introduced auto-growing multiline inputs without browser resize handles, tucked all 4 Home setup sections under tidy spoilers, clarified active Blitz intake source labels, and aligned `originType` priority over hidden style-profile `cardFormat`.
+
 ## [1.0.0-beta.2] - Native SillyTavern Image Generation (SD) Support (2026-11-29)
 
 ### Built-In Tavern Image Generation (SD), Isolated Custom Style & Prompt Order (`58/58` Audit Suite)

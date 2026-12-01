@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -31,19 +31,20 @@ import {
     syncGachaWalletState,
     listConceptSelectableCandidates,
     checkIntakeNsfwAgeViolation,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
+    resolveAudioPlayableUrl,
     enforceEmergencyInlineBudget,
     migrateInlineSessionMediaToVault,
     listCardBackups,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 
@@ -140,6 +141,14 @@ export const state = {
     homeLangStyleSpoilerOpen: false,
     gachaCoreSpoilerOpen: false,
     editingVibeId: '',
+    musicPinExpanded: false,
+    musicAttachTargetMap: {},
+    scenePhotoModalOpen: false,
+    scenePhotoSourceKey: 'card_avatar',
+    scenePhotoTargetField: 'first_mes',
+    scenePhotoPlacementMode: 'weave',
+    scenePhotoNote: '',
+    scenePhotoCustomDataUrl: '',
     styleProfileDraftMode: '', // '' | 'create' | 'rename'
     styleProfileDraftName: '',
     styleProfileMakeDefault: true,
@@ -250,6 +259,62 @@ export function parseCleanQuote(q) {
 export function countWords(str) {
     const t = String(str || '').trim();
     return t ? t.split(/\s+/).length : 0;
+}
+
+const tokenCountMemo = new Map();
+const tokenCountPending = new Set();
+
+export function estimateTokensSync(str) {
+    const t = String(str || '');
+    if (!t.trim()) return 0;
+    if (t.length <= 8000 && tokenCountMemo.has(t)) {
+        return tokenCountMemo.get(t);
+    }
+    let cyrCount = 0;
+    for (let i = 0; i < t.length; i += 1) {
+        const code = t.charCodeAt(i);
+        if (code >= 0x0400 && code <= 0x04FF) cyrCount += 1;
+    }
+    const nonCyr = Math.max(0, t.length - cyrCount);
+    const est = Math.max(1, Math.round((cyrCount / 2.7) + (nonCyr / 3.9)));
+    if (t.length <= 8000 && !tokenCountPending.has(t)) {
+        const ctx = getTavernContext();
+        if (typeof ctx?.getTokenCountAsync === 'function') {
+            tokenCountPending.add(t);
+            Promise.resolve(ctx.getTokenCountAsync(t))
+                .then((exact) => {
+                    if (Number.isFinite(Number(exact)) && Number(exact) >= 0) {
+                        if (tokenCountMemo.size > 240) {
+                            const oldest = tokenCountMemo.keys().next().value;
+                            tokenCountMemo.delete(oldest);
+                        }
+                        tokenCountMemo.set(t, Math.round(Number(exact)));
+                    }
+                })
+                .catch(() => {})
+                .finally(() => {
+                    tokenCountPending.delete(t);
+                });
+        }
+    }
+    return est;
+}
+
+export function formatCounterStat(str, cfgOverride = null, { compact = false } = {}) {
+    const cfg = cfgOverride || getSettings();
+    const raw = String(str || '');
+    if (cfg?.counterUnit === 'chars') {
+        const ch = raw.length;
+        return compact
+            ? `${ch} ${tx('симв.', 'ch.')}`
+            : `${ch} ${tx('симв.', 'chars')}`;
+    }
+    const tok = estimateTokensSync(raw);
+    const isExact = raw.length <= 8000 && tokenCountMemo.has(raw);
+    const prefix = (tok > 0 && !isExact) ? '~' : '';
+    return compact
+        ? `${prefix}${tok} ${tx('ток.', 'tok.')}`
+        : `${prefix}${tok} ${tx('ток.', 'tokens')}`;
 }
 
 let fallbackStore = null;
@@ -1251,12 +1316,105 @@ export const HELP_TOPICS = {
     },
     vault_slots: {
         title: 'Слоты сессии и Хранилище',
-        body: 'Внутри одной сессии 5 независимых слотов черновика (Свайпы, Гача, Блиц, Генератор, Ручной) — сборка карточки в Гаче не затрёт ваш черновик из Свайпов или Генератора.\n\nА кнопка «В Хранилище» сохраняет готовый текст карточки вместе с её артом в общую копилку между всеми сессиями!',
+        body: 'Внутри одной сессии независимые слоты черновика (Свайпы, Гача, Блиц, Образ, Концепт, Генератор, Ручной) — сборка карточки в одном режиме не затрёт черновик из другого.\n\nКнопка «В Хранилище» сохраняет готовую карточку вместе с её артом внутри расширения между всеми сессиями (отдельная вкладка «Хранилище» в разделе «Коллекция»), откуда её можно отправить в Таверну или распаковать обратно в Редактор. А сохранённые песни с плеером ждут вас во вкладке «Коллекция -> Музыка»!',
+    },
+    transport_mode: {
+        title: 'Через пресет Таверны vs Строгая JSON-схема',
+        body: '• Через пресет Таверны: запрос отправляется через ваш текущий открытый РП-пресет Таверны — его инструкции и литературная подача помогают мягко обходить цензуру и писать живее. Чужие карточки и лорбуки открытого чата расширение автоматически вырезает.\n• Строгая JSON-схема: чистый прямой системный запрос без инструкций РП-пресета.',
+    },
+    reasoning_effort: {
+        title: 'Уровень мышления ИИ в Кузнице',
+        body: 'Управляет глубиной размышлений думающих моделей только внутри NexusMatch Forge (ваш основной РП-пресет чата в Таверне не меняется).\n\nМы рекомендуем оставлять значение «Авто» или «Низкие»: слишком высокое мышление склонно зацикливать идеи на одних и тех же типажах и быстрее расходует лимит токенов.',
+    },
+    story_questionnaire: {
+        title: 'Главная Сюжетная анкета сессии',
+        body: 'Одностраничная Сюжетная анкета текущей сессии: все поля необязательны — пустые поля дают ИИ больше простора и живого рандома, а теги жанров, тропов и стоп-слов вставляются прямо в текст.\n\nПрименяется в Свайпах и во всех режимах, где выбран режим «Из Сюжетной анкеты». На Гачу не влияет — у Гачи своя отдельная «Анкета Гачи»!',
+    },
+    gacha_questionnaire: {
+        title: 'Анкета Призыва (только для Гачи)',
+        body: 'Эта анкета действует строго только внутри Астральной Гачи и никогда не смешивается с Главной Сюжетной анкетой сессии.\n\nСовет: оставляйте поля свободными, если хотите максимум процедурного рандома по вашим «+» тегам призыва!',
+    },
+    music_vibe_guide: {
+        title: 'Музыкальное Хранилище, смысл песни и закрепление',
+        body: 'Аудиофайл отправляется в ИИ ровно один раз при загрузке: ИИ раскрывает настоящий смысл песни (о чём в ней поётся, какая в ней скрытая метафора, драма отношений и подтекст — своими словами без дословных цитат куплетов) и описывает вокал, ритм и звучание.\n\nВсе загруженные треки автоматически сохраняются в визуальное хранилище «Коллекция -> Музыка» со встроенным аудиоплеером. Нажмите «Закрепить», чтобы смысл и атмосфера песни сквозняком кочевали в Блиц, Концепт-арт Бюро, Образ и сборку V2!',
+    },
+    altar_guide: {
+        title: 'Алтарь: Возвышение звёзд и Синтез героев',
+        body: '• Возвышение карты (+1 зв.): жертвуйте дубли или ненужные карты Гачи (1 зв. = 1 очко ... 5 зв. = 5 очков), чтобы пошагово поднимать ранг любимого героя (1->2 за 1 очко, 2->3 за 2 очка, 3->4 за 3 очка, 4->5 за 4 очка).\n• Синтез нового героя: объедините 2–3 карты в совершенно нового персонажа, унаследовавшего их черты.',
     },
 };
 
 export function helpBtn(key) {
-    return `<button type="button" class="nmf-help-q" data-act="open-help" data-help="${esc(key)}" title="Подробная подсказка">?</button>`;
+    const cfg = getSettings();
+    if (cfg && cfg.showHelpButtons === false) return '';
+    return `<button type="button" class="nmf-help-q" data-act="open-help" data-help="${esc(key)}" title="${esc(tx('Подробная подсказка', 'Detailed tip'))}">?</button>`;
+}
+
+export function describeQuestionnaireSourceClarification(sess, sourceKind = 'story') {
+    if (sourceKind === 'gacha') {
+        const gp = sess?.gacha?.wishPrefs || {};
+        const genderMap = { male: tx('Мужчина', 'Male'), female: tx('Женщина', 'Female'), other: tx('Другой пол', 'Other') };
+        const gLabel = genderMap[gp.charGender] || tx('Любой пол', 'Any gender');
+        const hasExtra = Boolean(String(gp.extraWishes || '').trim() || String(gp.banList || '').trim() || String(gp.fandomName || '').trim());
+        return tx(
+            `Источник данных: Анкета Гачи (${gLabel}${hasExtra ? ' · есть пожелания призыва' : ' · чистый рандом по тегам'})`,
+            `Data source: Gacha Questionnaire (${gLabel}${hasExtra ? ' · custom summon wishes' : ' · pure tag random'})`,
+        );
+    }
+    const it = sess?.intake || {};
+    const genderMap = { male: tx('Мужчина', 'Male'), female: tx('Женщина', 'Female'), other: tx('Небинарный / Другой', 'Non-binary / Other') };
+    const gLabel = genderMap[it.targetGender] || tx('Любой пол', 'Any gender');
+    const hasDetails = Boolean(
+        String(it.desiredTropes || '').trim()
+        || String(it.banList || '').trim()
+        || String(it.settingWishes || '').trim()
+        || String(it.fandomName || '').trim()
+        || String(it.userPersonaRole || '').trim(),
+    );
+    return tx(
+        `Источник данных: Главная Сюжетная анкета сессии (${gLabel}${hasDetails ? ' · заполнены тропы/пожелания' : ' · базовые настройки'})`,
+        `Data source: Main Session Story Questionnaire (${gLabel}${hasDetails ? ' · tropes/wishes filled' : ' · default settings'})`,
+    );
+}
+
+export function renderAudioPlayerHtml(trackOrVibe) {
+    const playUrl = resolveAudioPlayableUrl(trackOrVibe);
+    if (!playUrl) return '';
+    return `<audio controls preload="metadata" class="nmf-audio-player" src="${esc(playUrl)}"></audio>`;
+}
+
+export function renderPinnedMusicBannerHtml(sess, entity = null) {
+    const entityVibe = entity?.musicVibe?.text ? entity.musicVibe : null;
+    const sessionVibe = sess?.pinnedMusicVibe?.text ? sess.pinnedMusicVibe : null;
+    const activeVibe = entityVibe || sessionVibe;
+    if (!activeVibe) return '';
+    const isFromEntity = Boolean(entityVibe);
+    const title = activeVibe.title || tx('Композиция', 'Track');
+    const playHtml = renderAudioPlayerHtml(activeVibe);
+    const isExpanded = Boolean(state.musicPinExpanded);
+    return `
+    <div class="nmf-music-pin-banner">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <div style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1">
+                <span style="color:var(--nmf-accent);display:inline-flex;flex-shrink:0">${NMF_ICONS.musicWave}</span>
+                <span style="font-size:11.5px;font-weight:700;color:var(--nmf-accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+                    ${esc(isFromEntity ? tx(`Песня героя: «${title}»`, `Hero song: "${title}"`) : tx(`Закреплена песня: «${title}»`, `Pinned song: "${title}"`))}
+                </span>
+            </div>
+            <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
+                <button type="button" class="nmf-chip" style="height:24px;padding:0 7px;font-size:10.5px" data-act="toggle-music-pin-expand">
+                    ${esc(isExpanded ? tx('Скрыть смысл', 'Hide meaning') : tx('О чём песня', 'Song meaning'))}
+                </button>
+                ${!isFromEntity ? `
+                <button type="button" class="nmf-icon-btn nmf-sq" style="width:24px;height:24px" data-act="unpin-session-music" title="${esc(tx('Открепить песню от сессии', 'Unpin song from session'))}">
+                    ${NMF_ICONS.close}
+                </button>` : ''}
+            </div>
+        </div>
+        ${playHtml}
+        ${isExpanded ? `
+        <div style="font-size:11.5px;line-height:1.45;color:var(--nmf-text-muted);white-space:pre-wrap;padding-top:4px;border-top:1px dashed var(--nmf-border)">${esc(activeVibe.text)}</div>` : ''}
+    </div>`;
 }
 
 export function resolveLangPresetUiValue(rawVal) {

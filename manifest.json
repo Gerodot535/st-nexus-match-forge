@@ -1,11 +1,11 @@
 {
-    "display_name": "NexusMatch Forge [Public Beta v1]",
+    "display_name": "NexusMatch Forge [Public Beta v2]",
     "loading_order": 42,
     "requires": [],
     "optional": [],
     "js": "nmf_entry.js",
     "css": "nmf_styles.css",
     "author": "Gerodot535",
-    "version": "1.0.0-beta.2",
+    "version": "2.0.0-beta.1",
     "homePage": "https://github.com/Gerodot535/st-nexus-match-forge"
 }

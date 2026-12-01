@@ -1,11 +1,11 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     getUiLang,
     isEn,
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -22,33 +22,37 @@ import {
     resolveBlitzEffectiveSourceMode,
     resolveBlitzSeedCandidate,
     CARD_REFINEMENT_SCOPES,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     getSupportedAspectRatiosForImageConfig,
     parseAspectRatioNumber,
     detectPocketCodex,
     detectImageExtensions,
     computeLosslessCropGeometry,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     resolveEntityAvatarUrl,
     resolveOriginalEntityMediaUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     renderTemplateManagerWidgetHtml,
     renderPhotoLabTabHtml,
     renderConceptLabTabHtml,
     renderMusicLabTabHtml,
+    renderMusicVaultCollectionHtml,
     renderConceptCollectionViewHtml,
     renderPhotoCollectionViewHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     REVEAL_ASSET_URLS,
     state,
     esc,
     safeImgSrc,
     countWords,
+    formatCounterStat,
+    describeQuestionnaireSourceClarification,
+    renderPinnedMusicBannerHtml,
     getSettings,
     syncSessionActiveSlot,
     notifyToast,
@@ -68,10 +72,10 @@ import {
     renderWindow,
     renderFsExpandBtnHtml,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     isSessionStoryQuestionnaireFilled,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 
 export async function openArtCropperForTarget(sess, targetKind, pool = '', idx = 0) {
     const cfg = getSettings();
@@ -827,7 +831,7 @@ export function renderSavedVaultView(sess) {
                         ${fSpec.src ? `<img src="${esc(fSpec.src)}" alt="Vault"/>` : ''}
                         <div class="nmf-match-thumb-ov">
                             <div style="font-family:var(--nmf-font-title);font-size:13.5px;font-weight:700;line-height:1.2">${esc(v.name || tx('Без имени', 'Untitled'))}</div>
-                            <div class="nmf-tile-arch" style="color:var(--nmf-accent)">${countWords(v.description)} ${esc(tx('слов', 'words'))} · ${v.savedTranslation ? `${esc(tx('Перевод:', 'Translated:'))} ${esc(v.savedTranslation.lang)}` : esc(tx('В Хранилище', 'In Vault'))}</div>
+                            <div class="nmf-tile-arch" style="color:var(--nmf-accent)">${esc(formatCounterStat(v.description, cfg, { compact: true }))} · ${v.savedTranslation ? `${esc(tx('Перевод:', 'Translated:'))} ${esc(v.savedTranslation.lang)}` : esc(tx('В Хранилище', 'In Vault'))}</div>
                         </div>
                     </div>
                     <div class="nmf-tile-pitch">
@@ -851,22 +855,24 @@ export function renderMatchesTab(sess) {
     const gachaCol = sess.gacha?.collection || [];
     const conceptCol = sess.conceptLab?.vault || [];
     const photoCol = sess.photoLab?.drafts || [];
+    const musicCol = cfg.savedAudioVibes || [];
     const passed = sess.tinder.passed || [];
     const vault = cfg.savedVault || [];
-    const sub = ['liked', 'gacha_collection', 'concept_collection', 'photo_collection', 'passed', 'vault'].includes(state.matchesSubTab)
+    const sub = ['liked', 'gacha_collection', 'concept_collection', 'photo_collection', 'music_collection', 'passed', 'vault'].includes(state.matchesSubTab)
         ? state.matchesSubTab
         : 'liked';
 
     const colHead = `
     <div class="nmf-page-head" style="padding-bottom:2px">
-        <h1 class="nmf-page-h1" style="font-size:clamp(22px,4.8vw,28px)">${esc(tx('Коллекция', 'Collection'))}</h1>
-        <p class="nmf-page-lead" style="margin-top:4px;font-size:12.5px">${esc(tx('Мэтчи, призывы Гачи, Концепт-арты, Герои по фото, архив и Хранилище.', 'Matches, Gacha summons, Concept Arts, Photo profiles, archive, and Vault.'))}</p>
+        <h1 class="nmf-page-h1" style="font-size:clamp(22px,4.8vw,28px)">${esc(tx('Коллекция и Хранилище', 'Collection & Vault'))}</h1>
+        <p class="nmf-page-lead" style="margin-top:4px;font-size:12.5px">${esc(tx('Мэтчи, Гача, Концепт-арты, Образы, Музыка с плеером, архив и Хранилище карточек.', 'Matches, Gacha, Concept Arts, Images, Music Vault with player, archive, and Card Vault.'))}</p>
     </div>
     <nav class="nmf-underline-tabs" aria-label="${esc(tx('Разделы коллекции', 'Collection tabs'))}">
         <button type="button" class="nmf-utab ${sub === 'liked' ? 'nmf-active' : ''}" data-act="matches-sub" data-sub="liked">${esc(tx('Мэтчи', 'Matches'))}<em>${liked.length}</em></button>
         <button type="button" class="nmf-utab ${sub === 'gacha_collection' ? 'nmf-active' : ''}" data-act="matches-sub" data-sub="gacha_collection">${esc(tx('Гача', 'Gacha'))}<em>${gachaCol.length}</em></button>
         <button type="button" class="nmf-utab ${sub === 'concept_collection' ? 'nmf-active' : ''}" data-act="matches-sub" data-sub="concept_collection">${esc(tx('Концепт Арты', 'Concept Arts'))}<em>${conceptCol.length}</em></button>
-        <button type="button" class="nmf-utab ${sub === 'photo_collection' ? 'nmf-active' : ''}" data-act="matches-sub" data-sub="photo_collection">${esc(tx('Герой по Фото', 'From Photo'))}<em>${photoCol.length}</em></button>
+        <button type="button" class="nmf-utab ${sub === 'photo_collection' ? 'nmf-active' : ''}" data-act="matches-sub" data-sub="photo_collection">${esc(tx('Образы', 'Images'))}<em>${photoCol.length}</em></button>
+        <button type="button" class="nmf-utab ${sub === 'music_collection' ? 'nmf-active' : ''}" data-act="matches-sub" data-sub="music_collection">${esc(tx('Музыка', 'Music'))}<em>${musicCol.length}</em></button>
         <button type="button" class="nmf-utab ${sub === 'passed' ? 'nmf-active' : ''}" data-act="matches-sub" data-sub="passed">${esc(tx('Мимо', 'Passed'))}<em>${passed.length}</em></button>
         <button type="button" class="nmf-utab ${sub === 'vault' ? 'nmf-active' : ''}" data-act="matches-sub" data-sub="vault">${esc(tx('Хранилище', 'Vault'))}<em>${vault.length}</em></button>
     </nav>`;
@@ -877,6 +883,9 @@ export function renderMatchesTab(sess) {
     }
     if (sub === 'photo_collection') {
         return `${colHead}${renderPhotoCollectionViewHtml({ sess, state, esc, safeImgSrc, resolveDisplayOrCoverSpec, resolvePuzzleTileSpec })}`;
+    }
+    if (sub === 'music_collection') {
+        return `${colHead}${renderMusicVaultCollectionHtml({ sess, cfg, state, esc, rosterChars: state.rosterChars || [] })}`;
     }
     if (sub === 'vault') return `${colHead}${renderSavedVaultView(sess)}`;
 
@@ -988,23 +997,20 @@ export function renderBlitzTab(sess) {
     const curSelRef = seedHit?.ref || '__none__';
 
     const modeSummaryMap = {
-        story: seedEntity
-            ? tx(`Сюжетная анкета + герой «${seedEntity.name}» (Гача отключена)`, `Story Questionnaire + "${seedEntity.name}" (Gacha isolated)`)
-            : tx('Сюжетная анкета сессии (Гача полностью отключена)', 'Main Story Questionnaire (Gacha isolated)'),
-        gacha: seedEntity
-            ? tx(`Анкета Гачи + герой «${seedEntity.name}» (Сюжетная анкета отключена)`, `Gacha Questionnaire + "${seedEntity.name}" (Main Questionnaire isolated)`)
-            : tx('Анкета Гачи (Сюжетная анкета и Свайпы отключены)', 'Gacha Questionnaire (Main Questionnaire isolated)'),
+        story: `${describeQuestionnaireSourceClarification(sess, 'story')}${seedEntity ? ` + «${seedEntity.name}»` : ''}`,
+        gacha: `${describeQuestionnaireSourceClarification(sess, 'gacha')}${seedEntity ? ` + «${seedEntity.name}»` : ''}`,
         none: seedEntity
-            ? tx(`Только досье героя «${seedEntity.name}» без анкет сессии`, `Only "${seedEntity.name}" dossier without session questionnaires`)
-            : tx('Чистый лист — только ваша тема ниже без анкет', 'Clean slate — only your topic below, zero questionnaires'),
+            ? tx(`Источник данных: только досье героя «${seedEntity.name}» (обе анкеты отключены)`, `Data source: only "${seedEntity.name}" dossier (both questionnaires off)`)
+            : tx('Источник данных: чистый лист — только ваша тема ниже без анкет', 'Data source: clean slate — only your topic below, zero questionnaires'),
     };
 
     return `
     ${renderStudioRoomBar('Блиц-опрос', 'Blitz Quiz')}
+    ${renderPinnedMusicBannerHtml(sess, seedEntity)}
     <div class="nmf-panel">
         <div class="nmf-field">
             <div class="nmf-label">
-                <span>${esc(tx('1. Какую анкету учитывать', '1. Questionnaire Context'))}</span>
+                <span>${esc(tx('1. Из какой анкеты брать данные', '1. Which Questionnaire to Use'))}</span>
                 ${helpBtn('isolation')}
             </div>
             <div class="nmf-seg-bar nmf-seg-3">
@@ -1218,7 +1224,7 @@ export function renderCreateTab(sess) {
         'Idea & AU Shift',
         `<div style="display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end">
             ${hasCreateDeskDirty ? `<button type="button" class="nmf-chip" data-act="clear-create-desk" title="${esc(tx('Очистить текущий черновик под нового персонажа', 'Clear current draft for a new character'))}" ${state.busy || sess.frozen ? 'disabled' : ''}>${NMF_ICONS.trash} <span>${esc(tx('Очистить стол', 'Clear Desk'))}</span></button>` : ''}
-            <button type="button" class="nmf-chip" data-act="open-intake-sheet">${NMF_ICONS.sliders} <span>${esc(tx('Анкета', 'Questionnaire'))}</span></button>
+            <button type="button" class="nmf-chip" data-act="open-intake-sheet">${NMF_ICONS.sliders} <span>${esc(tx('Сюжетная анкета', 'Story Questionnaire'))}</span></button>
         </div>`,
     );
 
@@ -1228,7 +1234,7 @@ export function renderCreateTab(sess) {
         <div class="nmf-hcard nmf-hcard-open">
             <div class="nmf-hcard-body" style="border-top:none;display:flex;flex-direction:column;gap:10px">
                 <div class="nmf-field">
-                    <div class="nmf-label"><span>${esc(tx('Связь с Сюжетной анкетой', 'Story Questionnaire Context'))}</span>${helpBtn('isolation')}</div>
+                    <div class="nmf-label"><span>${esc(tx('Участие Сюжетной анкеты', 'Story Questionnaire Source'))}</span>${helpBtn('isolation')}</div>
                     <div class="nmf-seg-bar">
                         <button type="button" class="nmf-seg-btn ${rw.useIntake !== false ? 'nmf-active' : ''}" data-act="set-rework-intake" data-val="1">
                             ${esc(tx('AU + Сюжетная анкета', 'AU + Story Questionnaire'))}
@@ -1239,8 +1245,8 @@ export function renderCreateTab(sess) {
                     </div>
                     <div style="margin-top:4px;font-size:11px;color:var(--nmf-text-muted)">
                         ${esc(rw.useIntake !== false
-                            ? tx('Учитывает вашу роль, пол, возраст, тропы и стоп-лист из Сюжетной анкеты сессии.', 'Includes your role, gender, age, tropes & ban list from the Session Story Questionnaire.')
-                            : tx('Чистая изоляция от фандомов и тропов анкеты — работает строго от исходного персонажа и полей новой вселенной AU ниже.', '100% isolated from Questionnaire fandoms & tropes — uses strictly the source character and target AU fields below.'))}
+                            ? describeQuestionnaireSourceClarification(sess, 'story')
+                            : tx('Чистая изоляция от обеих анкет — работает строго от исходного персонажа и полей новой вселенной AU ниже.', '100% isolated from questionnaires — uses strictly the source character and target AU fields below.'))}
                     </div>
                 </div>
 
@@ -1393,19 +1399,19 @@ export function renderCreateTab(sess) {
         <div class="nmf-hcard nmf-hcard-open">
             <div class="nmf-hcard-body" style="border-top:none;display:flex;flex-direction:column;gap:10px">
                 <div class="nmf-field">
-                    <div class="nmf-label"><span>${esc(tx('Режим сборки с ИИ', 'AI Build Context'))}</span>${helpBtn('isolation')}</div>
+                    <div class="nmf-label"><span>${esc(tx('Из какой анкеты брать данные', 'Questionnaire Data Source'))}</span>${helpBtn('isolation')}</div>
                     <div class="nmf-seg-bar">
                         <button type="button" class="nmf-seg-btn ${sess.architect.useIntake !== false ? 'nmf-active' : ''}" data-act="set-arch-intake" data-val="1">
-                            ${esc(tx('Задумка + Анкета', 'Idea + Questionnaire'))}
+                            ${esc(tx('Задумка + Сюжетная анкета', 'Idea + Story Questionnaire'))}
                         </button>
                         <button type="button" class="nmf-seg-btn ${sess.architect.useIntake === false ? 'nmf-active' : ''}" data-act="set-arch-intake" data-val="0">
-                            ${esc(tx('Только задумка', 'Idea Only'))}
+                            ${esc(tx('Только задумка (без анкет)', 'Idea Only (No Questionnaire)'))}
                         </button>
                     </div>
                     <div style="margin-top:4px;font-size:11px;color:var(--nmf-text-muted)">
                         ${esc(sess.architect.useIntake !== false
-                            ? tx('Усиливается параметрами вашей Главной Анкеты со Стартового экрана (даже если она пустая, сборка сработает чисто).', 'Enhanced by your Main Questionnaire from the Start Screen (works cleanly even if left blank).')
-                            : tx('Чистый лист: ИИ возьмёт 100% сюжета только из текста ниже (без фандомов и тропов Анкеты).', 'Clean slate: AI uses 100% only your text below (ignoring Main Questionnaire).'))}
+                            ? describeQuestionnaireSourceClarification(sess, 'story')
+                            : tx('Чистый лист: ИИ возьмёт 100% сюжета только из текста ниже (обе анкеты отключены).', 'Clean slate: AI uses 100% only your text below (both questionnaires off).'))}
                     </div>
                 </div>
                 <div class="nmf-field">
@@ -1422,10 +1428,10 @@ export function renderCreateTab(sess) {
                             placeholder: tx('Свободно опишите персонажа, сцену или мир...', 'Freely describe character, scene, or world...'),
                         })}
                     </div>
-                    <textarea class="nmf-textarea" style="min-height:145px" data-arch="freeConcept" placeholder="${esc(sess.architect.useIntake !== false ? tx('Добавьте ключевую задумку, внешность, характер и завязку — остальное дополнит Анкета сессии...', 'Write your core idea, appearance, personality & hook — Session Questionnaire fills the rest...') : tx('Полное свободное описание героя или мира с нуля (без привязки к Анкете)...', 'Complete freeform description of the character or world from scratch...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(sess.architect.freeConcept)}</textarea>
+                    <textarea class="nmf-textarea" style="min-height:145px" data-arch="freeConcept" placeholder="${esc(sess.architect.useIntake !== false ? tx('Добавьте ключевую задумку, внешность, характер и завязку — остальное дополнит Сюжетная анкета...', 'Write your core idea, appearance, personality & hook — Story Questionnaire fills the rest...') : tx('Полное свободное описание героя или мира с нуля (без привязки к анкетам)...', 'Complete freeform description of the character or world from scratch...'))}" ${sess.frozen ? 'disabled' : ''}>${esc(sess.architect.freeConcept)}</textarea>
                 </div>
                 <button type="button" class="nmf-btn-primary" style="width:100%" data-act="build-from-architect" ${state.busy || sess.frozen ? 'disabled' : ''}>
-                    ${NMF_ICONS.spark} ${esc(sess.architect.useIntake !== false ? tx('Собрать карточку с ИИ (Задумка + Анкета)', 'Build Card with AI (Idea + Questionnaire)') : tx('Собрать карточку с ИИ только по задумке', 'Build Card with AI (Idea Only)'))}
+                    ${NMF_ICONS.spark} ${esc(sess.architect.useIntake !== false ? tx('Собрать с ИИ (Задумка + Сюжетная анкета)', 'Build with AI (Idea + Story Questionnaire)') : tx('Собрать карточку с ИИ только по задумке', 'Build Card with AI (Idea Only)'))}
                 </button>
             </div>
         </div>`;
@@ -1433,6 +1439,7 @@ export function renderCreateTab(sess) {
 
     return `
     ${roomHeaderHtml}
+    ${renderPinnedMusicBannerHtml(sess)}
     <div class="nmf-home-stack">
         <span class="nmf-section-kicker">${esc(tx('Выберите режим работы с карточкой:', 'Choose card workflow:'))}</span>
         <div class="nmf-home-card-grid">
@@ -1460,9 +1467,9 @@ export function renderCreateTab(sess) {
 export function summarizeProfileFieldSub(rawText = '', emptyRu = 'Пусто · нажмите для ввода', emptyEn = 'Empty · tap to write') {
     const txt = String(rawText || '').trim();
     if (!txt) return tx(emptyRu, emptyEn);
-    const words = countWords(txt);
+    const stat = formatCounterStat(txt, null, { compact: true });
     const cleanOneLine = txt.replace(/\s+/g, ' ').slice(0, 42);
-    return `${words} ${tx('сл.', 'w.')} · ${cleanOneLine}${txt.length > 42 ? '…' : ''}`;
+    return `${stat} · ${cleanOneLine}${txt.length > 42 ? '…' : ''}`;
 }
 
 export function renderFullscreenFieldEditorModal(sess) {
@@ -1516,7 +1523,7 @@ export function renderFullscreenFieldEditorModal(sess) {
                         ${esc(fs.title || tx('Полноэкранный редактор поля', 'Fullscreen Field Editor'))}
                     </div>
                     <div id="nmf-fs-live-counter" style="font-family:var(--nmf-font-mono);font-size:10px;color:var(--nmf-text-muted)">
-                        ${words} ${esc(tx('слов', 'words'))} · ${chars} ${esc(tx('симв.', 'chars'))}
+                        ${esc(formatCounterStat(curVal))}
                     </div>
                 </div>
                 <button type="button" class="nmf-icon-btn nmf-sq" data-act="close-fs-field" title="${esc(tx('Закрыть', 'Close'))}">${NMF_ICONS.close}</button>
@@ -1615,8 +1622,8 @@ export function renderEditorTab(sess) {
     const cfg = getSettings();
     const canArt = detectImageExtensions().hasAny && cfg.imageSource !== 'off';
     const hasCodex = detectPocketCodex();
-    const totalWords = countWords(c.description) + countWords(c.first_mes) + countWords(c.personality) + countWords(c.scenario) + countWords(c.system_prompt);
-    const approxTokens = Math.round(totalWords * 1.38);
+    const combinedCardText = [c.description, c.first_mes, c.personality, c.scenario, c.system_prompt].filter(Boolean).join('\n');
+    const totalStatLabel = formatCounterStat(combinedCardText, cfg, { compact: true });
     const canOverwriteOriginal = Boolean(c.sourceAvatarId && c.sourceLoadedFromTavern);
     const cardAvatarUrl = resolveEntityDisplayUrl(c);
     const hasAnyCardContent = Boolean(c.name || c.description || c.first_mes || c.personality || c.scenario || cardAvatarUrl);
@@ -1649,7 +1656,7 @@ export function renderEditorTab(sess) {
         <div class="nmf-hcard nmf-hcard-open">
             <div class="nmf-hcard-body" style="border-top:none;display:flex;flex-direction:column;gap:8px">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-                    <span class="nmf-label" style="color:var(--nmf-accent)">${esc(title)} · ${countWords(val)} ${esc(tx('слов', 'words'))}</span>
+                    <span class="nmf-label" style="color:var(--nmf-accent)">${esc(title)} · ${esc(formatCounterStat(val, cfg, { compact: true }))}</span>
                     <div style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
                         ${renderFsExpandBtnHtml({ fsKind: 'card', fsField: field, fsTitle: title, placeholder })}
                         <button type="button" class="nmf-chip" data-act="toggle-profile-card" data-pcard="${esc(key)}">${esc(tx('Свернуть', 'Close'))}</button>
@@ -1680,19 +1687,24 @@ export function renderEditorTab(sess) {
     const greetingLangShortcutHtml = `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:6px 8px;border:1px dashed var(--nmf-border-active);border-radius:var(--nmf-radius);background:var(--nmf-bg)">
         <span style="font-size:10.5px;color:var(--nmf-text-muted)">
-            ${esc(tx(`Анкета: альтов по умолчанию — ${sess.intake.altGreetingsCount ?? 1}`, `Questionnaire: default alts — ${sess.intake.altGreetingsCount ?? 1}`))}
+            ${esc(tx(`Из Сюжетной анкеты: альтов — ${sess.intake.altGreetingsCount ?? 1}`, `From Story Questionnaire: alts — ${sess.intake.altGreetingsCount ?? 1}`))}
         </span>
-        <button type="button" class="nmf-chip" data-act="open-intake-greeting-langs">
-            ${NMF_ICONS.sliders} ${esc(tx('Языки 1-го сообщения и альтов', '1st Message & Alt Languages'))}
-        </button>
+        <div style="display:inline-flex;gap:5px;flex-wrap:wrap">
+            <button type="button" class="nmf-chip" data-act="open-scene-photo-modal" ${sess.frozen ? 'disabled' : ''}>
+                ${NMF_ICONS.scenePhoto} ${esc(tx('Вписать фото в сцену', 'Insert Photo into Scene'))}
+            </button>
+            <button type="button" class="nmf-chip" data-act="open-intake-greeting-langs">
+                ${NMF_ICONS.sliders} ${esc(tx('Языки сцен', 'Scene Languages'))}
+            </button>
+        </div>
     </div>`;
 
     const altSubSummary = altList.length === 0
         ? tx('0 доп. сцен · добавить или языки', '0 alt scenes · add or languages')
-        : tx(`Сцен: ${altList.length} · ${countWords(altList.join(' '))} сл.`, `Scenes: ${altList.length} · ${countWords(altList.join(' '))} w.`);
+        : tx(`Сцен: ${altList.length} · ${formatCounterStat(altList.join(' '), cfg, { compact: true })}`, `Scenes: ${altList.length} · ${formatCounterStat(altList.join(' '), cfg, { compact: true })}`);
 
     const metaSubSummary = [
-        c.creator_notes ? `${countWords(c.creator_notes)} ${tx('сл.', 'w.')}` : '',
+        c.creator_notes ? formatCounterStat(c.creator_notes, cfg, { compact: true }) : '',
         c.tags ? `${String(c.tags).slice(0, 22)}` : '',
         c.creator ? `${c.creator}` : '',
     ].filter(Boolean).join(' · ') || tx('Creator Notes, теги и автор', 'Creator Notes, tags & author');
@@ -1723,10 +1735,11 @@ export function renderEditorTab(sess) {
     return `
     <div class="nmf-home-stack">
         ${slotStripHtml}
+        ${renderPinnedMusicBannerHtml(sess, c)}
 
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;padding:0 2px">
-            <span class="nmf-label" style="color:var(--nmf-accent)">
-                ${esc(tx('Слот:', 'Slot:'))} ${esc(CARD_SLOT_DEFS.find((d) => d.id === sess.activeCardSlot)?.label || tx('Профиль', 'Profile'))}${canOverwriteOriginal ? ` · ${esc(c.sourceAvatarId)}` : ''} · ${totalWords} ${esc(tx('сл.', 'w.'))} (~${approxTokens} ${esc(tx('ток.', 'tok.'))})
+            <span class="nmf-label" id="nmf-editor-slot-summary" style="color:var(--nmf-accent)">
+                ${esc(tx('Слот:', 'Slot:'))} ${esc(CARD_SLOT_DEFS.find((d) => d.id === sess.activeCardSlot)?.label || tx('Профиль', 'Profile'))}${canOverwriteOriginal ? ` · ${esc(c.sourceAvatarId)}` : ''} · ${esc(totalStatLabel)}
             </span>
             <div style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap">
                 <button type="button" class="nmf-chip ${state.profileTavernPickerOpen ? 'nmf-on' : ''}" data-act="toggle-profile-tavern-picker" ${sess.frozen ? 'disabled' : ''}>
@@ -1783,7 +1796,7 @@ export function renderEditorTab(sess) {
                         <label class="nmf-label">${esc(tx('Имя / Название карточки', 'Card Name / Title'))}</label>
                         <input type="text" class="nmf-input" data-card="name" value="${esc(c.name)}" placeholder="${esc(tx('Название карточки...', 'Character or world name...'))}" ${sess.frozen ? 'disabled' : ''}/>
                     </div>
-                    <div class="nmf-btn-row">
+                    <div class="nmf-btn-row" style="flex-wrap:wrap">
                         <label class="nmf-btn-secondary" style="min-height:29px;font-size:10.5px;cursor:pointer">
                             ${NMF_ICONS.upload} ${esc(tx('Фото', 'Photo'))}
                             <input type="file" id="nmf-avatar-upload" accept="image/*" style="display:none" ${sess.frozen ? 'disabled' : ''}/>
@@ -1791,6 +1804,12 @@ export function renderEditorTab(sess) {
                         ${cardAvatarUrl ? `<button type="button" class="nmf-btn-secondary" style="min-height:29px;font-size:10.5px" data-act="open-crop-editor" title="${esc(tx('Интерактивно кадрировать арт карточки', 'Crop card artwork'))}">${NMF_ICONS.crop} ${esc(tx('Кадр', 'Crop'))}</button>` : ''}
                         <button type="button" class="nmf-btn-secondary" style="min-height:29px;font-size:10.5px" data-act="open-translate-modal" title="${esc(tx('Перевести карточку на другой язык', 'Translate card'))}">
                             ${NMF_ICONS.translate} ${c.savedTranslation ? `${esc(tx('Перевод', 'Translated'))} (${esc(c.savedTranslation.lang)})` : esc(tx('Перевод ИИ', 'AI Translate'))}
+                        </button>
+                        <button type="button" class="nmf-btn-secondary" style="min-height:29px;font-size:10.5px" data-act="toggle-counter-unit" title="${esc(tx('Переключить единицу счётчика: Токены или Символы', 'Toggle counter unit: Tokens or Characters'))}">
+                            ${NMF_ICONS.counter} ${esc(cfg.counterUnit === 'chars' ? tx('Символы', 'Chars') : tx('Токены', 'Tokens'))}
+                        </button>
+                        <button type="button" class="nmf-btn-secondary" style="min-height:29px;font-size:10.5px" data-act="open-scene-photo-modal" title="${esc(tx('Вписать готовое фото с диска в первое сообщение', 'Insert disk photo into opening scene'))}" ${sess.frozen ? 'disabled' : ''}>
+                            ${NMF_ICONS.scenePhoto} ${esc(tx('Фото в 1-е сообщ.', 'Photo in 1st Msg'))}
                         </button>
                         ${cardAvatarUrl ? `<button type="button" class="nmf-btn-secondary nmf-btn-danger" style="min-height:29px;font-size:10.5px" data-act="clear-avatar">${esc(tx('Сброс', 'Reset'))}</button>` : ''}
                     </div>
@@ -1887,7 +1906,7 @@ export function renderEditorTab(sess) {
                     return `
                     <div class="nmf-editor-field-card">
                         <div class="nmf-editor-field-head">
-                            <span class="nmf-editor-field-title">${esc(altTitle)} · ${countWords(ag)} ${esc(tx('слов', 'words'))}</span>
+                            <span class="nmf-editor-field-title">${esc(altTitle)} · ${esc(formatCounterStat(ag, cfg, { compact: true }))}</span>
                             <div style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
                                 ${renderFsExpandBtnHtml({
                                     fsKind: 'alt',
@@ -1999,7 +2018,7 @@ export function renderEditorTab(sess) {
                 </div>
                 <div class="nmf-field">
                     <div class="nmf-label">
-                        <span>System Prompt · ${countWords(c.system_prompt)} ${esc(tx('слов', 'words'))}</span>
+                        <span>System Prompt · ${esc(formatCounterStat(c.system_prompt, cfg, { compact: true }))}</span>
                         ${renderFsExpandBtnHtml({
                             fsKind: 'card',
                             fsField: 'system_prompt',
@@ -2011,7 +2030,7 @@ export function renderEditorTab(sess) {
                 </div>
                 <div class="nmf-field">
                     <div class="nmf-label">
-                        <span>Post-History Instructions · ${countWords(c.post_history_instructions)} ${esc(tx('слов', 'words'))}</span>
+                        <span>Post-History Instructions · ${esc(formatCounterStat(c.post_history_instructions, cfg, { compact: true }))}</span>
                         ${renderFsExpandBtnHtml({
                             fsKind: 'card',
                             fsField: 'post_history_instructions',
@@ -2046,20 +2065,14 @@ export function renderEditorTab(sess) {
 
         <!-- SAVE TO TAVERN / EXTENSION VAULT / EXPORT -->
         <div class="nmf-panel nmf-panel-sub" style="display:flex;flex-direction:column;gap:7px">
-            <div style="font-size:11px;line-height:1.4;color:var(--nmf-text-muted)">
-                <strong style="color:var(--nmf-accent)">${esc(tx('Хранилище:', 'Vault:'))}</strong>
-                ${esc(tx(
-                    ' сохраняет готовую карточку с артом внутри самого расширения (отдельная вкладка «Хранилище» внизу меню), откуда её можно отправить в Таверну или распаковать обратно в Профиль.',
-                    ' stores your finished card & art inside the dedicated Vault tab in the bottom menu, ready to send to Tavern or unpack back into Profile anytime.',
-                ))}
-            </div>
-            <div class="nmf-btn-row">
+            <div class="nmf-btn-row" style="align-items:center">
                 <button type="button" class="nmf-btn-primary" style="flex:1" data-act="save-to-tavern-new" ${state.busy ? 'disabled' : ''}>
                     ${NMF_ICONS.save} ${esc(tx('В Таверну (новая)', 'To Tavern (New)'))}
                 </button>
                 <button type="button" class="nmf-btn-secondary" data-act="save-card-to-vault" title="${esc(tx('Сохранить карточку внутри расширения в Хранилище', 'Save card inside Extension Vault'))}">
                     ${NMF_ICONS.vault} ${esc(tx('В Хранилище', 'To Vault'))}
                 </button>
+                ${helpBtn('vault_slots')}
                 ${canOverwriteOriginal ? `<button type="button" class="nmf-btn-secondary" data-act="save-to-tavern-overwrite" ${state.busy ? 'disabled' : ''}>${esc(tx('Обновить в Таверне', 'Update in Tavern'))}</button>` : ''}
             </div>
             <div class="nmf-btn-row" style="margin-top:2px">
@@ -2116,4 +2129,148 @@ export function renderMusicLabTab(sess) {
         renderStudioRoomBar,
         rosterChars: state.rosterChars || [],
     });
+}
+
+export function renderScenePhotoInsertModal(sess) {
+    if (!state.scenePhotoModalOpen || !sess) return '';
+    syncSessionActiveSlot(sess);
+    const c = sess.card || {};
+    const altList = Array.isArray(c.alternate_greetings) ? c.alternate_greetings : [];
+
+    const sourceOptions = [];
+    const cardUrl = safeImgSrc(resolveEntityDisplayUrl(c));
+    if (cardUrl) {
+        sourceOptions.push({ key: 'card_avatar', label: tx('Обложка / фото этой карточки', 'Current Card Portrait / Photo'), previewUrl: cardUrl });
+    }
+    const photoLabUrl = safeImgSrc(resolveEntityDisplayUrl(sess.photoLab?.photo));
+    if (photoLabUrl && photoLabUrl !== cardUrl) {
+        sourceOptions.push({ key: 'photo_lab', label: tx('Исходный арт со стола «Образ»', 'Source Artwork from Image Lab'), previewUrl: photoLabUrl });
+    }
+    const conceptSheetUrl = safeImgSrc(resolveEntityDisplayUrl(sess.conceptLab?.singleSheet));
+    if (conceptSheetUrl) {
+        sourceOptions.push({ key: 'concept_sheet', label: tx('Концепт-лист из Концепт-арт Бюро', 'Concept Sheet from Concept Lab'), previewUrl: conceptSheetUrl });
+    }
+    if (Array.isArray(sess.conceptLab?.seriesFrames)) {
+        sess.conceptLab.seriesFrames.forEach((fr, idx) => {
+            const fUrl = safeImgSrc(resolveEntityDisplayUrl(fr));
+            if (fUrl) {
+                sourceOptions.push({
+                    key: `concept_frame:${idx}`,
+                    label: tx(`Кадр Концепта #${idx + 1}: ${fr.title || ''}`, `Concept Frame #${idx + 1}: ${fr.title || ''}`),
+                    previewUrl: fUrl,
+                });
+            }
+        });
+    }
+    if (state.scenePhotoCustomDataUrl) {
+        sourceOptions.push({
+            key: 'custom_upload',
+            label: tx('Загруженное фото с устройства', 'Uploaded Device Image'),
+            previewUrl: safeImgSrc(state.scenePhotoCustomDataUrl),
+        });
+    }
+
+    const activeSrcKey = sourceOptions.some((o) => o.key === state.scenePhotoSourceKey)
+        ? state.scenePhotoSourceKey
+        : (sourceOptions[0]?.key || 'custom_upload');
+    const pickedSrcObj = sourceOptions.find((o) => o.key === activeSrcKey) || null;
+    const targetField = state.scenePhotoTargetField || 'first_mes';
+    const pMode = state.scenePhotoPlacementMode || 'weave';
+
+    const placementVariants = [
+        {
+            id: 'top_instant',
+            title: tx('1. Пролог в начало сцены (0 токенов · мгновенно)', '1. Prologue at Scene Top (0 tokens · instant)'),
+            sub: tx('Сохраняет фото на диск Таверны и аккуратно ставит перед текстом первого сообщения без вызова ИИ.', 'Saves photo to Tavern disk and places it cleanly at the top of the greeting without calling AI.'),
+        },
+        {
+            id: 'weave',
+            title: tx('2. Органично вплести в сцену с помощью ИИ', '2. Weave Naturally into Scene via AI'),
+            sub: tx('ИИ читает текущее 1-е сообщение, находит лучший визуальный момент и бережно вставляет готовый кадр с диска, не ломая ваш текст.', 'AI finds the strongest visual beat inside the existing opening scene and inserts the disk image tag cleanly.'),
+        },
+        {
+            id: 'rebuild_around_photo',
+            title: tx('3. Выстроить стартовую сцену вокруг этого кадра (ИИ)', '3. Build Opening Scene Around This Photo (AI)'),
+            sub: tx('ИИ создаёт или обновляет стартовую сцену так, чтобы этот снимок стал её живой кульминацией.', 'AI writes or refreshes the opening scene centered around this exact image.'),
+        },
+        {
+            id: 'bottom_instant',
+            title: tx('4. Финальный стоп-кадр в конец сцены (0 токенов · мгновенно)', '4. Closing Frame at Scene End (0 tokens · instant)'),
+            sub: tx('Мгновенно добавляет сохранённый на диске снимок в самый конец стартового сообщения.', 'Instantly places the disk-saved image at the end of the opening message.'),
+        },
+    ];
+
+    return `
+    <div class="nmf-sheet-backdrop" id="nmf-scene-photo-backdrop">
+        <div class="nmf-sheet-panel">
+            <div class="nmf-sheet-head">
+                <div style="font-family:var(--nmf-font-title);font-size:15px;font-weight:700;color:var(--nmf-accent);display:flex;align-items:center;gap:7px">
+                    ${NMF_ICONS.scenePhoto}
+                    <span>${esc(tx('Вписать готовое фото в 1-е сообщение', 'Insert Ready Photo into 1st Message'))}</span>
+                </div>
+                <button type="button" class="nmf-icon-btn nmf-sq" data-act="close-scene-photo-modal">${NMF_ICONS.close}</button>
+            </div>
+            <div class="nmf-sheet-body" style="display:flex;flex-direction:column;gap:10px">
+                <div style="font-size:11.5px;line-height:1.45;color:var(--nmf-text-muted)">
+                    ${esc(tx('Фото сохраняется прямо на диск Таверны и вставляется родным тегом готового изображения (как в SillyImages) — открывается в чате мгновенно за 0 токенов рисования.', 'Image is saved directly to Tavern disk and inserted using SillyImages\' native persisted image tag — loads instantly in chat at 0 image tokens.'))}
+                </div>
+
+                <!-- 1. IMAGE SOURCE -->
+                <div class="nmf-sub-group" style="display:flex;flex-direction:column;gap:7px">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+                        <span class="nmf-label" style="margin:0">${esc(tx('1. Какое фото использовать', '1. Choose Image'))}</span>
+                        <button type="button" class="nmf-chip" data-act="trigger-scene-photo-upload">
+                            ${NMF_ICONS.upload} <span>${esc(tx('+ Загрузить другой файл', '+ Upload Another File'))}</span>
+                        </button>
+                    </div>
+                    ${sourceOptions.length > 0 ? `
+                    <select class="nmf-select" data-scene-photo="sourceKey">
+                        ${sourceOptions.map((o) => `<option value="${esc(o.key)}" ${activeSrcKey === o.key ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+                    </select>` : `
+                    <div style="padding:10px;border:1px dashed var(--nmf-border);border-radius:var(--nmf-radius);font-size:11.5px;color:var(--nmf-text-muted);text-align:center">
+                        ${esc(tx('У карточки пока нет прикреплённого фото — нажмите «+ Загрузить другой файл» выше.', 'No portrait attached yet — tap "+ Upload Another File" above.'))}
+                    </div>`}
+                    ${pickedSrcObj?.previewUrl ? `
+                    <div style="max-height:150px;overflow:hidden;border-radius:var(--nmf-radius);border:1px solid var(--nmf-border);background:var(--nmf-bg);display:flex;justify-content:center">
+                        <img src="${esc(pickedSrcObj.previewUrl)}" style="max-height:148px;width:auto;object-fit:contain;display:block" alt="Preview"/>
+                    </div>` : ''}
+                </div>
+
+                <!-- 2. TARGET GREETING -->
+                ${altList.length > 0 ? `
+                <div class="nmf-field">
+                    <label class="nmf-label">${esc(tx('2. Куда вставить кадр', '2. Target Scene'))}</label>
+                    <select class="nmf-select" data-scene-photo="targetField">
+                        <option value="first_mes" ${targetField === 'first_mes' ? 'selected' : ''}>${esc(tx('Основное Первое сообщение', 'Main First Message'))}</option>
+                        ${altList.map((_, idx) => `<option value="alt:${idx}" ${targetField === `alt:${idx}` ? 'selected' : ''}>${esc(tx(`Альт-приветствие #${idx + 1}`, `Alt Greeting #${idx + 1}`))}</option>`).join('')}
+                    </select>
+                </div>` : ''}
+
+                <!-- 3. PLACEMENT VARIANTS -->
+                <div class="nmf-sub-group" style="display:flex;flex-direction:column;gap:6px">
+                    <span class="nmf-label" style="margin:0">${esc(tx('Вариант вставки в сцену', 'Placement Variant'))}</span>
+                    ${placementVariants.map((v) => {
+                        const isSel = pMode === v.id;
+                        return `
+                        <button type="button" class="nmf-home-mode-btn ${isSel ? 'nmf-active' : ''}" style="text-align:left;align-items:flex-start" data-act="pick-scene-photo-mode" data-pmode="${v.id}">
+                            <strong style="font-size:12px;color:${isSel ? 'var(--nmf-accent)' : 'var(--nmf-text)'}">${esc(v.title)}</strong>
+                            <span style="font-size:11px;color:var(--nmf-text-muted);line-height:1.35">${esc(v.sub)}</span>
+                        </button>`;
+                    }).join('')}
+                </div>
+
+                ${(pMode === 'weave' || pMode === 'rebuild_around_photo') ? `
+                <div class="nmf-field">
+                    <label class="nmf-label">${esc(tx('Подсказка для ИИ по кадру (необязательно)', 'Optional Scene Hint for AI'))}</label>
+                    <input type="text" class="nmf-input" data-scene-photo="note" value="${esc(state.scenePhotoNote || '')}" placeholder="${esc(tx('Например: что изображено на фото или в какой момент показать...', 'Optional note on what is shown or when to reveal it...'))}"/>
+                </div>` : ''}
+            </div>
+            <div class="nmf-sheet-foot" style="gap:8px">
+                <button type="button" class="nmf-btn-secondary" data-act="close-scene-photo-modal">${esc(tx('Отмена', 'Cancel'))}</button>
+                <button type="button" class="nmf-btn-primary" style="flex:1" data-act="execute-scene-photo-insert" ${state.busy || !pickedSrcObj ? 'disabled' : ''}>
+                    ${NMF_ICONS.spark} ${esc((pMode === 'top_instant' || pMode === 'bottom_instant') ? tx('Вставить мгновенно (0 токенов)', 'Insert Instantly (0 tokens)') : tx('Вписать фото с помощью ИИ', 'Insert Photo with AI'))}
+                </button>
+            </div>
+        </div>
+    </div>`;
 }

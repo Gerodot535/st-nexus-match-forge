@@ -591,7 +591,31 @@ export const HELP_TOPICS_EN = Object.freeze({
     },
     vault_slots: {
         title: '5 Draft Slots & Cross-Session Vault',
-        body: 'Each session holds 5 independent draft slots (Swipes, Gacha, Blitz, Create, Manual) so building a Gacha hero never overwrites your Swipe or Manual draft.\n\nTap "To Vault" in Profile to store finished cards (text + portrait) across all sessions!',
+        body: 'Each session holds 5 independent draft slots (Swipes, Gacha, Blitz, Create, Manual) so building a Gacha hero never overwrites your Swipe or Manual draft.\n\nTap "To Vault" in Profile to store finished cards (text + portrait) across all sessions, or open Collection -> Music to listen to and manage your saved tracks!',
+    },
+    transport_mode: {
+        title: 'Via Tavern Preset vs Strict JSON Schema',
+        body: '• Via Tavern Preset: sends requests through your active RP preset in SillyTavern (its instructions and writing voice help bypass refusals and produce livelier prose). Open chat character cards and Lorebooks are automatically stripped so they never pollute generation.\n• Strict JSON Schema: sends clean structured JSON requests directly to the model without RP preset prompts.',
+    },
+    reasoning_effort: {
+        title: 'AI Reasoning Effort in Forge',
+        body: 'Controls how deeply thinking models deliberate inside NexusMatch Forge (your main RP chat preset in SillyTavern stays untouched).\n\nWe recommend keeping "Auto" or "Low": high reasoning levels tend to over-rationalize, repeat similar character archetypes, and consume extra token quota.',
+    },
+    story_questionnaire: {
+        title: 'Session Story Questionnaire',
+        body: 'Single-page Story Questionnaire for the current session: every field is optional, and leaving fields blank gives AI more creative freedom and randomness. Genre, trope, and ban chips insert directly into text fields.\n\nApplies to Swipes and modes where "Story Questionnaire" is enabled — never affects Gacha (which has its own Gacha Questionnaire).',
+    },
+    gacha_questionnaire: {
+        title: 'Gacha Summon Questionnaire',
+        body: 'Applies strictly to Gacha summons and never mixes with the Session Story Questionnaire. Leave fields blank for maximum procedural randomness from your "+" tags!',
+    },
+    music_vibe_guide: {
+        title: 'Musical Vibe, Song Meaning & Pinning',
+        body: 'Each uploaded audio track is analyzed by AI strictly once: AI unpacks what the song is truly singing about (its emotional story, subtext, and metaphor — without quoting verbatim lyrics) plus its vocals, rhythm, and soundscape.\n\nSaved tracks live visually in Collection -> Music with a built-in audio player. Pin a song to let its meaning and atmosphere flow across Blitz, Concept Art Lab, Image & Music Lab, and V2 Card synthesis!',
+    },
+    altar_guide: {
+        title: 'Altar: Card Fusion & Star Ascension',
+        body: '• Star Ascension (+1 star): sacrifice unwanted Gacha cards (1 star = 1 pt ... 5 stars = 5 pts) to promote a favorite card step by step (1->2 costs 1 pt, 2->3 costs 2 pts, 3->4 costs 3 pts, 4->5 costs 4 pts).\n• Hero Synthesis: combine 2–3 cards into a brand-new fused character.',
     },
 });
 

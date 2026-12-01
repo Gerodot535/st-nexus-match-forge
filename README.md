@@ -1,87 +1,97 @@
 <div align="center">
 
-# NexusMatch Forge `[Public Beta v1]`
+# ✨ NexusMatch Forge `[Public Beta v2]` ✨
 
-**An Interactive Swipe-Deck, Astral Gacha Summoner & Soul Alchemy Altar, Vision Photo-to-Card & Concept Art Labs, Blitz Quiz, AU Multiverse Adapter with Greeting Sculptor, and Lossless Character / World / RPG Card V2 Studio for SillyTavern — crafted for Android Mobile and Desktop.**
+**Your cozy, all-in-one creative studio for SillyTavern — forge living Characters, NPC-free Worlds, and Game-Master RPG Campaigns through Infinite Swipes, Astral Gacha & Ascension, Art + Music Vibes, Blitz Interviews, Concept Art Bureau, Safe AU Multiverse Transfers, and a Lossless V2 Editor.** 🎴🎵🎨
 
-[**English Documentation**](README.md) · [**Русская документация (RU)**](README.ru.md) · [**Illustrated Visual Guide (RU)**](https://gerodot535.github.io/nexus-match-forge.html) · [**Author Telegram**](https://t.me/AIdegenerate1) · [**Changelog**](CHANGELOG.md) · [**MIT License**](LICENSE)
+🌐 [**English Documentation**](README.md) · 🇷🇺 [**Русская документация (RU)**](README.ru.md) · 📖 [**Interactive Guide (EN)**](https://gerodot535.github.io/nexus-match-forge-en.html) · 📖 [**Путеводитель (RU)**](https://gerodot535.github.io/nexus-match-forge.html) · 💬 [**Author Telegram**](https://t.me/AIdegenerate1) · 📜 [**Changelog**](CHANGELOG.md) · ⚖️ [**MIT License**](LICENSE)
 
 </div>
 
 ---
 
-> **[WHY PUBLIC BETA V1 (`v1.0.0-beta.1`) & SUPPORTED PLATFORMS]**
-> - **Why Open Public Beta:** `NexusMatch Forge` is a large multi-module studio combining 12 AI generators, 27 LLM Chat Completion sources, 9+ image backends, and dozens of user-configurable variables. A solo developer physically cannot test every possible provider and setting combination alone in the wild — so this initial public release ships as **Public Beta v1**. Community feedback and issue reports are warmly welcomed!
-> - **Minimum SillyTavern Version:** `1.19.0` (**`1.19.1`** or newer recommended).
-> - **Tested Platforms:** Desktop browsers (Windows / Linux / macOS) and **Android (Termux + Mobile Chromium / WebView, verified on Android 16)**. Remote iOS Safari clients have not been hardware-tested.
+> 🚀 **Welcome to Public Beta v2 (`v2.0.0-beta.1`)!**
+> - 🛠️ **Why Open Public Beta:** `NexusMatch Forge` is a huge modular studio uniting 12+ AI generators, 27 Chat Completion sources, both `SillyImages` and native SillyTavern `SD`, audio/vision labs, and dozens of tweakable variables. One author simply cannot test every single provider, proxy, and combo alone in the wild — so we ship openly as **Public Beta v2** and warmly welcome your feedback, ideas, and bug reports!
+> - 🧩 **Minimum SillyTavern Version:** `1.19.0` (**`1.19.1`** or newer recommended).
+> - 📱 **Tested Platforms:** Desktop browsers (Windows / Linux / macOS) and **Android (Termux + Mobile Chromium / WebView, verified on Android 16)**. Remote iOS Safari clients have not been hardware-tested yet.
 
 ---
 
-## Overview
+## 🌟 What's New in Public Beta v2
 
-**NexusMatch Forge** (`Public Beta v1` · `v1.0.0-beta.1` · *Atelier & Card Studio* design) is a standalone SillyTavern extension featuring **13 muted editorial palettes** (*Calm / Kit* + *Gustave Doré*), 3-pillar `Studio · Collection · Editor` navigation, and an anchor-free prompt architecture:
-
-1. **Format Profiles, 8 Editable Card Templates & Anti-Slop** — unified top Studio drawer with saved configuration profiles: LLM transport mode, **8 clean `## Heading` templates** (all directly editable with one-click reset) plus custom user templates, AI-powered template extraction from any existing Tavern card, word-budget presets, independent card/greeting language controls, `+1 Alt`, custom literary voice, and an editable **Anti-Slop** preset shared across all generators.
-2. **Main Story Questionnaire & Story Dynamic Modes** — single-sheet intake (`Setting, Era & Genres`, `Plot & Your Role`, `Traits, Archetype & Tropes`, `Unified Stop-List`) paired with **Story Dynamic** controls:
-   - **6 Directly Editable Base Modes:** `Plot & Natural Flow` *(neutral default — zero forced romance on sight)*, `Pure Plot / No Romance`, `Conflict / Rivalry / Tension`, `Slow Burn`, `Enemies to Lovers`, and `Romance / Attraction / Flirt`.
-   - **`+ Combination` & `+ Custom`:** blend multiple dynamics together or create custom dynamic presets with your own label and prompt. All standalone modes without an intake form automatically default to neutral `Plot & Natural Flow`.
-3. **Swipe Deck (`Match Mode`)** — smooth 60fps card swipes for characters, NPC-free worlds, or Game-Master RPG campaigns (`1`, `3`, or `5` per batch), disliked-tag learning on pass, optional same-name/canon variations, **Passed Archive** recovery, and full V2 card synthesis inheriting portrait & visual traits.
-4. **Astral Gacha & Soul Alchemy Altar** — 100% isolated **Gacha Questionnaire** (with its own independent Story Dynamic selector), `+` tag prayer summoning, interactive `1★–5★` card reveal, and the **Soul Alchemy Altar** transmuting 2–3 donor cards (including any existing SillyTavern character) into a brand-new original character.
-5. **Blitz Questionnaire (4 Mutually Exclusive Cores)** — answer tailored AI multiple-choice questions driven cleanly by one chosen source: `Main Story Questionnaire`, `Gacha Questionnaire`, `Specific Character`, or `From Scratch`.
-6. **Photo-to-Card Lab (Vision) & Concept Art Bureau** — synthesize full V2 cards from any uploaded artwork via multimodal AI Vision (or text hints when using text-only models, preserving your uncompressed original artwork), plus unified character reference sheets and detail concept-art series with editable literary captions.
-7. **Free-Form Idea, AU Multiverse Transfer with Greeting Sculptor & Lossless V2 Editor** — build from free-form notes, adapt existing SillyTavern characters into alternate eras/universes without touching the original bot or its chat history, craft multi-scene opening greetings (`Greeting Sculptor`), translate cards across languages with AI, run soft AI edits with instant undo, and export lossless `.png` (`chara_card_v2`) / `.json`.
-
-> **Note on World Sandbox & RPG GM Engine Formats:** Both modes package specialized narrator / Game Master structures inside a standard **Character Card V2 (`chara_card_v2`)** container so they launch in SillyTavern just like any regular card.
+- 🧱 **Rebuilt from the Ground Up (10-Layer Modular Core):** The giant `778 KB` monolith has been cleanly refactored into **19 crisp ES modules** with **zero circular dependencies** (`acorn` AST + DFS verified) and **66/66 passing automated tests** — snappier, cleaner, and easier to grow.
+- 🎵 **Character from Art & Music + Personal Music Vault:** Drop in a song alongside (or instead of) an image! The AI reads the real emotional subtext and atmosphere of your track via native `audio_url` (zero copied lyrics or artist names), saves it in your **Collection -> Music** vault with a built-in audio player, and lets you pin that vibe straight across **Blitz**, **Concept Art**, **Photo Lab**, and **V2 Card** synthesis.
+- ⭐ **Gacha Card Ascension (`+1★`):** Inside the **Soul Alchemy Altar**, evolve any `1★–4★` hero step by step (`1★ -> 5★`), with a quota-friendly choice between rich AI lore evolution or instant zero-token rank-ups — plus optional portrait-face preservation when repainting the cover.
+- ♾️ **Infinite Tinder Swipes by Default:** Match a card and immediately see the next one with zero modal interruptions! The quick dislike/stop-word sheet pops up only when you hit **Pass**, and a fresh **`380+` Settings & Eras** tag deck (`↻ More`) keeps inspiration flowing endlessly.
+- 🖼️ **Photo in 1st Message (`SillyImages` Native Tag):** Insert any saved frame straight into `first_mes` in 4 clean layouts with one tap — zero background prompt bloat.
+- 🧠 **Interactive Thinking Levels Grid & Calmer UI:** Pick SillyTavern `1.19.0+` reasoning depth right on the Home screen (`Auto · Min · Low · Medium · High · Max`), switch between **Tokens / Characters** in the Editor, enjoy auto-growing multiline fields, tidy collapsible setup spoilers, and compact `[ ? ]` help popovers (which you can hide completely in Settings).
 
 ---
 
-## Card Safety, Chat Integrity & Backup Vault
+## 🧭 Inside the Studio (`Studio · Collection · Editor`)
 
-- **Non-Destructive Tavern Updates:** **Update in Tavern** uses SillyTavern's native `/api/characters/edit-avatar` and `/api/characters/merge-attributes` endpoints rather than re-importing, preserving `fav`, active `chat` bindings, `create_date`, `talkativeness`, `depth_prompt`, embedded `character_book`, and third-party `data.extensions` metadata.
-- **Pre-Overwrite Diff & Automatic Backup Vault:** Before updating an existing card, `NexusMatch Forge` re-reads the live file on disk, displays a changed-fields Diff sheet, and backs up the original PNG + V2 JSON into a local `IndexedDB` vault (with one-click **Download Backup PNG** in the Editor).
-- **Lossless `IndexedDB` Media Storage:** Candidate portraits, reference images, and shelved cards live in an isolated browser `IndexedDB` database rather than bloating SillyTavern's `settings.json`.
-- **Isolated Cancellation & Non-Mutating Streaming Control:** Cancelling a task inside `NexusMatch Forge` aborts only the local extension request without altering your active SillyTavern preset or interrupting chat generation.
+Crafted in a calm *Atelier & Card Studio* aesthetic with **13 muted editorial palettes** (*Calm / Kit* light themes + *Gustave Doré* dark themes) and an anchor-free prompt engine that never forces clichés on your stories:
 
----
+1. ⚙️ **Format Profiles, 8 Editable Card Templates & Anti-Slop** — collapsible Home setup with saved profiles: LLM transport mode, interactive Thinking Levels grid, **8 clean `## Heading` templates** (all directly editable with one-click reset) plus AI template extraction from any existing Tavern card, word-budget presets, independent card/greeting languages, `+1 Alt`, custom literary voice, and an editable **Anti-Slop** shield shared across generators.
+2. 📝 **Story Questionnaire & Story Dynamic Modes** — one-page intake (`380+` Settings & Eras, Plot & Your Role, Traits & Tropes, Unified Stop-List, free-text wishes) paired with **7 editable Story Dynamic modes** (`AI Freedom` default, `Plot & Natural Flow`, `Pure Plot`, `Conflict / Rivalry`, `Slow Burn`, `Enemies to Lovers`, `Romance / Flirt`, plus `+ Combination` and `+ Custom`) and full Character / Player gender, age & orientation controls.
+3. 🃏 **Infinite Swipe Deck (`Match Mode`)** — smooth 60fps card swipes for Characters, NPC-free Worlds, or RPG GM Campaigns (`1`, `3`, or `5` per batch), rolling anti-repeat for names & archetypes, anti-match memory from skipped cards, **Passed Archive** recovery, and seamless V2 synthesis inheriting portrait & visual traits.
+4. ✨ **Astral Gacha, Soul Alchemy Altar & Ascension** — 100% isolated **Gacha Questionnaire**, `+` tag prayer summoning, interactive `1★–5★` card unboxing, **Soul Fusion** (transmuting 2–3 donor cards or existing Tavern heroes into a brand-new character), and step-by-step **Card Ascension (`+1★`)**.
+5. ⚡ **Blitz Interview (4 Mutually Exclusive Cores)** — fast interactive AI multiple-choice Q&A cleanly grounded in your chosen source: `Story Questionnaire`, `Gacha Questionnaire`, `Specific Character`, or `From Scratch`.
+6. 🖼️ **Art & Music Lab (Vision + Audio) & Concept Art Bureau** — create full V2 cards from any illustration and/or audio track (preserving your original uncompressed art), plus cohesive character reference sheets and detail concept-art series with editable captions.
+7. 🌌 **Free-Form Idea, AU Multiverse Transfer & Lossless V2 Editor** — forge from free-form notes, safely port any existing Tavern hero into alternate universes (`AU + Questionnaire` or pure isolated `AU`) without touching the original bot or its chats, sculpt multiple greetings (`Greeting Sculptor`), drop frames into the 1st message, translate with AI, run soft surgical edits with instant undo, switch **Tokens / Chars**, and export lossless `.png` (`chara_card_v2`) / `.json`.
 
-## LLM Modes & Art Studio (`SillyImages` & Native Tavern `SD`)
-
-### Dual LLM Transport Modes
-- **Roleplay Preset Engine (`Prefill + User Message`):** Reuses your active SillyTavern Chat Completion preset, system prompt, and sampler parameters (automatically scrubbing active-chat leakage macros).
-- **Strict JSON Schema (`Core JSON Schema`):** Passes strict `jsonSchema` definitions into SillyTavern Core's `generateRawData()` for token-lean structured output.
-
-### Art Studio: `SillyImages` (`0xl0cal/sillyimages` v3.0+) & Native SillyTavern `Image Generation (SD)`
-Image generation is completely optional: without any configured image generator (or models), `NexusMatch Forge` runs cleanly in text-only mode, applies a monogram cover, stores an English `image_prompt` for later use, and lets you upload custom artwork anytime. Both engines are supported out of the box and kept completely isolated from each other:
-- **SillyImages (`0xl0cal/sillyimages` v3.0+):** Reads your `SillyImages` profiles without copying API keys — inherits dynamic aspect ratios/sizes across `OpenAI / GPT Image / DALL-E`, `OpenRouter` (10/14 ratios), `xAI Grok Imagine` (13 ratios + `auto`), `Gemini / Nano Banana 2` (up to 14 ratios), `Electron Hub`, `Naistera`, `NovelAI` (V4.5 / V5 with Opus Anlas protection), `Pollinations`, and `AUTOMATIC1111 / Forge`, with style/negative presets and up to 14 visual photo references.
-- **Native SillyTavern `Image Generation (SD)` (No Extra Extensions Needed):** Works directly with SillyTavern's built-in Image Generation module across all 24 native sources (`A1111 / Forge`, `ComfyUI`, `NovelAI`, `OpenAI`, `Pollinations`, `Google`, `OpenRouter`, `xAI`, `Electron Hub`, `NanoGPT`, `BFL`, `Fal.ai`, `Stability`, `Horde`, etc.) in quiet mode (`quiet=true`, `gallery=false`, `extend=false`, `edit=false`) without cluttering your chat or character gallery. Includes its own isolated **Custom Art Style** field, **Prompt Assembly Order** switch (`Style -> Character` / `Character -> Style`), temporary aspect ratio sizing, and extra negative tags *(text-to-image only; photo references remain exclusive to `SillyImages`)*.
-- **Canon-Safe Prompt Shield:** Optional visual-only fandom prompt toggle keeps canonical names in card text while sending pure visual descriptions to strict image providers.
+> 💡 **Note on World Sandbox & RPG GM Engine Formats:** Both modes package specialized narrator / Game Master structures inside a standard **Character Card V2 (`chara_card_v2`)** container so they launch in SillyTavern just like any regular card.
 
 ---
 
-## Installation in SillyTavern
+## 🛡️ Card Safety, Chat Integrity & Backup Vault
+
+- 🔒 **Non-Destructive Tavern Updates:** **Update in Tavern** uses SillyTavern's native `/api/characters/edit-avatar` and `/api/characters/merge-attributes` endpoints, preserving `fav`, active `chat` bindings, `create_date`, `talkativeness`, `depth_prompt`, embedded `character_book`, and third-party `data.extensions`.
+- 🗂️ **Pre-Overwrite Diff & Automatic Backup Vault:** Before updating a card, `NexusMatch Forge` re-reads the live file on disk, shows a clear Diff of changed fields, and saves the original PNG + V2 JSON into a local `IndexedDB` vault (with one-click **Download Backup PNG**).
+- 💎 **Lossless `IndexedDB` Media & Music Storage:** Portraits, concept sheets, audio vibes, and shelved cards stay cleanly isolated in browser storage instead of bloating `settings.json`.
+- 🛑 **Isolated Cancellation:** Stopping a Forge task cancels only the extension request without touching your active RP preset or live chat.
+
+---
+
+## 🎨 Dual LLM Modes & Dual Art Engines (`SillyImages` + Native `SD`)
+
+### 🤖 LLM Transport Modes
+- **Roleplay Preset Engine (`Prefill + User Message`):** Reuses your active SillyTavern Chat Completion preset and sampler settings while safely quarantining active-chat leakage macros.
+- **Strict JSON Schema (`Core JSON Schema`):** Calls SillyTavern Core's `generateRawData()` with strict schemas for lean, structured generation.
+
+### 🖌️ Art Studio (`SillyImages` v3.0+ & Built-In Tavern `Image Generation / SD`)
+Image generation is 100% optional — without any image engine configured, `NexusMatch Forge` works cleanly in text-only mode with monogram covers and saved English `image_prompt` drafts:
+- **SillyImages (`0xl0cal/sillyimages` v3.0+):** Reads profiles without copying API keys, inheriting dynamic model-aware ratios across `OpenAI / GPT Image / DALL-E`, `OpenRouter`, `xAI Grok Imagine`, `Gemini / Nano Banana 2`, `Electron Hub`, `Naistera`, `NovelAI` (V4.5 / V5 with Opus Anlas protection), `Pollinations`, and `A1111 / Forge`, plus style/negative presets and up to 14 photo references.
+- **Native SillyTavern `Image Generation (SD)` (Zero Extra Extensions Required):** Automatically works across all 24 built-in Tavern sources in quiet mode (`quiet=true`, `gallery=false`, `extend=false`, `edit=false`) with its own isolated **Custom Art Style**, **Prompt Assembly Order** (`Style -> Character` / `Character -> Style`), aspect ratio overrides, and extra negatives *(text-to-image; photo references stay exclusive to `SillyImages`)*.
+- **Canon-Safe Prompt Shield:** Optional visual-only shield keeps canonical names in card text while sending pure visual descriptions to strict image providers.
+
+---
+
+## 📦 Installation in SillyTavern
 
 1. Open **SillyTavern** (`>= 1.19.0`) -> **Extensions** panel -> **Install extension**.
-2. Paste the repository URL:
+2. Paste this repository URL:
    ```text
    https://github.com/Gerodot535/st-nexus-match-forge
    ```
-3. Reload the browser page. Open **NexusMatch Forge** from the **Character Management** top bar or the **Extensions** settings panel.
+3. Reload the browser page. Launch **NexusMatch Forge** from the **Character Management** top bar or the **Extensions** menu! 🎉
 
 ---
 
-## Credits & Community Inspiration
+## 💛 Credits, Co-Creation & Community Inspiration
 
-**NexusMatch Forge** is written entirely from scratch on an original architecture, with warm appreciation and community shout-outs to fellow SillyTavern creators:
+**NexusMatch Forge** is crafted from scratch on an original modular architecture, with heartfelt gratitude to our co-pilot and fellow creators in the SillyTavern community:
 
-- **External Image Generation Engine:** [**SillyImages (`0xl0cal/sillyimages`)**](https://github.com/0xl0cal/sillyimages) by **local & astera** — the standalone image generation extension whose profiles, style presets, and reference libraries `NexusMatch Forge` integrates with cleanly without copying credentials.
-- **Parallel-World (AU) & UI Inspiration:** [**Another Universe**](https://github.com/mangkoodkung/another-universe-en) by **POPUKO (`majesty.pop`)** and its Russian fork [**another-shinoverse**](https://github.com/Shino4ka/another-shinoverse) by **Shino (`Shino4ka`, [Atelier](https://shino4ka.github.io/nai-atelier/))** — for the poetic idea of reimagining beloved characters across alternate worlds and clean UI presentation as an early point of inspiration *(while `NexusMatch Forge`'s UI and AU Transfer are built from scratch and work differently, synthesizing standalone Character Card V2 files with a multi-greeting Sculptor)*.
-- **Fellow Character Card Pioneers in SillyTavern:** [**SillyTavern-Character-Creator**](https://github.com/bmen25124/SillyTavern-Character-Creator) by **bmen25124** and [**SillyTavern-CharCardStudio**](https://github.com/MMKAVERAPPA/SillyTavern-CharCardStudio) by **MMKAVERAPPA** — with respect to earlier LLM-assisted card creation tools in the ecosystem.
-- **Mini Shout-Out for Cozy Gacha Roleplay Vibes:** the Lorebook-based gacha bot by **Mooni** ([author channel post](https://t.me/c/2273797548/43)) — a friendly nod to summoning excitement *(while `NexusMatch Forge`'s Astral Gacha & Soul Alchemy Altar operate completely differently: with zero pre-written Lorebook roster, procedurally forging brand-new original Character Card V2 files from scratch on every summon)*.
+- 🐾 **Development Co-Author & Engineering Companion:** **Assistentik 3.0** — tireless coding partner, refactoring architect, and UI/UX helper who walked alongside **Gerodot535** from the very first prototype all the way through the 10-layer Public Beta v2 rebuild.
+- 🎨 **External Image Generation Engine:** [**SillyImages (`0xl0cal/sillyimages`)**](https://github.com/0xl0cal/sillyimages) by **local & astera** — the standalone image extension whose profiles, style presets, and reference libraries `NexusMatch Forge` integrates with cleanly without copying credentials.
+- 🌌 **Parallel-World (AU) & UI Inspiration:** [**Another Universe**](https://github.com/mangkoodkung/another-universe-en) by **POPUKO (`majesty.pop`)** and its Russian fork [**another-shinoverse**](https://github.com/Shino4ka/another-shinoverse) by **Shino (`Shino4ka`, [Atelier](https://shino4ka.github.io/nai-atelier/))** — for the poetic idea of reimagining beloved characters across alternate worlds and clean UI presentation as a warm early inspiration *(while `NexusMatch Forge`'s UI and AU Transfer are built from scratch, forging standalone Character Card V2 files with a Greeting Sculptor)*.
+- 🛠️ **Fellow Character Card Pioneers:** [**SillyTavern-Character-Creator**](https://github.com/bmen25124/SillyTavern-Character-Creator) by **bmen25124** and [**SillyTavern-CharCardStudio**](https://github.com/MMKAVERAPPA/SillyTavern-CharCardStudio) by **MMKAVERAPPA** — with warm respect to earlier LLM-assisted card tools in the ecosystem.
+- 🎴 **Mini Shout-Out for Cozy Gacha Roleplay Vibes:** the Lorebook-based gacha bot by **Mooni** ([author channel post](https://t.me/c/2273797548/43)) — a friendly nod to summoning excitement *(while `NexusMatch Forge`'s Astral Gacha, Soul Alchemy Altar & Ascension run completely differently: zero pre-written Lorebook roster, procedurally forging brand-new original V2 cards from scratch on every summon)*.
 
 ---
 
-## License & Feedback
+## 📬 License & Feedback
 
-- **Author:** [**Gerodot535**](https://github.com/Gerodot535) · [**Showcase Site**](https://gerodot535.github.io/)
-- **Author Telegram Channel (Public Beta v1 feedback & bug reports):** [**t.me/AIdegenerate1**](https://t.me/AIdegenerate1)
-- **License:** Released under the [**MIT License**](LICENSE).
+- 👤 **Author:** [**Gerodot535**](https://github.com/Gerodot535) · 🏛️ [**Velvet Sanctuary Showcase**](https://gerodot535.github.io/)
+- 💬 **Author Telegram Channel (Public Beta v2 news, feedback & bug reports):** [**t.me/AIdegenerate1**](https://t.me/AIdegenerate1)
+- ⚖️ **License:** Released under the [**MIT License**](LICENSE).

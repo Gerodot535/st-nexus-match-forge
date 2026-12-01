@@ -1,10 +1,10 @@
 import {
     resolveSimpleLangScenarioId,
     importTagsFromExternalText,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     setActiveBuiltinPromptOverrides,
     getBuiltinFormatDefaultInstructions,
@@ -20,7 +20,7 @@ import {
     createDefaultMusicLabState,
     buildAudioVibeExtractionRequest,
     parseAudioVibeExtractionResponse,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     markCardFieldDirty,
     createCardStateFromImportedJson,
@@ -28,16 +28,19 @@ import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     runLlmGeneration,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
+    uploadAudioDataUrlToTavernDisk,
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     resolveEntityAvatarUrl,
     assignEntityMediaWithFallback,
+    saveAudioDataUrl,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     state,
     esc,
     countWords,
+    formatCounterStat,
     getSettings,
     saveSettings,
     scheduleSaveSettings,
@@ -54,29 +57,29 @@ import {
     syncAutoGrowTextarea,
     syncAllAutoGrowTextareas,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     buildTranslatedAltHintText,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     syncLiveCropperDom,
     summarizeProfileFieldSub,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     upsertConceptVaultEntry,
     resetConceptLabDesk,
     loadConceptVaultItemIntoWorkspace,
     finalizeSwipeRejectModal,
     withBusy,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     handleStudioAndGachaClick,
-} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     handleLabsAndCardsClick,
-} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mx4dcri5';
 
 const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
     'save-translation-to-vault',
@@ -365,7 +368,7 @@ export function bindWindowDelegation(win) {
             }
             const cntNode = win.querySelector('#nmf-fs-live-counter');
             if (cntNode) {
-                cntNode.textContent = `${countWords(val)} ${tx('слов', 'words')} · ${val.length} ${tx('симв.', 'chars')}`;
+                cntNode.textContent = formatCounterStat(val, cfg);
             }
             scheduleSaveSettings();
             return;
@@ -390,10 +393,33 @@ export function bindWindowDelegation(win) {
                 if (subNode) {
                     const alts = sess.card.alternate_greetings;
                     subNode.textContent = tx(
-                        `Сцен: ${alts.length} · ${countWords(alts.join(' '))} слов суммарно`,
-                        `Scenes: ${alts.length} · ${countWords(alts.join(' '))} words total`,
+                        `Сцен: ${alts.length} · ${formatCounterStat(alts.join(' '), cfg, { compact: true })}`,
+                        `Scenes: ${alts.length} · ${formatCounterStat(alts.join(' '), cfg, { compact: true })}`,
                     );
                 }
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.scenePhoto) {
+            const key = el.dataset.scenePhoto;
+            if (key === 'note') {
+                state.scenePhotoNote = el.value;
+                return;
+            }
+        }
+        if (el.dataset.vaultMusicTitle !== undefined) {
+            const sIdx = Number(el.dataset.vaultMusicTitle);
+            if (Array.isArray(cfg.savedAudioVibes) && cfg.savedAudioVibes[sIdx]) {
+                cfg.savedAudioVibes[sIdx].title = el.value;
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.vaultMusicText !== undefined) {
+            const sIdx = Number(el.dataset.vaultMusicText);
+            if (Array.isArray(cfg.savedAudioVibes) && cfg.savedAudioVibes[sIdx]) {
+                cfg.savedAudioVibes[sIdx].vibeText = el.value;
                 scheduleSaveSettings();
             }
             return;
@@ -837,6 +863,57 @@ export function bindWindowDelegation(win) {
             renderWindow();
             return;
         }
+        if (el.dataset.photoPickSavedMusic && sess) {
+            const sIdx = Number(el.value);
+            const sv = Number.isFinite(sIdx) ? cfg.savedAudioVibes?.[sIdx] : null;
+            if (sv) {
+                if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+                sess.photoLab.attachedMusic = {
+                    id: sv.id,
+                    title: sv.title,
+                    text: sv.vibeText,
+                    audioUrl: sv.audioUrl || '',
+                    audioMediaId: sv.audioMediaId || '',
+                };
+                saveSettings();
+                notifySuccessToast(tx(`Песня «${sv.title}» прикреплена к образу!`, `"${sv.title}" attached to image!`));
+                renderWindow();
+            }
+            return;
+        }
+        if (el.dataset.musicPickSavedToDesk && sess) {
+            const sIdx = Number(el.value);
+            const sv = Number.isFinite(sIdx) ? cfg.savedAudioVibes?.[sIdx] : null;
+            if (sv) {
+                if (!sess.musicLab) sess.musicLab = createDefaultMusicLabState();
+                if ((sess.musicLab.tracks || []).length < 8) {
+                    sess.musicLab.tracks.push({
+                        id: sv.id || `avibe_${Date.now().toString(36)}`,
+                        title: sv.title,
+                        vibeText: sv.vibeText,
+                        audioUrl: sv.audioUrl || '',
+                        audioMediaId: sv.audioMediaId || '',
+                        createdAt: Date.now(),
+                    });
+                    saveSettings();
+                    renderWindow();
+                }
+            }
+            return;
+        }
+        if (el.dataset.vaultMusicTarget) {
+            const vid = String(el.dataset.vaultMusicTarget || '');
+            if (!state.musicAttachTargetMap) state.musicAttachTargetMap = {};
+            state.musicAttachTargetMap[vid] = el.value || '';
+            return;
+        }
+        if (el.dataset.scenePhoto) {
+            const k = el.dataset.scenePhoto;
+            if (k === 'sourceKey') state.scenePhotoSourceKey = el.value || 'card_avatar';
+            if (k === 'targetField') state.scenePhotoTargetField = el.value || 'first_mes';
+            renderWindow();
+            return;
+        }
         if (el.dataset.gachaAscend && sess?.gacha) {
             const kind = el.dataset.gachaAscend;
             if (kind === 'target') {
@@ -1008,11 +1085,12 @@ export function bindWindowDelegation(win) {
             }
             return;
         }
-        if (el.id === 'nmf-music-lab-upload' && el.files?.[0] && sess) {
+        if ((el.id === 'nmf-music-lab-upload' || el.id === 'nmf-photo-music-upload' || el.id === 'nmf-music-vault-upload') && el.files?.[0] && sess) {
+            const uploadSourceId = el.id;
             const pickedFile = el.files[0];
             el.value = '';
             if (!sess.musicLab) sess.musicLab = createDefaultMusicLabState();
-            if ((sess.musicLab.tracks || []).length >= 8) {
+            if (uploadSourceId === 'nmf-music-lab-upload' && (sess.musicLab.tracks || []).length >= 8) {
                 notifyToast(tx('На музыкальном столе уже 8 треков — уберите один перед загрузкой нового.', 'Music desk already holds 8 tracks — remove one before uploading another.'), true);
                 return;
             }
@@ -1020,8 +1098,12 @@ export function bindWindowDelegation(win) {
             try {
                 const audioDataUrl = await readAudioFileAsCanonicalDataUrl(pickedFile);
                 await withBusy(
-                    tx(`Считываем вайб трека «${rawTrackTitle}» (1 раз)...`, `Reading musical vibe of "${rawTrackTitle}" (one-time)...`),
+                    tx(`ИИ слушает «${rawTrackTitle}» и раскрывает смысл песни...`, `AI listening to "${rawTrackTitle}" & unpacking song meaning...`),
                     async (signal) => {
+                        const [audioMediaId, diskAudioUrl] = await Promise.all([
+                            saveAudioDataUrl(audioDataUrl),
+                            uploadAudioDataUrlToTavernDisk(audioDataUrl, rawTrackTitle),
+                        ]);
                         const req = buildAudioVibeExtractionRequest(sess, rawTrackTitle, cfg.transportMode);
                         const raw = await runLlmGeneration({
                             ...req,
@@ -1032,10 +1114,36 @@ export function bindWindowDelegation(win) {
                             signal,
                         });
                         const snap = parseAudioVibeExtractionResponse(raw, rawTrackTitle);
-                        if (!Array.isArray(sess.musicLab.tracks)) sess.musicLab.tracks = [];
-                        sess.musicLab.tracks.push(snap);
+                        if (diskAudioUrl) snap.audioUrl = diskAudioUrl;
+                        if (audioMediaId) snap.audioMediaId = audioMediaId;
+
+                        // Automatically save to visual Music Vault so user can replay anytime
+                        if (!Array.isArray(cfg.savedAudioVibes)) cfg.savedAudioVibes = [];
+                        cfg.savedAudioVibes.unshift({
+                            id: snap.id,
+                            title: snap.title,
+                            vibeText: snap.vibeText,
+                            ...(snap.audioUrl ? { audioUrl: snap.audioUrl } : {}),
+                            ...(snap.audioMediaId ? { audioMediaId: snap.audioMediaId } : {}),
+                            createdAt: Date.now(),
+                        });
+                        if (cfg.savedAudioVibes.length > 80) cfg.savedAudioVibes.length = 80;
+
+                        if (uploadSourceId === 'nmf-photo-music-upload') {
+                            if (!sess.photoLab) sess.photoLab = createDefaultPhotoLabState();
+                            sess.photoLab.attachedMusic = {
+                                id: snap.id,
+                                title: snap.title,
+                                text: snap.vibeText,
+                                ...(snap.audioUrl ? { audioUrl: snap.audioUrl } : {}),
+                                ...(snap.audioMediaId ? { audioMediaId: snap.audioMediaId } : {}),
+                            };
+                        } else if (uploadSourceId === 'nmf-music-lab-upload') {
+                            if (!Array.isArray(sess.musicLab.tracks)) sess.musicLab.tracks = [];
+                            sess.musicLab.tracks.push(snap);
+                        }
                         saveSettings();
-                        notifySuccessToast(tx(`Вайб трека «${snap.title}» считан!`, `Musical vibe of "${snap.title}" captured!`));
+                        notifySuccessToast(tx(`Смысл песни «${snap.title}» раскрыт и сохранён в Хранилище музыки!`, `Meaning of "${snap.title}" captured & saved to Music Vault!`));
                     },
                     { taskType: 'llm', cancellable: true },
                 );
@@ -1043,6 +1151,20 @@ export function bindWindowDelegation(win) {
                 notifyToast(err?.message || String(err), true);
             }
             renderWindow();
+            return;
+        }
+        if (el.id === 'nmf-scene-photo-upload' && el.files?.[0] && sess) {
+            try {
+                const rawDataUrl = await readLosslessImageFileAsDataUrl(el.files[0]);
+                state.scenePhotoCustomDataUrl = rawDataUrl;
+                state.scenePhotoSourceKey = 'custom_upload';
+                notifySuccessToast(tx('Фото выбрано для вставки в сцену!', 'Photo selected for opening scene!'));
+                renderWindow();
+            } catch (err) {
+                notifyToast('Не удалось прочитать фото: ' + err.message, true);
+            } finally {
+                el.value = '';
+            }
             return;
         }
         if (el.id === 'nmf-photo-lab-upload' && el.files?.[0] && sess) {

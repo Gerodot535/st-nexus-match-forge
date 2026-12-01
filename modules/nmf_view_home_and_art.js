@@ -1,12 +1,12 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     PRESET_SESSION_TEMPLATES,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     getUiLang,
     isEn,
@@ -17,7 +17,7 @@ import {
     localizeGenreTag,
     localizeOptionLabel,
     HELP_TOPICS_EN,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     STORY_DYNAMIC_OPTIONS,
     getEffectiveGreetingStylePrompt,
@@ -51,7 +51,7 @@ import {
     createDefaultSession,
     resolveCardFormat,
     getDefaultAntiSlopPreset,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     getSupportedAspectRatiosForImageConfig,
     getRandomAspectPoolForSupported,
@@ -64,14 +64,14 @@ import {
     resolveAutoImageSourceSummary,
     getTavernContext,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     renderTemplateManagerWidgetHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx4dcri5';
 import {
     state,
     esc,
@@ -87,7 +87,7 @@ import {
     renderStudioRoomBar,
     HELP_TOPICS,
     helpBtn,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx3parr3';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
 
 export function humanizeImageSourceLabel(autoSummary) {
     if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');
@@ -210,13 +210,6 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
     const studioAspectNote = isEn() ? studioAspectInfo.noteEn : studioAspectInfo.noteRu;
 
     return `
-        <div class="nmf-friendly-guide">
-            ${tx(
-                '<strong>Иллюстрации необязательны:</strong> без генератора на карточках ставится аккуратная обложка, а своё фото с телефона или ПК можно прикрепить вручную в любой момент. Чтобы включить авто-портреты, проверьте три простых шага ниже.',
-                '<strong>AI illustrations are optional:</strong> without a generator, cards get a clean cover and you can upload your own images manually anytime. Follow the 3 simple steps below to use auto-portraits.',
-            )}
-        </div>
-
         <!-- STEP 1: GENERATOR SOURCE -->
         <div class="nmf-sub-group">
             <div class="nmf-sub-group-title">
@@ -1303,6 +1296,10 @@ export function renderHomeTab(sess) {
                                 ${NMF_ICONS.chevronDown}
                             </summary>
                             <div class="nmf-spoiler-body">
+                                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+                                    <span class="nmf-label" style="margin:0">${esc(tx('Режим отправки промпта', 'Request Transport Mode'))}</span>
+                                    ${helpBtn('transport_mode')}
+                                </div>
                                 <div class="nmf-seg-bar">
                                     <button type="button" class="nmf-seg-btn ${curModeKey === 'prefill_user_msg' ? 'nmf-active' : ''}" data-act="pick-home-transport" data-mode="prefill_user_msg">
                                         ${esc(tx('Через пресет Таверны', 'Via Tavern Preset'))}
@@ -1311,27 +1308,39 @@ export function renderHomeTab(sess) {
                                         ${esc(tx('Строгая JSON-схема', 'Strict JSON Schema'))}
                                     </button>
                                 </div>
-                                <div style="font-size:12px;line-height:1.45;color:var(--nmf-text-muted)">${esc(trExplain)}</div>
 
-                                <div class="nmf-toggle-line" data-act="toggle-ext-reasoning">
-                                    <div class="nmf-toggle-copy">
-                                        <strong>${esc(tx('Свой уровень мышления ИИ в Кузнице', 'Custom AI Reasoning Effort in Forge'))}</strong>
-                                        <small>${esc(tx('Рекомендуется «Авто» или пониже (min / low) — высокое мышление зацикливает идеи на одних типажах и тратит квоту (пресет РП-чата не меняется)', 'Recommended: Auto or lower (min / low) — high reasoning loops tropes and burns quota (RP chat preset untouched)'))}</small>
+                                <!-- HIGHLIGHTED REASONING EFFORT SELECTOR -->
+                                <div class="nmf-reasoning-card">
+                                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                                        <div style="display:inline-flex;align-items:center;gap:6px;min-width:0">
+                                            <span style="color:var(--nmf-accent);display:inline-flex;flex-shrink:0">${NMF_ICONS.brain}</span>
+                                            <strong style="font-size:12.5px;color:var(--nmf-text)">${esc(tx('Уровень мышления ИИ', 'AI Reasoning Effort'))}</strong>
+                                            ${helpBtn('reasoning_effort')}
+                                        </div>
+                                        <button type="button" class="nmf-switch ${cfg.overrideReasoningEffort !== false ? 'nmf-on' : ''}" style="border:none;cursor:pointer;flex-shrink:0" data-act="toggle-ext-reasoning" title="${esc(tx('Включить свой уровень мышления в Кузнице', 'Override Reasoning Effort in Forge'))}"></button>
                                     </div>
-                                    <div class="nmf-switch ${cfg.overrideReasoningEffort !== false ? 'nmf-on' : ''}"></div>
-                                </div>
 
-                                ${cfg.overrideReasoningEffort !== false ? `
-                                <div class="nmf-field" style="margin:0">
-                                    <select class="nmf-select" data-cfg="reasoningEffort">
-                                        <option value="auto" ${(cfg.reasoningEffort || 'auto') === 'auto' ? 'selected' : ''}>${esc(tx('Автоматически (auto — по умолчанию, рекомендуется)', 'Auto (default — recommended)'))}</option>
-                                        <option value="min" ${cfg.reasoningEffort === 'min' ? 'selected' : ''}>${esc(tx('Минимальное / Выкл (min — максимум спонтанности)', 'Minimal / Off (min — maximum spontaneity)'))}</option>
-                                        <option value="low" ${cfg.reasoningEffort === 'low' ? 'selected' : ''}>${esc(tx('Лёгкое (low — рекомендуется пониже)', 'Low (recommended lower effort)'))}</option>
-                                        <option value="medium" ${cfg.reasoningEffort === 'medium' ? 'selected' : ''}>${esc(tx('Среднее (medium)', 'Medium'))}</option>
-                                        <option value="high" ${cfg.reasoningEffort === 'high' ? 'selected' : ''}>${esc(tx('Высокое (high)', 'High'))}</option>
-                                        <option value="max" ${cfg.reasoningEffort === 'max' ? 'selected' : ''}>${esc(tx('Максимальное (max / xhigh)', 'Maximum (max / xhigh)'))}</option>
-                                    </select>
-                                </div>` : ''}
+                                    ${cfg.overrideReasoningEffort !== false ? `
+                                    <div class="nmf-reasoning-grid">
+                                        ${[
+                                            { id: 'auto', ru: 'Авто', en: 'Auto' },
+                                            { id: 'min', ru: 'Минимальные', en: 'Minimum' },
+                                            { id: 'low', ru: 'Поверхностные', en: 'Low' },
+                                            { id: 'medium', ru: 'Обычные', en: 'Medium' },
+                                            { id: 'high', ru: 'Подробные', en: 'High' },
+                                            { id: 'max', ru: 'Максимальные', en: 'Maximum' },
+                                        ].map((opt) => {
+                                            const active = (cfg.reasoningEffort || 'auto') === opt.id;
+                                            return `<button type="button" class="nmf-reasoning-opt ${active ? 'nmf-active' : ''}" data-act="set-reasoning-effort" data-val="${opt.id}">${esc(tx(opt.ru, opt.en))}</button>`;
+                                        }).join('')}
+                                    </div>
+                                    <div style="font-size:11px;line-height:1.4;color:var(--nmf-text-muted)">
+                                        ${esc(tx('Примечание: мы рекомендуем оставлять значение «Авто» или низкие («Минимальные» / «Поверхностные»).', 'Note: we recommend keeping Reasoning Effort set to "Auto" or low ("Minimum" / "Low").'))}
+                                    </div>` : `
+                                    <div style="font-size:11px;color:var(--nmf-text-muted)">
+                                        ${esc(tx('Сейчас наследуется уровень мышления из текущих настроек самой Таверны.', 'Currently inheriting Reasoning Effort from your main SillyTavern settings.'))}
+                                    </div>`}
+                                </div>
 
                                 ${curModeKey === 'prefill_user_msg' ? `
                                 <details class="nmf-spoiler">
@@ -1561,11 +1570,9 @@ export function renderHomeTab(sess) {
 
                     ${intakeOpen ? `
                     <div class="nmf-drawer-content">
-                        <div class="nmf-friendly-guide">
-                            ${tx(
-                                '<strong>Единый лист предпочтений:</strong> все поля заполняются по желанию — укажите только нужное, а остальное оставьте пустым для большей свободы и рандома ИИ. Все чипы жанров, тропов и стоп-слов подставляются прямо в текст полей. На Гачу эта анкета не влияет.',
-                                '<strong>Single-page Story Questionnaire:</strong> every field is optional — blank fields give AI more creative freedom and randomness. Genre, trope, and ban chips insert directly into the text fields. Never affects Gacha.',
-                            )}
+                        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                            <span style="font-size:11.5px;color:var(--nmf-text-muted)">${esc(tx('Все поля необязательны — действует на Свайпы и режимы с Сюжетной анкетой.', 'All fields optional — applies to Swipes & Story Questionnaire modes.'))}</span>
+                            ${helpBtn('story_questionnaire')}
                         </div>
 
                         ${renderUnifiedStoryIntakeFieldsHtml(sess, cfg)}
@@ -1611,8 +1618,8 @@ export function renderHomeTab(sess) {
                 <button type="button" class="nmf-mode-row" data-act="launch-mode-from-home" data-mode="photo">
                     <span class="nmf-tile-icon">${NMF_ICONS.camera}</span>
                     <span class="nmf-row-copy">
-                        <strong>${esc(tx('Герой по фото', 'Character from Photo'))}</strong>
-                        <small>${esc(tx('Создать базовую анкету по арту чара или мира (Vision)', 'Create an initial profile from character or world art'))}</small>
+                        <strong>${esc(tx('Образ по арту и музыке', 'Image & Music Lab'))}</strong>
+                        <small>${esc(tx('Две вкладки: оживить портрет/арт, раскрыть смысл песни или соединить их в карточку', 'Two tabs: bring artwork to life, unpack song meaning, or blend both into a card'))}</small>
                     </span>
                     <span class="nmf-row-chevron">${NMF_ICONS.chevronRight}</span>
                 </button>
@@ -1622,15 +1629,6 @@ export function renderHomeTab(sess) {
                     <span class="nmf-row-copy">
                         <strong>${esc(tx('Концепт-арт Бюро', 'Concept Art Lab'))}</strong>
                         <small>${esc(tx('Концепт-лист или серия кадров с подписями для сборки чара', 'Concept sheet or photo series with captions for card synthesis'))}</small>
-                    </span>
-                    <span class="nmf-row-chevron">${NMF_ICONS.chevronRight}</span>
-                </button>
-
-                <button type="button" class="nmf-mode-row" data-act="launch-mode-from-home" data-mode="music">
-                    <span class="nmf-tile-icon">${NMF_ICONS.musicWave}</span>
-                    <span class="nmf-row-copy">
-                        <strong>${esc(tx('Музыкальный вайб', 'Musical Vibe'))}</strong>
-                        <small>${esc(tx('Считать вайб трека 1 раз — создать героя из музыки или прикрепить к готовому', 'Read track vibe once — forge a hero from music or attach to an existing one'))}</small>
                     </span>
                     <span class="nmf-row-chevron">${NMF_ICONS.chevronRight}</span>
                 </button>
@@ -1681,18 +1679,13 @@ export function renderIntakeSheetModal(sess) {
     <div class="nmf-sheet-backdrop" id="nmf-intake-backdrop">
         <div class="nmf-sheet-panel">
             <div class="nmf-sheet-head">
-                <div style="font-family:var(--nmf-font-title);font-size:15px;font-weight:700;color:var(--nmf-accent)">
-                    ${esc(tx('Сюжетная анкета', 'Story Questionnaire'))} · ${esc(displaySessionTitle(sess.title))}
+                <div style="font-family:var(--nmf-font-title);font-size:15px;font-weight:700;color:var(--nmf-accent);display:inline-flex;align-items:center;gap:6px">
+                    <span>${esc(tx('Сюжетная анкета', 'Story Questionnaire'))} · ${esc(displaySessionTitle(sess.title))}</span>
+                    ${helpBtn('story_questionnaire')}
                 </div>
                 <button type="button" class="nmf-icon-btn nmf-sq" data-act="close-intake-sheet">${NMF_ICONS.close}</button>
             </div>
             <div class="nmf-sheet-body">
-                <div class="nmf-friendly-guide" style="margin-bottom:8px">
-                    ${tx(
-                        'Единый лист предпочтений: все поля заполняются по желанию, а чипы жанров, тропов и стоп-слов подставляются прямо в текст. Чем меньше указано — тем больше свободы и рандома у ИИ. На Гачу не влияет.',
-                        'Single-page Story Questionnaire: every field is optional, and genre/trope/ban chips insert directly into the text. Fewer details give AI more randomness. Does not affect Gacha.',
-                    )}
-                </div>
                 ${renderUnifiedStoryIntakeFieldsHtml(sess, cfg)}
             </div>
             <div class="nmf-sheet-foot" style="justify-content:space-between;gap:8px">
@@ -1752,7 +1745,14 @@ export function renderSettingsSheetModal(sess) {
 
                 <!-- TOOLS & GUIDE -->
                 <div class="nmf-sub-group">
-                    <div class="nmf-sub-group-title">${esc(tx('Справка и диагностика', 'Help & Diagnostics'))}</div>
+                    <div class="nmf-sub-group-title">${esc(tx('Справка и подсказки', 'Help & Tooltips'))}</div>
+                    <div class="nmf-toggle-line" data-act="toggle-show-help-btns">
+                        <div class="nmf-toggle-copy">
+                            <strong>${esc(tx('Показывать кнопки подсказок [ ? ]', 'Show [ ? ] tooltip buttons'))}</strong>
+                            <small>${esc(tx('Можно отключить, чтобы полностью скрыть значки вопросов в интерфейсе', 'Turn off to hide [ ? ] help buttons across all screens'))}</small>
+                        </div>
+                        <div class="nmf-switch ${cfg.showHelpButtons !== false ? 'nmf-on' : ''}"></div>
+                    </div>
                     <div class="nmf-btn-row" style="flex-wrap:wrap">
                         <button type="button" class="nmf-btn-secondary" style="flex:1" data-act="open-guide-from-settings">
                             ${NMF_ICONS.help} ${esc(tx('Гид по режимам', 'Mode Guide'))}
