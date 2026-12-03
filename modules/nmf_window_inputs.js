@@ -1,10 +1,10 @@
 import {
     resolveSimpleLangScenarioId,
     importTagsFromExternalText,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     setActiveBuiltinPromptOverrides,
     getBuiltinFormatDefaultInstructions,
@@ -20,7 +20,7 @@ import {
     createDefaultMusicLabState,
     buildAudioVibeExtractionRequest,
     parseAudioVibeExtractionResponse,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     markCardFieldDirty,
     createCardStateFromImportedJson,
@@ -29,13 +29,13 @@ import {
     coerceAspectToSupported,
     runLlmGeneration,
     uploadAudioDataUrlToTavernDisk,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     resolveEntityAvatarUrl,
     assignEntityMediaWithFallback,
     saveAudioDataUrl,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     state,
     esc,
@@ -57,29 +57,29 @@ import {
     syncAutoGrowTextarea,
     syncAllAutoGrowTextareas,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     buildTranslatedAltHintText,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     syncLiveCropperDom,
     summarizeProfileFieldSub,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     upsertConceptVaultEntry,
     resetConceptLabDesk,
     loadConceptVaultItemIntoWorkspace,
     finalizeSwipeRejectModal,
     withBusy,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     handleStudioAndGachaClick,
-} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     handleLabsAndCardsClick,
-} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mx7c78wj';
 
 const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
     'save-translation-to-vault',
@@ -100,7 +100,75 @@ const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
 export function bindWindowDelegation(win) {
     const inFlightAsyncActs = new Set();
 
+    const formatFmtSec = (sec) => {
+        if (!Number.isFinite(sec) || sec < 0) return '--:--';
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${m}:${s < 10 ? '0' : ''}${s}`;
+    };
+    const syncPlayerDom = (playerEl) => {
+        const audio = playerEl?.querySelector?.('.nmf-raw-audio');
+        if (!audio) return;
+        const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+        const cur = Number.isFinite(audio.currentTime) && audio.currentTime >= 0 ? audio.currentTime : 0;
+        const pct = dur > 0 ? Math.max(0, Math.min(100, (cur / dur) * 100)) : 0;
+        playerEl.style.setProperty('--nmf-prog', `${pct.toFixed(2)}%`);
+        playerEl.classList.toggle('is-playing', !audio.paused && !audio.ended);
+        playerEl.classList.toggle('is-muted', Boolean(audio.muted || audio.volume === 0));
+        const curEl = playerEl.querySelector('[data-player-cur]');
+        const durEl = playerEl.querySelector('[data-player-dur]');
+        if (curEl) curEl.textContent = formatFmtSec(cur);
+        if (durEl) durEl.textContent = dur > 0 ? formatFmtSec(dur) : '--:--';
+    };
+    ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended', 'volumechange'].forEach((evName) => {
+        win.addEventListener(evName, (ev) => {
+            const audio = ev.target;
+            if (!audio || !audio.classList?.contains('nmf-raw-audio')) return;
+            if (evName === 'play') {
+                win.querySelectorAll('.nmf-raw-audio').forEach((other) => {
+                    if (other !== audio && !other.paused) other.pause();
+                });
+            }
+            const wrap = audio.closest('.nmf-custom-player');
+            if (wrap) syncPlayerDom(wrap);
+        }, true);
+    });
+
+    let activeScrubPlayer = null;
+    const seekPlayerFromPointer = (playerEl, clientX) => {
+        const rail = playerEl?.querySelector?.('.nmf-player-rail');
+        const audio = playerEl?.querySelector?.('.nmf-raw-audio');
+        if (!rail || !audio || !Number.isFinite(audio.duration) || audio.duration <= 0) return;
+        const rect = rail.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        audio.currentTime = ratio * audio.duration;
+        syncPlayerDom(playerEl);
+    };
+    win.addEventListener('pointermove', (ev) => {
+        if (!activeScrubPlayer) return;
+        seekPlayerFromPointer(activeScrubPlayer, ev.clientX);
+    });
+    const endScrub = () => { activeScrubPlayer = null; };
+    win.addEventListener('pointerup', endScrub);
+    win.addEventListener('pointercancel', endScrub);
+
     win.addEventListener('pointerdown', (e) => {
+        const banBtn = e.target.closest?.('[data-act="add-reject-ban-note"], [data-act="quick-ban-tag"], [data-act="remove-swipe-ban-item"]');
+        if (banBtn) {
+            // Prevent virtual keyboard blur jump on Android so the tap always lands reliably
+            e.preventDefault();
+        }
+        const railHit = e.target.closest?.('[data-player-rail]');
+        if (railHit) {
+            const wrap = railHit.closest('.nmf-custom-player');
+            if (wrap) {
+                e.preventDefault();
+                activeScrubPlayer = wrap;
+                seekPlayerFromPointer(wrap, e.clientX);
+                return;
+            }
+        }
         // Prevent keeping keyboard from swallowing chip taps; keep focus when tapping tag suggestion chips!
         const tagChipEl = e.target?.closest?.('[data-act="pick-tag-suggestion"], [data-act="shuffle-session-tags"]');
         if (tagChipEl) {
@@ -130,7 +198,7 @@ export function bindWindowDelegation(win) {
             e.preventDefault();
             win.querySelector('[data-act="save-inline-session-title"]')?.click();
         }
-        if (e.key === 'Enter' && e.target?.dataset?.rejectBanDraft) {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target?.dataset?.rejectBanDraft) {
             e.preventDefault();
             win.querySelector('[data-act="add-reject-ban-note"]')?.click();
         }
@@ -1158,6 +1226,7 @@ export function bindWindowDelegation(win) {
                 const rawDataUrl = await readLosslessImageFileAsDataUrl(el.files[0]);
                 state.scenePhotoCustomDataUrl = rawDataUrl;
                 state.scenePhotoSourceKey = 'custom_upload';
+                state.scenePhotoTab = 'ready';
                 notifySuccessToast(tx('Фото выбрано для вставки в сцену!', 'Photo selected for opening scene!'));
                 renderWindow();
             } catch (err) {
@@ -1325,6 +1394,31 @@ export function bindWindowDelegation(win) {
             return;
         }
 
+        const playerActBtn = e.target.closest?.('[data-player-act]');
+        if (playerActBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const wrap = playerActBtn.closest('.nmf-custom-player');
+            const audio = wrap?.querySelector?.('.nmf-raw-audio');
+            if (!audio) return;
+            const pAct = playerActBtn.dataset.playerAct;
+            if (pAct === 'toggle-play') {
+                if (audio.paused || audio.ended) {
+                    win.querySelectorAll('.nmf-raw-audio').forEach((other) => {
+                        if (other !== audio && !other.paused) other.pause();
+                    });
+                    audio.play().catch(() => {});
+                } else {
+                    audio.pause();
+                }
+                syncPlayerDom(wrap);
+            } else if (pAct === 'toggle-mute') {
+                audio.muted = !audio.muted;
+                syncPlayerDom(wrap);
+            }
+            return;
+        }
+
         const btn = e.target.closest('[data-act]');
         if (!btn) {
             if (state.openArtMenuKey) {
@@ -1373,6 +1467,9 @@ export function bindWindowDelegation(win) {
             state.homeLangStyleSpoilerOpen = Boolean(det.open);
         } else if (det.dataset?.gachaCoreSpoiler) {
             state.gachaCoreSpoilerOpen = Boolean(det.open);
+        } else if (det.dataset?.musicDescUid) {
+            if (!state.openMusicDescMap) state.openMusicDescMap = {};
+            state.openMusicDescMap[det.dataset.musicDescUid] = Boolean(det.open);
         }
         if (det.open) {
             syncAllAutoGrowTextareas(det);

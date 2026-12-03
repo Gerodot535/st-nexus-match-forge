@@ -1,10 +1,10 @@
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     MAX_LIKED_CANDIDATES,
     MAX_PASSED_CANDIDATES,
@@ -19,7 +19,7 @@ import {
     resolveConceptSeedCandidate,
     buildConceptInspirationBlock,
     createDefaultConceptLabState,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     createCardStateFromGeneratedDraft,
     computeCardDiff,
@@ -30,13 +30,13 @@ import {
     detectImageExtensions,
     generateCharacterPortrait,
     runLlmGeneration,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     resolveEntityAvatarUrl,
     loadMediaDataUrl,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     state,
     getSettings,
@@ -59,10 +59,10 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 
 let nextBusyRunId = 1;
 
@@ -780,9 +780,18 @@ export function handleSwipeDecision(kind) {
 export function finalizeSwipeRejectModal({ forceGenerate = false, skipDraft = false } = {}) {
     const cfg = getSettings();
     const sess = getActiveSession();
-    const pendingWord = skipDraft ? '' : String(state.rejectBanDraft || '').trim();
-    if (pendingWord && sess?.intake && !sess.frozen) {
-        if (!hasPhraseInCommaField(sess.intake.hardBans || '', pendingWord)) {
+    const domInputVal = typeof document !== 'undefined'
+        ? (document.querySelector('#nmf-window [data-reject-ban-draft]')?.value || '')
+        : '';
+    const pendingWord = skipDraft ? '' : String(domInputVal || state.rejectBanDraft || '').trim();
+    if (pendingWord && sess && !sess.frozen) {
+        if (!sess.tinder) sess.tinder = {};
+        if (!Array.isArray(sess.tinder.dislikedNotes)) sess.tinder.dislikedNotes = [];
+        const low = pendingWord.toLowerCase();
+        if (!sess.tinder.dislikedNotes.some((x) => String(x || '').trim().toLowerCase() === low)) {
+            sess.tinder.dislikedNotes.unshift(pendingWord);
+        }
+        if (sess.intake && !pendingWord.includes(',') && !hasPhraseInCommaField(sess.intake.hardBans || '', pendingWord)) {
             sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', pendingWord, ', ');
         }
     }
@@ -871,6 +880,7 @@ export function requestCancelBusyTask() {
         notifyToast('Операция записи файла уже идёт и не может быть прервана для сохранности карточки.');
         return false;
     }
+    const wasGachaSummon = Boolean(state.busyIsGachaSummon);
     const ctl = state.busyAbort;
     if (state.busyTimerId) clearInterval(state.busyTimerId);
     state.busyTimerId = null;
@@ -879,17 +889,20 @@ export function requestCancelBusyTask() {
     state.busyMinimized = false;
     state.busyCancelRequested = true;
     state.busyCancellable = true;
+    state.busyIsGachaSummon = false;
     state.altarFusionBusy = false;
     state.altarDonorSnapshot = [];
     state.activeRunId = 0;
     try { ctl?.abort(new Error('Cancelled locally by NMF user')); } catch {}
     renderWindow();
-    notifyToast('Задача отменена (Молитвы не списаны, активный чат Таверны не затронут).');
+    notifyToast(wasGachaSummon
+        ? tx('Задача отменена (молитвы не списаны, активный чат Таверны не затронут).', 'Task cancelled (prayers were not spent, active Tavern chat unaffected).')
+        : tx('Задача отменена', 'Task cancelled'));
     return true;
 }
 
 // Concurrency-safe task runner with unique runId & task-scoped cancellation (fixes NMF-005 & NMF-006)
-export async function withBusy(taskLabel, fn, { taskType = 'llm', cancellable = true } = {}) {
+export async function withBusy(taskLabel, fn, { taskType = 'llm', cancellable = true, isGachaSummon = false } = {}) {
     if (state.busy) return false;
 
     const runId = nextBusyRunId++;
@@ -903,6 +916,7 @@ export async function withBusy(taskLabel, fn, { taskType = 'llm', cancellable = 
     state.busyMinimized = false;
     state.busyTaskType = taskType;
     state.busyCancellable = Boolean(cancellable);
+    state.busyIsGachaSummon = Boolean(isGachaSummon);
     state.busyCancelRequested = false;
     state.busyAbort = abortCtl;
     state.busyTaskLabel = taskLabel;
@@ -929,7 +943,9 @@ export async function withBusy(taskLabel, fn, { taskType = 'llm', cancellable = 
         return true;
     } catch (err) {
         if (abortCtl.signal.aborted || state.busyCancelRequested) {
-            notifyToast('Задача NexusMatch Forge отменена (активный чат Таверны не затронут).');
+            if (!state.busyCancelRequested) {
+                notifyToast(tx('Задача отменена', 'Task cancelled'));
+            }
         } else {
             console.error('[NexusMatch Forge]', err);
             notifyToast(err?.message || String(err), true);
@@ -944,6 +960,7 @@ export async function withBusy(taskLabel, fn, { taskType = 'llm', cancellable = 
             state.busyMinimized = false;
             state.busyCancelRequested = false;
             state.busyCancellable = true;
+            state.busyIsGachaSummon = false;
             state.activeRunId = 0;
             renderWindow();
         }

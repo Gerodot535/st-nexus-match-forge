@@ -1,24 +1,24 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './modules/nmf_themes_and_icons.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_themes_and_icons.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     isEn,
     tx,
     getThemeDisplay,
     applyEnglishDomTranslation,
-} from './modules/nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     isWideCardAspect,
     getTavernContext,
     lastGenerationReasoning,
-} from './modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     hydrateSessionsMedia,
     waitForActiveMediaMigration,
-} from './modules/nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     state,
     esc,
@@ -36,7 +36,7 @@ import {
     syncAllAutoGrowTextareas,
     openForgeDialog,
     closeForgeDialog,
-} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     renderArtStudioTab,
     renderSessionsSheetModal,
@@ -48,7 +48,7 @@ import {
     renderRequestInspectorModal,
     renderLoadingOverlay,
     renderBackgroundBusyStrip,
-} from './modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     renderGachaPrefsSheetModal,
     renderCandidateDossierModal,
@@ -58,7 +58,7 @@ import {
     renderSwipeTab,
     renderSwipeStartModal,
     renderSwipeRejectModal,
-} from './modules/nmf_view_swipes_and_gacha.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_view_swipes_and_gacha.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     attachCropperDragGestures,
     renderArtCropperModal,
@@ -75,16 +75,16 @@ import {
     renderPhotoLabTab,
     renderConceptLabTab,
     renderMusicLabTab,
-} from './modules/nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     ensureLiveGachaCooldownTicker,
     maybeAutoTriggerCurrentCardArt,
     attachSwipeCardGestures,
     finalizeSwipeRejectModal,
-} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     bindWindowDelegation,
-} from './modules/nmf_window_inputs.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_window_inputs.js?v=1.0.0-beta.2-mx7c78wj';
 
 export {
     REVEAL_ASSET_URLS,
@@ -97,11 +97,11 @@ export {
     closeForgeDialog,
     buildProceduralCoverDataUrl,
     renderWindow,
-} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
 export {
     requestCancelBusyTask,
     withBusy,
-} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx4dcri5';
+} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx7c78wj';
 
 function ensureDialogMounted() {
     ensureStylesMounted();
@@ -315,6 +315,37 @@ function renderWindowImpl() {
         editor: renderEditorTab,
     }[state.activeTab]?.(sess) || renderHomeTab(sess);
 
+    const parkedLivePlayers = [];
+    try {
+        if (typeof win.querySelectorAll === 'function' && document?.body) {
+            const srcSeenCounts = new Map();
+            const candidates = [...win.querySelectorAll('.nmf-custom-player')];
+            let parkHost = null;
+            for (const plEl of candidates) {
+                const aud = plEl?.querySelector?.('.nmf-raw-audio');
+                if (!aud) continue;
+                const rawSrc = String(aud.getAttribute?.('src') || '').trim();
+                if (!rawSrc) continue;
+                const occIdx = srcSeenCounts.get(rawSrc) || 0;
+                srcSeenCounts.set(rawSrc, occIdx + 1);
+                const wasPlaying = !aud.paused && !aud.ended;
+                const hasProgress = (Number(aud.currentTime) || 0) > 0 || Boolean(aud.muted);
+                if (!wasPlaying && !hasProgress) continue;
+                if (!parkHost) {
+                    parkHost = document.getElementById('nmf-live-audio-park');
+                    if (!parkHost) {
+                        parkHost = document.createElement('div');
+                        parkHost.id = 'nmf-live-audio-park';
+                        parkHost.style.display = 'none';
+                        document.body.appendChild(parkHost);
+                    }
+                }
+                parkHost.appendChild(plEl);
+                parkedLivePlayers.push({ plEl, aud, rawSrc, occIdx, wasPlaying });
+            }
+        }
+    } catch {}
+
     const catchTotalCount = (sess.tinder?.liked || []).length
         + (sess.gacha?.collection || []).length
         + (sess.conceptLab?.vault || []).length
@@ -409,6 +440,38 @@ function renderWindowImpl() {
 
     if (isEn()) {
         applyEnglishDomTranslation(win);
+    }
+
+    if (parkedLivePlayers.length > 0) {
+        try {
+            const nextPlayers = typeof win.querySelectorAll === 'function' ? [...win.querySelectorAll('.nmf-custom-player')] : [];
+            const buckets = new Map();
+            for (const slotEl of nextPlayers) {
+                const slotAud = slotEl?.querySelector?.('.nmf-raw-audio');
+                const rawSrc = String(slotAud?.getAttribute?.('src') || '').trim();
+                if (!rawSrc) continue;
+                if (!buckets.has(rawSrc)) buckets.set(rawSrc, []);
+                buckets.get(rawSrc).push(slotEl);
+            }
+            const usedSlots = new Set();
+            for (const item of parkedLivePlayers) {
+                const list = buckets.get(item.rawSrc) || [];
+                const targetSlot = (list[item.occIdx] && !usedSlots.has(list[item.occIdx]))
+                    ? list[item.occIdx]
+                    : list.find((s) => !usedSlots.has(s));
+                if (targetSlot && typeof targetSlot.replaceWith === 'function') {
+                    usedSlots.add(targetSlot);
+                    targetSlot.replaceWith(item.plEl);
+                    if (item.wasPlaying && item.aud.paused && !item.aud.ended) {
+                        const p = item.aud.play?.();
+                        if (p && typeof p.catch === 'function') p.catch(() => {});
+                    }
+                } else {
+                    try { item.aud.pause?.(); } catch {}
+                    try { item.plEl.remove?.(); } catch {}
+                }
+            }
+        } catch {}
     }
 
     const restoreSpoilersList = (nextList, prevList) => {

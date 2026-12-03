@@ -46,7 +46,7 @@ import {
     parseBlitzQuestionsResponse,
     buildAuReworkQuestionsRequest,
     buildReworkCardRequest,
-} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
+} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
 
 import {
     setTestTavernContext,
@@ -80,7 +80,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 
 import {
     saveMediaDataUrl,
@@ -95,7 +95,7 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     clearMemoryVaultForTests,
-} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
+} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
 
 import {
     REVEAL_ASSET_URLS,

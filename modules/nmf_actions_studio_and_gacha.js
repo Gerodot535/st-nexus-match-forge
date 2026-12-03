@@ -4,14 +4,14 @@ import {
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     MAX_GACHA_COLLECTION,
     MAX_SAVED_VAULT,
@@ -53,7 +53,7 @@ import {
     parseCardTranslationResponse,
     getDefaultAntiSlopPreset,
     resolveBlitzEffectiveSourceMode,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -74,7 +74,7 @@ import {
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -86,7 +86,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -116,16 +116,16 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
@@ -140,7 +140,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx7c78wj';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
@@ -1991,6 +1991,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             });
 
             await withBusy(count > 1 ? tx(`Молитва Призыва ×${count}`, `Summon Prayer ×${count}`) : tx('Молитва Призыва ×1', 'Summon Prayer ×1'), async (signal) => {
+                state.busyIsGachaSummon = true;
                 const req = buildGachaSummonRequest(sess, plusTags, roll.rarities, cfg.transportMode, {
                     savedVault: cfg.savedVault || [],
                     safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),

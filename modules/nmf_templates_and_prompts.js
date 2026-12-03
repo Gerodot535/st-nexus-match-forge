@@ -1,7 +1,7 @@
 // 8 Character, World & RPG Card Formats synthesized from ST / Chub / JanitorAI / GM-Authoring guides
 // Note (NMF-017): World Sandbox and RPG GM Engine are structured content templates packaged inside standard Character Card V2 (chara_card_v2).
-import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
-import { normalizeUserTagLibrary } from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
+import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
+import { normalizeUserTagLibrary } from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
 
 export const SETTINGS_SCHEMA_VERSION = 9;
 export const VALID_REASONING_EFFORTS = Object.freeze(['auto', 'min', 'low', 'medium', 'high', 'max']);
@@ -1137,6 +1137,51 @@ export const FULL_CARD_NO_IMG_JSON_SCHEMA = Object.freeze({
     },
 });
 
+export const PHOTO_CARD_JSON_SCHEMA = Object.freeze({
+    name: 'nmf_photo_card_v2',
+    description: 'Complete Character Card V2 from artwork plus concise human collection preview',
+    strict: true,
+    returnInvalid: true,
+    value: {
+        type: 'object',
+        additionalProperties: false,
+        required: [
+            'name',
+            'preview_archetype',
+            'preview_quote',
+            'preview_pitch',
+            'preview_appearance',
+            'description',
+            'personality',
+            'scenario',
+            'first_mes',
+            'alternate_greetings',
+            'mes_example',
+            'creator_notes',
+            'system_prompt',
+            'post_history_instructions',
+            'tags',
+        ],
+        properties: {
+            name: { type: 'string' },
+            preview_archetype: { type: 'string' },
+            preview_quote: { type: 'string' },
+            preview_pitch: { type: 'string' },
+            preview_appearance: { type: 'string' },
+            description: { type: 'string' },
+            personality: { type: 'string' },
+            scenario: { type: 'string' },
+            first_mes: { type: 'string' },
+            alternate_greetings: { type: 'array', items: { type: 'string' } },
+            mes_example: { type: 'string' },
+            creator_notes: { type: 'string' },
+            system_prompt: { type: 'string' },
+            post_history_instructions: { type: 'string' },
+            tags: { type: 'array', items: { type: 'string' } },
+        },
+    },
+});
+
 export const TINDER_PREVIEW_JSON_SCHEMA = Object.freeze({
     name: 'nmf_swipe_candidates',
     description: 'List of NexusMatch Forge swipe preview candidates',
@@ -2072,20 +2117,46 @@ export function createBlankCardSlot() {
     };
 }
 
+function upgradeLegacyMusicLabelsToEn(str) {
+    const s = String(str || '').trim();
+    if (!s) return '';
+    const stripped = s
+        .replace(/^О чём песня и её смысл:/gm, '')
+        .replace(/^Ритм и пульс:/gm, '')
+        .replace(/^Звучание и вокал:/gm, '')
+        .replace(/^Настроение и нерв:/gm, '')
+        .replace(/^Характер и энергия образа:/gm, '');
+    if (/[A-Za-z]/.test(stripped) && !/[А-Яа-яЁё]/.test(stripped)) {
+        return s
+            .replace(/^О чём песня и её смысл:/gm, 'Song Meaning & Subtext:')
+            .replace(/^Ритм и пульс:/gm, 'Rhythm & Pulse:')
+            .replace(/^Звучание и вокал:/gm, 'Sound & Vocals:')
+            .replace(/^Настроение и нерв:/gm, 'Mood & Emotional Nerve:')
+            .replace(/^Характер и энергия образа:/gm, 'Character Energy & Presence:');
+    }
+    return s;
+}
+
 export function normalizeAttachedMusicVibe(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-    const text = String(raw.text ?? raw.vibeText ?? '').trim();
+    const text = upgradeLegacyMusicLabelsToEn(String(raw.text ?? raw.vibeText ?? '').trim());
     if (!text) return null;
+    const trText = String(raw.translatedText || '').trim().slice(0, 3200);
+    const trLang = String(raw.translatedLang || '').trim().slice(0, 40);
     const out = {
         id: String(raw.id || '').trim().slice(0, 80),
         title: String(raw.title ?? raw.trackTitle ?? '').trim().slice(0, 120),
         text: text.slice(0, 2800),
         audioUrl: String(raw.audioUrl || '').trim().slice(0, 420),
         audioMediaId: String(raw.audioMediaId || '').trim().slice(0, 90),
+        translatedText: trText,
+        translatedLang: trLang,
     };
     if (!out.id) delete out.id;
     if (!out.audioUrl) delete out.audioUrl;
     if (!out.audioMediaId) delete out.audioMediaId;
+    if (!out.translatedText) delete out.translatedText;
+    if (!out.translatedLang) delete out.translatedLang;
     return out;
 }
 
@@ -2095,18 +2166,24 @@ export function normalizeSavedAudioVibesList(rawList) {
         .slice(0, 80)
         .map((it, idx) => {
             if (!it || typeof it !== 'object') return null;
-            const vibeText = String(it.vibeText ?? it.text ?? '').trim();
+            const vibeText = upgradeLegacyMusicLabelsToEn(String(it.vibeText ?? it.text ?? '').trim());
             if (!vibeText) return null;
+            const trText = String(it.translatedText || '').trim().slice(0, 3200);
+            const trLang = String(it.translatedLang || '').trim().slice(0, 40);
             const entry = {
                 id: String(it.id || `avibe_${Date.now().toString(36)}_${idx}`),
                 title: String(it.title ?? it.trackTitle ?? `Трек #${idx + 1}`).trim().slice(0, 120) || `Трек #${idx + 1}`,
                 vibeText: vibeText.slice(0, 2800),
                 audioUrl: String(it.audioUrl || '').trim().slice(0, 420),
                 audioMediaId: String(it.audioMediaId || '').trim().slice(0, 90),
+                translatedText: trText,
+                translatedLang: trLang,
                 createdAt: Number.isFinite(Number(it.createdAt)) ? Number(it.createdAt) : Date.now(),
             };
             if (!entry.audioUrl) delete entry.audioUrl;
             if (!entry.audioMediaId) delete entry.audioMediaId;
+            if (!entry.translatedText) delete entry.translatedText;
+            if (!entry.translatedLang) delete entry.translatedLang;
             return entry;
         })
         .filter(Boolean);
@@ -3712,7 +3789,7 @@ export function summarizeMinimalAuIsolatedBlock(session, { purpose = 'card' } = 
     return shieldPromptMacrosByPlayerMode(rawText, it.playerNameMode || 'macro');
 }
 
-export function buildFullCardRequest(session, extraBrief = '', mode = 'prefill_user_msg', { modeContext = 'architect', useIntake = true, safeFandomArtPrompt = false, customFormats = [], skipImagePrompt = false, isolatedOriginType = '' } = {}) {
+export function buildFullCardRequest(session, extraBrief = '', mode = 'prefill_user_msg', { modeContext = 'architect', useIntake = true, safeFandomArtPrompt = false, customFormats = [], skipImagePrompt = false, isolatedOriginType = '', includeHumanPreview = false } = {}) {
     const effectiveIntake = resolveEffectiveCardIntake(session, { modeContext, useIntake, isolatedOriginType });
     const worldMode = isWorldOrRpgMode(effectiveIntake);
     const fmt = resolveCardFormat(effectiveIntake.cardFormat, customFormats, effectiveIntake);
@@ -3723,6 +3800,7 @@ export function buildFullCardRequest(session, extraBrief = '', mode = 'prefill_u
         ? summarizeMinimalDirectIdeaBlock(session, { purpose: 'card', isolatedOriginType })
         : summarizeIntakeBlock(session, { modeContext, purpose: 'full' });
     const cardLangSpec = resolveCardLanguageSpec(effectiveIntake);
+    const userLangSpec = resolveUserLanguageSpec(effectiveIntake);
     const pMode = effectiveIntake.playerNameMode || 'macro';
     const pinnedVibeForCard = (!String(extraBrief || '').includes('MUSICAL VIBE'))
         ? normalizeAttachedMusicVibe(session?.pinnedMusicVibe)
@@ -3743,6 +3821,17 @@ export function buildFullCardRequest(session, extraBrief = '', mode = 'prefill_u
         ? `WORLD / RPG CARD SPECIAL REQUIREMENT:\n- Because this is a World/RPG Narrator card, ALSO populate [[NMF_SYS_PROMPT]] with a crisp Game Master / Narrator operating instruction (act as reactive GM/world, voice autonomous NPCs with distinct agendas, never control or speak for the player) and [[NMF_POST_HISTORY]] with a concise anti-drift turn-ending rule (end turns on actionable hooks/consequences; keep any status block clean).`
         : '';
 
+    const humanPreviewRule = includeHumanPreview
+        ? [
+            `HUMAN COLLECTION PREVIEW REQUIREMENT (MANDATORY):`,
+            `- In addition to the full V2 card fields, write a concise, vivid human-facing preview strictly in ${userLangSpec.directive} (matching our Swipe/Collection card format, zero markdown ## headings, zero meta commentary or roleplay tips):`,
+            `  1) preview_archetype / [[NMF_PREVIEW_ARCH]]: short headline / role & vibe (3-7 words).`,
+            `  2) preview_quote / [[NMF_PREVIEW_QUOTE]]: one characteristic in-character line or atmospheric epigraph.`,
+            `  3) preview_pitch / [[NMF_PREVIEW_PITCH]]: engaging 3-4 sentence summary of who this is and the story hook.`,
+            `  4) preview_appearance / [[NMF_PREVIEW_LOOKS]]: clean 2-3 sentence prose summary of visible appearance from the artwork.`,
+        ].join('\n')
+        : '';
+
     const coreRules = [
         `You are NexusMatch Architect, an elite SillyTavern Character & World Card V2 designer.`,
         `Do NOT roleplay with the user. Construct a complete, vivid, ready-to-import SillyTavern V2 card.`,
@@ -3757,19 +3846,24 @@ export function buildFullCardRequest(session, extraBrief = '', mode = 'prefill_u
         CLEAN_HEADINGS_RULE,
         formatCardTemplateSandboxBlock(fmt),
         gmExtraRule,
+        humanPreviewRule,
         artMechRule,
     ].filter(Boolean).join('\n');
 
     if (mode === 'json_schema') {
         const jsonAltSample = altCnt === 0 ? '[]' : JSON.stringify(Array.from({ length: altCnt }, (_, i) => `alt_greeting_${i + 1}`));
-        const jsonSampleStr = skipImagePrompt
-            ? `{"name":"","description":"","personality":"","scenario":"","first_mes":"","alternate_greetings":${jsonAltSample},"mes_example":"","creator_notes":"","system_prompt":"","post_history_instructions":"","tags":["tag1","tag2"]}`
-            : `{"name":"","description":"","personality":"","scenario":"","first_mes":"","alternate_greetings":${jsonAltSample},"mes_example":"","creator_notes":"","system_prompt":"","post_history_instructions":"","tags":["tag1","tag2"],"image_prompt":""}`;
+        const jsonSampleStr = includeHumanPreview
+            ? `{"name":"","preview_archetype":"","preview_quote":"","preview_pitch":"","preview_appearance":"","description":"","personality":"","scenario":"","first_mes":"","alternate_greetings":${jsonAltSample},"mes_example":"","creator_notes":"","system_prompt":"","post_history_instructions":"","tags":["tag1","tag2"]}`
+            : (skipImagePrompt
+                ? `{"name":"","description":"","personality":"","scenario":"","first_mes":"","alternate_greetings":${jsonAltSample},"mes_example":"","creator_notes":"","system_prompt":"","post_history_instructions":"","tags":["tag1","tag2"]}`
+                : `{"name":"","description":"","personality":"","scenario":"","first_mes":"","alternate_greetings":${jsonAltSample},"mes_example":"","creator_notes":"","system_prompt":"","post_history_instructions":"","tags":["tag1","tag2"],"image_prompt":""}`);
         const sysStr = shieldPromptMacrosByPlayerMode(coreRules, pMode) + `\nOutput ONLY valid JSON matching this exact object structure:\n${jsonSampleStr}`;
         return {
             system: sysStr,
             user: `${intakeSummary}\n\n[USER CONCEPT / EXTRA DATA]\n${safeBrief || 'Create an unforgettable card matching all intake parameters above.'}`,
-            jsonSchema: skipImagePrompt ? FULL_CARD_NO_IMG_JSON_SCHEMA : FULL_CARD_JSON_SCHEMA,
+            jsonSchema: includeHumanPreview
+                ? PHOTO_CARD_JSON_SCHEMA
+                : (skipImagePrompt ? FULL_CARD_NO_IMG_JSON_SCHEMA : FULL_CARD_JSON_SCHEMA),
         };
     }
 
@@ -3791,6 +3885,12 @@ export function buildFullCardRequest(session, extraBrief = '', mode = 'prefill_u
         `[STRICT INDEXED OUTPUT FORMAT — MANDATORY]`,
         `Output EVERY section wrapped inside these exact double-bracket tags (do NOT wrap everything in a code block):`,
         `[[NMF_NAME]]${worldMode ? 'World / Campaign Title' : 'Character Name'}[[/NMF_NAME]]`,
+        ...(includeHumanPreview ? [
+            `[[NMF_PREVIEW_ARCH]]Short headline / archetype in ${userLangSpec.shortLabel}[[/NMF_PREVIEW_ARCH]]`,
+            `[[NMF_PREVIEW_QUOTE]]Characteristic quote in ${userLangSpec.shortLabel}[[/NMF_PREVIEW_QUOTE]]`,
+            `[[NMF_PREVIEW_PITCH]]Concise 3-4 sentence human preview summary in ${userLangSpec.shortLabel}[[/NMF_PREVIEW_PITCH]]`,
+            `[[NMF_PREVIEW_LOOKS]]Clean 2-3 sentence appearance summary in ${userLangSpec.shortLabel}[[/NMF_PREVIEW_LOOKS]]`,
+        ] : []),
         `[[NMF_DESC]]Full Description[[/NMF_DESC]]`,
         `[[NMF_PERSONALITY]]${worldMode ? 'GM / Narrator behavioral principles' : 'Concise personality summary'}[[/NMF_PERSONALITY]]`,
         `[[NMF_SCENARIO]]Starting scenario & premise[[/NMF_SCENARIO]]`,
@@ -3825,6 +3925,10 @@ export function parseFullCardResponse(raw, mode = 'prefill_user_msg', playerName
             : [];
         res = {
             name: extractTagBlock(text, 'NMF_NAME') || cleanFallbackName,
+            previewArchetype: extractTagBlock(text, 'NMF_PREVIEW_ARCH'),
+            previewQuote: extractTagBlock(text, 'NMF_PREVIEW_QUOTE'),
+            previewPitch: extractTagBlock(text, 'NMF_PREVIEW_PITCH'),
+            previewAppearance: extractTagBlock(text, 'NMF_PREVIEW_LOOKS'),
             description: extractTagBlock(text, 'NMF_DESC'),
             personality: extractTagBlock(text, 'NMF_PERSONALITY'),
             scenario: extractTagBlock(text, 'NMF_SCENARIO'),
@@ -3864,6 +3968,10 @@ export function parseFullCardResponse(raw, mode = 'prefill_user_msg', playerName
 
         res = {
             name: String(obj.name || '').trim() || cleanFallbackName,
+            previewArchetype: typeof obj.preview_archetype === 'string' ? obj.preview_archetype.trim() : '',
+            previewQuote: typeof obj.preview_quote === 'string' ? obj.preview_quote.trim() : '',
+            previewPitch: typeof obj.preview_pitch === 'string' ? obj.preview_pitch.trim() : '',
+            previewAppearance: typeof obj.preview_appearance === 'string' ? obj.preview_appearance.trim() : '',
             description: typeof obj.description === 'string' ? obj.description.trim() : '',
             personality: typeof obj.personality === 'string' ? obj.personality.trim() : '',
             scenario: typeof obj.scenario === 'string' ? obj.scenario.trim() : '',
@@ -3889,6 +3997,10 @@ export function parseFullCardResponse(raw, mode = 'prefill_user_msg', playerName
     return {
         ...res,
         name: chName,
+        previewArchetype: sanitizeCardMetaPollution(normalizeCardMacros(res.previewArchetype || '', chName, playerNameMode)),
+        previewQuote: sanitizeCardMetaPollution(normalizeCardMacros(res.previewQuote || '', chName, playerNameMode)),
+        previewPitch: sanitizeCardMetaPollution(normalizeCardMacros(res.previewPitch || '', chName, playerNameMode)),
+        previewAppearance: sanitizeCardMetaPollution(normalizeCardMacros(res.previewAppearance || '', chName, playerNameMode)),
         description: sanitizeCardMetaPollution(normalizeCardMacros(res.description, chName, playerNameMode)),
         personality: sanitizeCardMetaPollution(normalizeCardMacros(res.personality, chName, playerNameMode)),
         scenario: sanitizeCardMetaPollution(normalizeCardMacros(res.scenario, chName, playerNameMode)),
@@ -3985,6 +4097,15 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
             ? `distinct, intriguing FOCAL ARTIFACT / RELIC preview card(s)`
             : `distinct, engaging CHARACTER / ROLEPLAY preview card(s)`);
 
+    const allExplicitSwipeBans = [
+        session?.intake?.hardBans || '',
+        ...(session?.tinder?.dislikedTags || []),
+        ...(session?.tinder?.dislikedNotes || []),
+    ].map((s) => String(s || '').trim()).filter(Boolean).join('; ');
+    const explicitSwipeBanBlock = allExplicitSwipeBans
+        ? `\n\n[STRICT USER BAN LIST — ZERO TOLERANCE]\nNEVER include, hint at, or generate any card featuring these user-banned tropes, settings, traits, or elements:\n- ${allExplicitSwipeBans}`
+        : '';
+
     if (mode === 'json_schema') {
         return {
             system: shieldPromptMacrosByPlayerMode([
@@ -3996,7 +4117,7 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
                 artMechRule,
                 `Output ONLY valid JSON: {"candidates":[{"name":"","compatibility":92,"archetype":"","pitch":"","appearance":"","quote":"","tags":["t1","t2","t3","t4"],"image_prompt":""}]}`,
             ].filter(Boolean).join('\n'), pMode),
-            user: intakeSummary + hint + shieldPromptMacrosByPlayerMode(antiMatchesBlock, pMode),
+            user: intakeSummary + hint + shieldPromptMacrosByPlayerMode(antiMatchesBlock + explicitSwipeBanBlock, pMode),
             jsonSchema: TINDER_PREVIEW_JSON_SCHEMA,
         };
     }
@@ -4013,7 +4134,7 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
             antiSlopBlock,
             macroRule,
             artMechRule,
-            intakeSummary + hint + antiMatchesBlock,
+            intakeSummary + hint + antiMatchesBlock + explicitSwipeBanBlock,
             ``,
             `[STRICT INDEXED OUTPUT FORMAT]`,
             `For EACH item, output a [[NMF_CANDIDATE]]...[[/NMF_CANDIDATE]] block with these exact inner tags:`,
@@ -5833,6 +5954,7 @@ export function buildPhotoToCardRequest(session, mode = 'prefill_user_msg', { cu
         safeFandomArtPrompt,
         customFormats,
         skipImagePrompt: true,
+        includeHumanPreview: true,
     });
 }
 
@@ -6541,12 +6663,12 @@ const AUDIO_VIBE_JSON_SCHEMA = Object.freeze({
 
 export function buildAudioVibeExtractionRequest(session, trackLabel = '', mode = 'prefill_user_msg') {
     const it = session?.intake || {};
-    const outLang = resolveUserLanguageSpec(it).promptLabel;
+    const outLang = 'English (US)';
     const antiSlopBlock = buildUserAntiSlopDirective(it);
 
     const coreRules = [
         `You are an insightful music & lyrical subtext analyst for character & world creation.`,
-        `Listen carefully to the attached audio file ONCE and extract a rich, reusable Song Meaning & Musical Vibe Snapshot in ${outLang}.`,
+        `Listen carefully to the attached audio file ONCE and extract a rich, reusable Song Meaning & Musical Vibe Snapshot strictly in ${outLang} (ALWAYS write in English regardless of any user/session language).`,
         `1. TRUE SONG MEANING & SUBTEXT (MOST IMPORTANT):`,
         `- Clearly explain in your own expressive words WHAT THE SONG IS ACTUALLY SINGING ABOUT — its true emotional story, psychological subtext, hidden metaphor, and human/relationship drama!`,
         `- NEVER fall for literal surface words or hooks! If the vocals use a figurative metaphor (for example, comparing passionate pursuit or obsessive devotion to photographers/flashing lights, royalty, monsters, fire, etc.), unpack the REAL emotional truth behind the metaphor (obsession, longing, bittersweet glamour, devotion, heartbreak, defiance) rather than turning a figure of speech into a literal job or cliché!`,
@@ -6606,13 +6728,22 @@ export function parseAudioVibeExtractionResponse(rawText, fallbackTitle = 'Тр�
         }
     }
 
-    const lines = [
-        meaning ? `О чём песня и её смысл: ${meaning}` : '',
-        rhythm ? `Ритм и пульс: ${rhythm}` : '',
-        sonic ? `Звучание и вокал: ${sonic}` : '',
-        emotion ? `Настроение и нерв: ${emotion}` : '',
-        energy ? `Характер и энергия образа: ${energy}` : '',
-    ].filter(Boolean);
+    const hasCyr = /[А-Яа-яЁё]/.test(`${meaning} ${rhythm} ${sonic} ${emotion} ${energy}`);
+    const lines = hasCyr
+        ? [
+            meaning ? `О чём песня и её смысл: ${meaning}` : '',
+            rhythm ? `Ритм и пульс: ${rhythm}` : '',
+            sonic ? `Звучание и вокал: ${sonic}` : '',
+            emotion ? `Настроение и нерв: ${emotion}` : '',
+            energy ? `Характер и энергия образа: ${energy}` : '',
+        ].filter(Boolean)
+        : [
+            meaning ? `Song Meaning & Subtext: ${meaning}` : '',
+            rhythm ? `Rhythm & Pulse: ${rhythm}` : '',
+            sonic ? `Sound & Vocals: ${sonic}` : '',
+            emotion ? `Mood & Emotional Nerve: ${emotion}` : '',
+            energy ? `Character Energy & Presence: ${energy}` : '',
+        ].filter(Boolean);
 
     const finalText = lines.length > 0
         ? lines.join('\n')
@@ -6633,6 +6764,48 @@ export function parseAudioVibeExtractionResponse(rawText, fallbackTitle = 'Тр�
         vibeText: finalText.slice(0, 2800),
         createdAt: Date.now(),
     };
+}
+
+export function buildMusicVibeTranslationRequest(vibeText, targetLang = 'Русский', mode = 'prefill_user_msg') {
+    const src = String(vibeText || '').trim();
+    const lang = String(targetLang || 'Русский').trim() || 'Русский';
+    const rules = [
+        `Translate the following Song Meaning & Musical Breakdown faithfully and naturally into ${lang}.`,
+        `Preserve line breaks and translate section labels cleanly (e.g., "О чём песня и подтекст:", "Ритм и пульс:", "Звучание и вокал:", "Настроение и нерв:", "Характер и энергия образа:").`,
+        `Output ONLY the translated text inside [[NMF_MUSIC_TR]]...[[/NMF_MUSIC_TR]] with zero commentary.`,
+    ].join('\n');
+    if (mode === 'json_schema') {
+        return {
+            system: `Translate the provided musical breakdown into ${lang}. Preserve structure and line breaks. Output ONLY JSON {"translated_text":""}.`,
+            user: src,
+            jsonSchema: {
+                name: 'nmf_music_translation',
+                description: 'Faithful translation of a song meaning and musical breakdown',
+                strict: true,
+                returnInvalid: true,
+                value: {
+                    type: 'object',
+                    properties: { translated_text: { type: 'string' } },
+                    required: ['translated_text'],
+                    additionalProperties: false,
+                },
+            },
+        };
+    }
+    return {
+        system: '',
+        user: `${rules}\n\n[SOURCE TEXT]\n${src}\n\n[[NMF_MUSIC_TR]]`,
+        jsonSchema: null,
+    };
+}
+
+export function parseMusicVibeTranslationResponse(rawText) {
+    const clean = stripReasoning(rawText);
+    const tagged = extractTagBlock(clean, 'NMF_MUSIC_TR');
+    if (tagged && tagged.trim().length > 8) return tagged.trim().slice(0, 3200);
+    const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && v.translated_text);
+    if (j && String(j.translated_text).trim().length > 8) return String(j.translated_text).trim().slice(0, 3200);
+    return clean.replace(/^\[\[NMF_MUSIC_TR\]\]/i, '').replace(/\[\[\/NMF_MUSIC_TR\]\]$/i, '').trim().slice(0, 3200);
 }
 
 export function composeMusicInspirationBrief({ tracks = [], extraNotes = '', seedEntity = null } = {}) {
@@ -6805,6 +6978,100 @@ export function resolveMusicSelectableTarget(session, ref = '', savedVault = [],
     if (!cleanRef || cleanRef === '__none__') return null;
     const all = listMusicSelectableTargets(session, savedVault, rosterChars);
     return all.find((x) => x.ref === cleanRef) || null;
+}
+
+export const SCENE_ILLUST_PROMPT_JSON_SCHEMA = Object.freeze({
+    name: 'nmf_scene_illust_prompt',
+    description: 'English visual illustration prompt derived from the opening scene',
+    strict: true,
+    returnInvalid: true,
+    value: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['image_prompt'],
+        properties: {
+            image_prompt: { type: 'string' },
+        },
+    },
+});
+
+export function buildSceneIllustPromptFromGreetingRequest({
+    greetingText = '',
+    charName = '',
+    charAppearance = '',
+    subjectMode = 'character', // 'character' | 'location'
+    userNote = '',
+    safeFandomArtPrompt = false,
+    mode = 'prefill_user_msg',
+} = {}) {
+    const isLocationOnly = subjectMode === 'location';
+    const cleanNote = String(userNote || '').trim();
+    const cleanGreeting = String(greetingText || '').trim();
+    const cleanAppearance = String(charAppearance || '').trim();
+    const safetyRule = safeFandomArtPrompt
+        ? `Do NOT mention copyrighted franchise titles or canonical character proper names — describe purely physical traits, setting, lighting, and composition.`
+        : '';
+
+    const rules = [
+        `You compose a single vivid, cohesive English image generation prompt (60-130 words) illustrating the provided Opening Scene for an image generator.`,
+        isLocationOnly
+            ? `SUBJECT FOCUS — PURE ENVIRONMENT / LOCATION ONLY: Describe ONLY the setting, architecture, atmosphere, lighting, weather, and focal environmental details from the scene. Do NOT include any characters, human figures, silhouettes, or body parts in the frame.`
+            : `SUBJECT FOCUS — CHARACTER IN SCENE ACTION: Depict the character directly inside the exact setting, posture, camera angle, expression, clothing state, and moment described in the Opening Scene (follow any User Direction closely instead of repeating a static portrait pose).`,
+        cleanNote ? `PRIORITIZE USER DIRECTION: Incorporate the user's specific visual request faithfully.` : '',
+        safetyRule,
+        `Write pure descriptive English prose without markdown headings, meta commentary, or camera-gear filler.`,
+    ].filter(Boolean).join('\n');
+
+    const sourceData = [
+        (!isLocationOnly && charName && !safeFandomArtPrompt) ? `Character Name: ${charName}` : '',
+        (!isLocationOnly && cleanAppearance) ? `Character Visual Reference:\n${cleanAppearance.slice(0, 1400)}` : '',
+        cleanGreeting ? `Opening Scene Text:\n${cleanGreeting.slice(0, 2600)}` : '',
+        cleanNote ? `User Visual Request:\n${cleanNote}` : '',
+    ].filter(Boolean).join('\n\n');
+
+    if (mode === 'json_schema') {
+        return {
+            system: `${rules}\nOutput ONLY valid JSON: {"image_prompt":""}`,
+            user: sourceData || 'Compose an atmospheric opening scene illustration prompt.',
+            jsonSchema: SCENE_ILLUST_PROMPT_JSON_SCHEMA,
+        };
+    }
+
+    return {
+        system: '',
+        user: [
+            `[NEXUSMATCH FORGE // OPENING SCENE ILLUSTRATION PROMPT]`,
+            rules,
+            ``,
+            sourceData,
+            ``,
+            `Output strictly inside this tag:`,
+            `[[NMF_SCENE_IMG_PROMPT]]English visual prompt[[/NMF_SCENE_IMG_PROMPT]]`,
+        ].join('\n'),
+        jsonSchema: null,
+    };
+}
+
+export function parseSceneIllustPromptResponse(rawText) {
+    const clean = stripReasoning(rawText);
+    const tagged = extractTagBlock(clean, 'NMF_SCENE_IMG_PROMPT') || extractTagBlock(clean, 'NMF_IMG_PROMPT');
+    if (tagged && tagged.trim().length > 8) {
+        return tagged.trim().slice(0, 1600);
+    }
+    try {
+        const obj = extractJsonLoose(clean, (v) => v && typeof v === 'object' && typeof v.image_prompt === 'string');
+        if (obj && obj.image_prompt.trim().length > 8) {
+            return obj.image_prompt.trim().slice(0, 1600);
+        }
+    } catch {}
+    const plain = clean
+        .replace(/^\s*\[\[[A-Z0-9_]+\]\]\s*/i, '')
+        .replace(/\s*\[\[\/[A-Z0-9_]+\]\]\s*$/i, '')
+        .trim();
+    if (plain.length > 10 && !plain.startsWith('{')) {
+        return plain.slice(0, 1600);
+    }
+    throw new Error('Не удалось получить промпт иллюстрации от ИИ.');
 }
 
 

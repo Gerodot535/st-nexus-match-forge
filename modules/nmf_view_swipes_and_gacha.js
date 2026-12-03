@@ -1,15 +1,15 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     hasPhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     isEn,
     tx,
     getThemeUnpackCopy,
     getRarityLabel,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     SACRIFICE_FAIL_CHANCE_OPTIONS,
     GACHA_LUCK_OPTIONS,
@@ -26,15 +26,15 @@ import {
     createDefaultSession,
     parseGachaPlusTags,
     computeSacrificeWishGain,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     detectImageExtensions,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -59,13 +59,13 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     renderArtSyncTogglesBlock,
     isSessionStoryQuestionnaireFilled,
     consolidateLegacyStoryIntakeFields,
     renderStoryDynamicFieldHtml,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 
 export function renderFilterSummaryBanner(sess) {
     const it = sess.intake;
@@ -406,9 +406,11 @@ export function renderCandidateDossierModal(sess) {
                     ${!isPassed ? `<button type="button" class="nmf-btn-secondary" style="min-height:36px;height:36px;padding:0 10px;white-space:nowrap" data-act="send-cand-to-blitz" data-source="${esc(blitzSource)}" data-ref="${esc(linkedConcept ? `concept:${linkedConcept.id}` : blitzRef)}">${NMF_ICONS.blitz} В Блиц</button>` : ''}
                     ${(!isPassed && !isConceptPool) ? `<button type="button" class="nmf-btn-secondary" style="min-height:36px;height:36px;padding:0 10px;white-space:nowrap" data-act="send-cand-to-concept" data-ref="${esc(conceptLinkRef)}">${NMF_ICONS.conceptBoard} Концепт</button>` : ''}
                 </div>
+                ${(isPhotoPool && rawCand?.cardDraft) ? `
+                <span style="font-size:11.5px;color:var(--nmf-text-muted);padding:0 6px">${esc(tx('Анкета создана в Хранилище', 'Profile saved in Collection'))}</span>` : `
                 <button type="button" class="nmf-btn-primary" style="flex:1;min-width:120px;min-height:36px;height:36px;padding:0 12px;white-space:nowrap" data-act="expand-from-dossier" ${state.busy || sess.frozen ? 'disabled' : ''}>
                     ${NMF_ICONS.spark} Собрать V2
-                </button>
+                </button>`}
             </div>
         </div>
     </div>`;
@@ -1290,6 +1292,21 @@ export function renderSwipeRejectModal(sess) {
         : (td.lastDislikedCandidate ? [td.lastDislikedCandidate] : []);
     const showAntiTags = (td.askReasonOnPass !== false) && batchRej.length > 0;
 
+    const dislikedTagList = Array.isArray(td.dislikedTags) ? td.dislikedTags : [];
+    const dislikedNoteList = Array.isArray(td.dislikedNotes) ? td.dislikedNotes : [];
+    const hardBanTokens = String(sess.intake?.hardBans || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+    const isItemBanned = (phrase) => {
+        const low = String(phrase || '').trim().toLowerCase();
+        if (!low) return false;
+        return dislikedTagList.some((x) => String(x || '').trim().toLowerCase() === low)
+            || dislikedNoteList.some((x) => String(x || '').trim().toLowerCase() === low)
+            || hasPhraseInCommaField(sess.intake?.hardBans || '', phrase);
+    };
+
     const seenTags = new Set();
     const collectedTags = [];
     for (const c of batchRej) {
@@ -1303,82 +1320,89 @@ export function renderSwipeRejectModal(sess) {
             if (seenTags.has(low)) continue;
             seenTags.add(low);
             collectedTags.push(cleanT);
-            if (collectedTags.length >= 18) break;
+            if (collectedTags.length >= 14) break;
         }
-        if (collectedTags.length >= 18) break;
+        if (collectedTags.length >= 14) break;
     }
 
-    const rejectedNames = batchRej.map((c) => `«${c.name || '...'}»`).join(', ');
-    const likedCnt = Number(state.swipeBatchLikedCount) || 0;
+    const activeBansMerged = [];
+    const seenBanSet = new Set();
+    const pushActiveBan = (txt, kind, idx = -1) => {
+        const clean = String(txt || '').trim();
+        if (!clean) return;
+        const low = clean.toLowerCase();
+        if (seenBanSet.has(low)) return;
+        seenBanSet.add(low);
+        activeBansMerged.push({ text: clean, kind, idx });
+    };
+    dislikedNoteList.forEach((n, idx) => pushActiveBan(n, 'note', idx));
+    dislikedTagList.forEach((t, idx) => pushActiveBan(t, 'tag', idx));
+    hardBanTokens.forEach((h) => pushActiveBan(h, 'hard', -1));
+
+    const lastRejName = batchRej[0]?.name || '...';
+    const nextBtnLabel = (Number(td.batchSize) || 1) > 1
+        ? tx('Следующая пачка', 'Next Batch')
+        : tx('Следующая карточка', 'Next Card');
 
     return `
-    <div class="nmf-loading-overlay" id="nmf-reject-pop-backdrop" style="z-index:54">
-        <div class="nmf-pc-win" style="width:min(100%, 376px)">
-            <div class="nmf-pc-titlebar">
-                <span class="nmf-pc-title-text" style="color:var(--nmf-accent)">${esc(tx('ЧТО НЕ ПОДОШЛО В АНКЕТЕ', 'WHAT TO AVOID NEXT'))}</span>
-                <div class="nmf-pc-win-btns">
-                    <button type="button" class="nmf-pc-win-btn nmf-pc-close" data-act="dismiss-reject-pop" title="${esc(tx('Закрыть', 'Close'))}">
+    <div class="nmf-loading-overlay" id="nmf-reject-pop-backdrop" style="z-index:54;padding:10px">
+        <div class="nmf-pc-win" style="width:min(96vw, 520px);max-height:86vh;display:flex;flex-direction:column">
+            <div class="nmf-pc-titlebar" style="padding:10px 14px">
+                <span class="nmf-pc-title-text" style="color:var(--nmf-accent);font-size:12.5px">${esc(tx('АНКЕТА ОТКЛОНЕНА', 'CARD PASSED'))}</span>
+                <div class="nmf-pc-win-btns" style="gap:8px">
+                    ${td.lastDislikedCandidate ? `
+                    <button type="button" class="nmf-chip" style="height:28px;padding:0 10px;font-size:11.5px" data-act="undo-last-pass">
+                        ${NMF_ICONS.undo} ${esc(tx('Вернуть', 'Undo'))}
+                    </button>` : ''}
+                    <button type="button" class="nmf-pc-win-btn nmf-pc-close" data-act="exit-swipe-search" title="${esc(tx('Остановить поиск', 'Stop search'))}">
                         ${NMF_ICONS.close}
                     </button>
                 </div>
             </div>
-            <div class="nmf-pc-body" style="padding:14px;gap:10px;align-items:stretch;text-align:left">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                    <span style="font-size:12px;color:var(--nmf-text-muted)">
-                        ${esc(tx(`Отклонено: ${batchRej.length}${likedCnt > 0 ? ` · В Мэтчах: ${likedCnt}` : ''}`, `Passed: ${batchRej.length}${likedCnt > 0 ? ` · Liked: ${likedCnt}` : ''}`))}
-                    </span>
-                    ${td.lastDislikedCandidate ? `
-                    <button type="button" class="nmf-chip" data-act="undo-last-pass">
-                        ${NMF_ICONS.undo} ${esc(tx('Вернуть последнюю', 'Undo Last'))}
-                    </button>` : ''}
-                </div>
-
+            <div class="nmf-pc-body" style="padding:18px 16px;gap:14px;align-items:stretch;text-align:left;overflow-y:auto">
                 ${showAntiTags ? `
-                <div style="font-size:12.5px;line-height:1.42;color:var(--nmf-text)">
-                    <strong>${esc(rejectedNames)}</strong> — ${esc(tx('отметьте или напишите, чего избегать дальше:', 'mark or write what AI should avoid next:'))}
+                <div style="font-size:13px;line-height:1.48;color:var(--nmf-text-muted)">
+                    <strong style="color:var(--nmf-text)">«${esc(lastRejName)}»</strong> — ${esc(tx('отметьте лишние теги или напишите ниже своими словами, чего больше не предлагать:', 'tap tags or write freely below what AI should avoid next:'))}
                 </div>
 
                 ${collectedTags.length > 0 ? `
-                <div class="nmf-chip-wrap" style="gap:5px">
+                <div class="nmf-chip-wrap" style="gap:7px">
                     ${collectedTags.map((tg) => {
-                        const banned = hasPhraseInCommaField(sess.intake?.hardBans || '', tg);
+                        const banned = isItemBanned(tg);
                         return `
-                        <button type="button" class="nmf-chip ${banned ? 'nmf-ban' : ''}" data-act="quick-ban-tag" data-tag="${esc(tg)}" ${sess.frozen ? 'disabled' : ''}>
-                            ${banned ? '× ' : '+ '}${esc(tg)}
+                        <button type="button" class="nmf-chip ${banned ? 'nmf-ban' : ''}" style="min-height:30px;padding:4px 10px;font-size:12px;${banned ? 'background:rgba(255,92,119,0.18);border-color:#ff5c77;color:#ff9cae;font-weight:600' : ''}" data-act="quick-ban-tag" data-tag="${esc(tg)}" ${sess.frozen ? 'disabled' : ''}>
+                            ${banned ? `${esc(tx('В бане:', 'Blocked:'))} ${esc(tg)} ×` : esc(tg)}
                         </button>`;
                     }).join('')}
                 </div>` : ''}
 
-                <div style="display:flex;gap:6px;align-items:flex-end">
-                    <textarea class="nmf-textarea" data-reject-ban-draft="1" placeholder="${esc(tx('Или напишите своими словами, что не понравилось...', 'Or write in your own words what you disliked...'))}" style="flex:1;min-height:46px;font-size:12px" ${sess.frozen ? 'disabled' : ''}>${esc(state.rejectBanDraft || '')}</textarea>
-                    <button type="button" class="nmf-btn-secondary" data-act="add-reject-ban-note" style="height:36px;padding:0 11px;font-size:12px;flex-shrink:0" ${sess.frozen ? 'disabled' : ''}>${esc(tx('+ В стоп', '+ Ban'))}</button>
-                </div>` : `
-                <div style="font-size:12.5px;line-height:1.45;color:var(--nmf-text)">
-                    ${esc(tx('Можно сразу продолжить поток карточек, подкрутить анкету или выйти.', 'Continue the stream, tweak your Questionnaire, or exit search.'))}
-                </div>`}
-
-                <div style="display:flex;gap:7px;padding-top:2px;flex-wrap:wrap">
-                    ${showAntiTags ? `
-                    <button type="button" class="nmf-btn-secondary" data-act="skip-batch-tags-and-next" style="height:36px;padding:0 12px;font-size:12px" ${state.busy || sess.frozen ? 'disabled' : ''}>
-                        ${esc(tx('Пропустить', 'Skip'))}
-                    </button>
-                    <button type="button" class="nmf-btn-primary" data-act="confirm-reject-and-gen" style="height:36px;padding:0 14px;font-size:12px;flex:1" ${state.busy || sess.frozen ? 'disabled' : ''}>
-                        ${NMF_ICONS.spark} ${esc(tx('Дальше · Следующая пачка', 'Next · Next Batch'))}
-                    </button>` : `
-                    <button type="button" class="nmf-btn-secondary" data-act="dismiss-reject-pop" style="height:36px;padding:0 12px;font-size:12px">
-                        ${esc(tx('Готово', 'Done'))}
-                    </button>
-                    <button type="button" class="nmf-btn-primary" data-act="confirm-reject-and-gen" style="height:36px;padding:0 14px;font-size:12px;flex:1" ${state.busy || sess.frozen ? 'disabled' : ''}>
-                        ${NMF_ICONS.spark} ${esc(tx('Следующая пачка', 'Next Batch'))}
-                    </button>`}
+                <div style="display:flex;flex-direction:column;gap:8px">
+                    <textarea class="nmf-textarea" data-auto-grow="1" data-reject-ban-draft="1" rows="3" placeholder="${esc(tx('Напишите своими словами (от пары слов до целого сообщения), что не понравилось и чего избегать...', 'Write freely in your own words what you disliked and want AI to avoid...'))}" style="width:100%;min-height:88px;padding:10px 12px;font-size:13px;line-height:1.45" ${sess.frozen ? 'disabled' : ''}>${esc(state.rejectBanDraft || '')}</textarea>
+                    <div style="display:flex;justify-content:flex-end">
+                        <button type="button" class="nmf-btn-secondary" data-act="add-reject-ban-note" style="height:34px;padding:0 14px;font-size:12px" ${sess.frozen ? 'disabled' : ''}>${esc(tx('+ Добавить в стоп-лист', '+ Add to Ban List'))}</button>
+                    </div>
                 </div>
 
-                <div style="display:flex;gap:7px;flex-wrap:wrap">
-                    <button type="button" class="nmf-btn-secondary" data-act="batch-end-open-intake" style="height:33px;padding:0 10px;font-size:11.5px;flex:1">
-                        ${NMF_ICONS.sliders} ${esc(tx('Изменить Сюжетную анкету', 'Edit Questionnaire'))}
+                ${activeBansMerged.length > 0 ? `
+                <div style="padding:10px 12px;border-radius:var(--nmf-radius);border:1px solid rgba(255,92,119,0.32);background:rgba(255,92,119,0.06);display:flex;flex-direction:column;gap:7px">
+                    <span style="font-size:11.5px;font-weight:600;color:#ff9cae">${esc(tx('Сейчас в стоп-листе (ИИ избегает):', 'Active Ban List (AI will avoid):'))}</span>
+                    <div class="nmf-chip-wrap" style="gap:6px">
+                        ${activeBansMerged.slice(0, 16).map((b) => `
+                        <button type="button" class="nmf-chip nmf-ban" style="height:auto;min-height:28px;padding:5px 10px;font-size:12px;line-height:1.38;white-space:normal;text-align:left;background:rgba(255,92,119,0.16);border-color:#ff5c77;color:#ffd0d9" data-act="remove-swipe-ban-item" data-ban-text="${esc(b.text)}" title="${esc(tx('Убрать из стоп-листа', 'Remove from ban list'))}">
+                            ${esc(b.text)} ×
+                        </button>`).join('')}
+                    </div>
+                </div>` : ''}` : `
+                <div style="font-size:13px;line-height:1.5;color:var(--nmf-text)">
+                    ${esc(tx('Пачка просмотрена — можно сразу открыть следующую или заглянуть в Анкету.', 'Batch finished — continue to the next cards or open your Questionnaire.'))}
+                </div>`}
+
+                <div style="display:flex;gap:8px;padding-top:4px;align-items:center">
+                    <button type="button" class="nmf-btn-secondary" data-act="batch-end-open-intake" style="height:42px;padding:0 13px;font-size:12.5px;flex-shrink:0">
+                        ${NMF_ICONS.sliders} ${esc(tx('Анкета', 'Prefs'))}
                     </button>
-                    <button type="button" class="nmf-btn-secondary" data-act="exit-swipe-search" style="height:33px;padding:0 10px;font-size:11.5px">
-                        ${NMF_ICONS.close} ${esc(tx('Выйти из поиска', 'Exit Search'))}
+                    <button type="button" class="nmf-btn-primary" data-act="confirm-reject-and-gen" style="height:42px;padding:0 16px;font-size:13px;flex:1" ${state.busy || sess.frozen ? 'disabled' : ''}>
+                        ${NMF_ICONS.spark} ${esc(nextBtnLabel)}
                     </button>
                 </div>
             </div>

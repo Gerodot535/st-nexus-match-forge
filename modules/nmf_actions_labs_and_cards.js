@@ -1,10 +1,10 @@
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     MAX_LIKED_CANDIDATES,
     setActiveBuiltinPromptOverrides,
@@ -42,7 +42,11 @@ import {
     normalizeAttachedMusicVibe,
     buildInsertPhotoIntoGreetingRequest,
     parseInsertPhotoIntoGreetingResponse,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
+    buildMusicVibeTranslationRequest,
+    parseMusicVibeTranslationResponse,
+    buildSceneIllustPromptFromGreetingRequest,
+    parseSceneIllustPromptResponse,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -66,7 +70,7 @@ import {
     runLlmGeneration,
     uploadImageDataUrlToTavernDisk,
     buildSillyImagesPersistedImgTag,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -74,7 +78,7 @@ import {
     deleteMediaById,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     state,
     saveSettings,
@@ -91,11 +95,11 @@ import {
     resolveConceptVisionImageUrls,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     syncLiveIntakeIndicatorsInDom,
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     buildPortraitRefOptions,
     upsertConceptVaultEntry,
@@ -114,7 +118,7 @@ import {
     resolveEntityAvatarUrlAsync,
     openPostSaveAskPrompt,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx7c78wj';
 
 export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'set-blitz-source-mode') {
@@ -467,13 +471,23 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                     cardDraft.musicVibe = usedPhotoMusic;
                 }
 
+                const stripMdHeadings = (txt) => String(txt || '')
+                    .replace(/^#+\s+.*$/gm, '')
+                    .replace(/\*\*[^*]{1,48}:\*\*/g, '')
+                    .replace(/\n{3,}/g, '\n\n')
+                    .trim();
+                const fallbackPitch = stripMdHeadings(cardDraft.scenario || cardDraft.description || '').slice(0, 460);
+                const fallbackLooks = parsed.previewAppearance
+                    ? parsed.previewAppearance.slice(0, 600)
+                    : '';
+
                 const draftEntry = {
                     id: 'photo_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
                     name: cardDraft.name || 'Герой из образа',
-                    archetype: (cardDraft.personality || '').split('\n')[0].slice(0, 80),
-                    pitch: (cardDraft.creator_notes || cardDraft.scenario || cardDraft.description || '').slice(0, 320),
-                    appearance: (cardDraft.description || '').slice(0, 800),
-                    quote: '',
+                    archetype: (parsed.previewArchetype || (cardDraft.personality || '').split(/[.\n]/)[0] || '').trim().slice(0, 90),
+                    pitch: (parsed.previewPitch || fallbackPitch).trim().slice(0, 650),
+                    appearance: fallbackLooks,
+                    quote: String(parsed.previewQuote || '').trim().slice(0, 260),
                     tags: String(cardDraft.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
                     imagePrompt: cardDraft.imagePrompt || '',
                     cardFormatId: sess.intake.cardFormat || 'dossier_19',
@@ -1391,35 +1405,63 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'add-reject-ban-note') {
             if (sess.frozen) return;
             const domDraft = win.querySelector('[data-reject-ban-draft]')?.value ?? '';
-            const customTag = String(state.rejectBanDraft || domDraft || '').trim();
+            const customTag = String(domDraft || state.rejectBanDraft || '').trim();
             if (!customTag) return;
-            if (!hasPhraseInCommaField(sess.intake.hardBans || '', customTag)) {
-                sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', customTag, ', ');
+            if (!Array.isArray(sess.tinder.dislikedNotes)) sess.tinder.dislikedNotes = [];
+            const low = customTag.toLowerCase();
+            if (!sess.tinder.dislikedNotes.some((x) => String(x || '').trim().toLowerCase() === low)) {
+                sess.tinder.dislikedNotes.unshift(customTag);
             }
-            const tagHolder = (Array.isArray(state.swipeBatchRejected) && state.swipeBatchRejected[0])
-                || sess.tinder.lastDislikedCandidate;
-            if (tagHolder) {
-                if (!Array.isArray(tagHolder.tags)) {
-                    tagHolder.tags = [];
-                }
-                const exists = tagHolder.tags.some(
-                    (t) => String(t || '').trim().toLowerCase() === customTag.toLowerCase(),
-                );
-                if (!exists) {
-                    tagHolder.tags.push(customTag);
-                }
+            if (!customTag.includes(',') && !hasPhraseInCommaField(sess.intake.hardBans || '', customTag)) {
+                sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', customTag, ', ');
             }
             state.rejectBanDraft = '';
             state.swipeRejectModalOpen = true;
             syncLiveIntakeIndicatorsInDom(win, sess);
             saveSettings();
-            notifyToast(tx(`Добавлено в Стоп-лист: ${customTag}`, `Added to Ban list: ${customTag}`));
+            notifyToast(tx(`Добавлено в стоп-лист: ${customTag}`, `Added to Ban list: ${customTag}`));
             return renderWindow();
         }
         if (act === 'quick-ban-tag') {
             const tg = String(btn.dataset.tag || '').trim();
             if (tg) {
-                sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', tg, ', ');
+                if (!Array.isArray(sess.tinder.dislikedTags)) sess.tinder.dislikedTags = [];
+                if (!Array.isArray(sess.tinder.dislikedNotes)) sess.tinder.dislikedNotes = [];
+                const low = tg.toLowerCase();
+                const inTags = sess.tinder.dislikedTags.some((x) => String(x || '').trim().toLowerCase() === low);
+                const inNotes = sess.tinder.dislikedNotes.some((x) => String(x || '').trim().toLowerCase() === low);
+                const inHard = hasPhraseInCommaField(sess.intake.hardBans || '', tg);
+                const wasBanned = inTags || inNotes || inHard;
+                if (wasBanned) {
+                    sess.tinder.dislikedTags = sess.tinder.dislikedTags.filter((x) => String(x || '').trim().toLowerCase() !== low);
+                    sess.tinder.dislikedNotes = sess.tinder.dislikedNotes.filter((x) => String(x || '').trim().toLowerCase() !== low);
+                    if (inHard) {
+                        sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', tg, ', ');
+                    }
+                } else {
+                    sess.tinder.dislikedTags.unshift(tg);
+                    if (!tg.includes(',') && !inHard) {
+                        sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', tg, ', ');
+                    }
+                }
+                syncLiveIntakeIndicatorsInDom(win, sess);
+                saveSettings();
+            }
+            return renderWindow();
+        }
+        if (act === 'remove-swipe-ban-item') {
+            const txt = String(btn.dataset.banText || '').trim();
+            if (txt) {
+                const low = txt.toLowerCase();
+                if (Array.isArray(sess.tinder.dislikedTags)) {
+                    sess.tinder.dislikedTags = sess.tinder.dislikedTags.filter((x) => String(x || '').trim().toLowerCase() !== low);
+                }
+                if (Array.isArray(sess.tinder.dislikedNotes)) {
+                    sess.tinder.dislikedNotes = sess.tinder.dislikedNotes.filter((x) => String(x || '').trim().toLowerCase() !== low);
+                }
+                if (hasPhraseInCommaField(sess.intake.hardBans || '', txt)) {
+                    sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', txt, ', ');
+                }
                 syncLiveIntakeIndicatorsInDom(win, sess);
                 saveSettings();
             }
@@ -2608,6 +2650,135 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
             notifySuccessToast(tx(`Песня «${sv.title}» прикреплена к «${target.name}» (0 токенов)!`, `"${sv.title}" attached to "${target.name}" (0 tokens)!`));
             return renderWindow();
         }
+        if (act === 'toggle-music-tr-menu') {
+            const uid = String(btn.dataset.uid || '');
+            const nextOpenId = state.openMusicTrMenuId === uid ? '' : uid;
+            state.openMusicTrMenuId = nextOpenId;
+            if (win && typeof win.querySelectorAll === 'function') {
+                win.querySelectorAll('[data-act="toggle-music-tr-menu"]').forEach((el) => {
+                    el.classList.toggle('nmf-on', Boolean(nextOpenId) && el.dataset.uid === nextOpenId);
+                });
+                win.querySelectorAll('[data-music-tr-drawer]').forEach((dr) => {
+                    dr.style.display = (Boolean(nextOpenId) && dr.dataset.musicTrDrawer === nextOpenId) ? '' : 'none';
+                });
+                return;
+            }
+            return renderWindow();
+        }
+        if (act === 'toggle-music-desc-lang') {
+            const uid = String(btn.dataset.uid || '');
+            if (!state.musicDescLangMap) state.musicDescLangMap = {};
+            const nextMode = state.musicDescLangMap[uid] === 'en' ? 'tr' : 'en';
+            state.musicDescLangMap[uid] = nextMode;
+            if (!state.openMusicDescMap) state.openMusicDescMap = {};
+            state.openMusicDescMap[uid] = true;
+            if (win && typeof win.querySelectorAll === 'function') {
+                const showTrNow = nextMode !== 'en';
+                win.querySelectorAll('[data-music-desc-wrap]').forEach((wrap) => {
+                    if (wrap.dataset.musicDescWrap !== uid) return;
+                    const langBtn = wrap.querySelector('[data-act="toggle-music-desc-lang"]');
+                    if (langBtn) langBtn.classList.toggle('nmf-on', showTrNow);
+                    const lbl = wrap.querySelector('[data-music-lang-label]');
+                    if (lbl) lbl.textContent = showTrNow ? tx('Показан: Перевод', 'Shown: Translated') : 'Shown: EN';
+                    const det = wrap.querySelector('details.nmf-music-desc-details');
+                    if (det) det.open = true;
+                    const bodyEl = wrap.querySelector('.nmf-music-desc-body');
+                    if (bodyEl) {
+                        const enTxt = bodyEl.dataset.enText || '';
+                        const trTxt = bodyEl.dataset.trText || '';
+                        bodyEl.textContent = (showTrNow && trTxt) ? trTxt : enTxt;
+                    }
+                });
+                return;
+            }
+            return renderWindow();
+        }
+        if (act === 'copy-music-vibe-text') {
+            const scope = String(btn.dataset.scope || '');
+            const idx = Number(btn.dataset.idx ?? -1);
+            const uid = String(btn.dataset.uid || '');
+            const forceEn = btn.dataset.rawEn === '1';
+            const item = scope === 'vault'
+                ? cfg.savedAudioVibes?.[idx]
+                : scope === 'desk'
+                    ? sess?.musicLab?.tracks?.[idx]
+                    : scope === 'photo'
+                        ? sess?.photoLab?.attachedMusic
+                        : sess?.pinnedMusicVibe;
+            if (!item) return;
+            const enTxt = String(item.vibeText ?? item.text ?? '').trim();
+            const trTxt = String(item.translatedText || '').trim();
+            const showTr = !forceEn && Boolean(trTxt) && state.musicDescLangMap?.[uid] !== 'en';
+            const toCopy = showTr ? trTxt : enTxt;
+            if (!toCopy) return;
+            try {
+                if (navigator?.clipboard?.writeText) {
+                    await navigator.clipboard.writeText(toCopy);
+                } else {
+                    const ta = document.createElement('textarea');
+                    ta.value = toCopy;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    document.execCommand('copy');
+                    ta.remove();
+                }
+                state.openMusicTrMenuId = '';
+                if (win && typeof win.querySelectorAll === 'function') {
+                    win.querySelectorAll('[data-act="toggle-music-tr-menu"]').forEach((el) => el.classList.remove('nmf-on'));
+                    win.querySelectorAll('[data-music-tr-drawer]').forEach((dr) => { dr.style.display = 'none'; });
+                }
+                notifySuccessToast(tx('Текст скопирован в буфер обмена — можно вставлять в переводчик!', 'Copied to clipboard!'));
+            } catch {
+                notifyToast(tx('Не удалось скопировать текст автоматически.', 'Clipboard copy failed.'), true);
+            }
+            return;
+        }
+        if (act === 'run-music-ai-translate') {
+            const scope = String(btn.dataset.scope || '');
+            const idx = Number(btn.dataset.idx ?? -1);
+            const uid = String(btn.dataset.uid || '');
+            const item = scope === 'vault'
+                ? cfg.savedAudioVibes?.[idx]
+                : scope === 'desk'
+                    ? sess?.musicLab?.tracks?.[idx]
+                    : scope === 'photo'
+                        ? sess?.photoLab?.attachedMusic
+                        : sess?.pinnedMusicVibe;
+            const srcText = String(item?.vibeText ?? item?.text ?? '').trim();
+            if (!srcText) return;
+            const targetLang = 'Русский';
+            await withBusy(tx('Переводим разбор песни на русский', 'Translating song breakdown'), async (signal) => {
+                const req = buildMusicVibeTranslationRequest(srcText, targetLang, cfg.transportMode);
+                const raw = await runLlmGeneration({
+                    ...req,
+                    transportMode: cfg.transportMode,
+                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                    signal,
+                });
+                const translated = parseMusicVibeTranslationResponse(raw);
+                if (!translated || translated.length < 8) {
+                    throw new Error(tx('Пустой ответ при переводе песни.', 'Empty translation response.'));
+                }
+                const matchSame = (cand) => cand && ((item.id && cand.id === item.id) || (cand.title === item.title && (cand.vibeText === srcText || cand.text === srcText)));
+                item.translatedText = translated;
+                item.translatedLang = targetLang;
+                (cfg.savedAudioVibes || []).forEach((sv) => { if (matchSame(sv)) { sv.translatedText = translated; sv.translatedLang = targetLang; } });
+                (sess?.musicLab?.tracks || []).forEach((tr) => { if (matchSame(tr)) { tr.translatedText = translated; tr.translatedLang = targetLang; } });
+                if (matchSame(sess?.pinnedMusicVibe)) { sess.pinnedMusicVibe.translatedText = translated; sess.pinnedMusicVibe.translatedLang = targetLang; }
+                if (matchSame(sess?.photoLab?.attachedMusic)) { sess.photoLab.attachedMusic.translatedText = translated; sess.photoLab.attachedMusic.translatedLang = targetLang; }
+                if (!state.musicDescLangMap) state.musicDescLangMap = {};
+                state.musicDescLangMap[uid] = 'tr';
+                if (!state.openMusicDescMap) state.openMusicDescMap = {};
+                state.openMusicDescMap[uid] = true;
+                state.openMusicTrMenuId = '';
+                saveSettings();
+                notifySuccessToast(tx('Перевод сохранён! Переключать EN / Перевод теперь можно за 0 токенов.', 'Translation saved!'));
+            }, { taskType: 'llm', cancellable: true });
+            return renderWindow();
+        }
         if (act === 'del-saved-vibe-lib') {
             const sIdx = Number(btn.dataset.idx ?? -1);
             if (Array.isArray(cfg.savedAudioVibes) && sIdx >= 0 && sIdx < cfg.savedAudioVibes.length) {
@@ -2625,7 +2796,11 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'open-scene-photo-modal') {
             if (sess.frozen) return;
             state.scenePhotoModalOpen = true;
-            if (!state.scenePhotoPlacementMode) state.scenePhotoPlacementMode = 'weave';
+            const canArtNow = Boolean(detectImageExtensions().hasAny && cfg.imageSource !== 'off');
+            if (!state.scenePhotoTab) state.scenePhotoTab = canArtNow ? 'generate' : 'ready';
+            if (!state.scenePhotoSubject) state.scenePhotoSubject = 'character';
+            if (typeof state.scenePhotoUseRef !== 'boolean') state.scenePhotoUseRef = true;
+            if (!state.scenePhotoPosition) state.scenePhotoPosition = 'top';
             if (!state.scenePhotoTargetField) state.scenePhotoTargetField = 'first_mes';
             return renderWindow();
         }
@@ -2633,15 +2808,115 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
             state.scenePhotoModalOpen = false;
             return renderWindow();
         }
+        if (act === 'set-scene-photo-tab') {
+            state.scenePhotoTab = btn.dataset.tab === 'ready' ? 'ready' : 'generate';
+            return renderWindow();
+        }
+        if (act === 'set-scene-photo-subject') {
+            state.scenePhotoSubject = btn.dataset.subj === 'location' ? 'location' : 'character';
+            return renderWindow();
+        }
+        if (act === 'toggle-scene-photo-ref') {
+            state.scenePhotoUseRef = !state.scenePhotoUseRef;
+            return renderWindow();
+        }
+        if (act === 'set-scene-photo-pos') {
+            state.scenePhotoPosition = btn.dataset.pos === 'bottom' ? 'bottom' : 'top';
+            return renderWindow();
+        }
         if (act === 'trigger-scene-photo-upload') {
             win.querySelector('#nmf-scene-photo-upload')?.click();
             return;
         }
-        if (act === 'pick-scene-photo-mode') {
-            const pm = String(btn.dataset.pmode || 'weave');
-            if (['top_instant', 'weave', 'rebuild_around_photo', 'bottom_instant'].includes(pm)) {
-                state.scenePhotoPlacementMode = pm;
+        if (act === 'generate-and-insert-scene-photo') {
+            if (sess.frozen) return;
+            syncSessionActiveSlot(sess);
+            const c = sess.card;
+            const targetField = state.scenePhotoTargetField || 'first_mes';
+            const isAlt = targetField.startsWith('alt:');
+            const altIdx = isAlt ? Number(targetField.split(':')[1] || 0) : -1;
+            const curSceneText = isAlt
+                ? String(c.alternate_greetings?.[altIdx] || '')
+                : String(c.first_mes || '');
+            const domNote = win.querySelector('[data-scene-photo="note"]')?.value;
+            if (typeof domNote === 'string') state.scenePhotoNote = domNote;
+            const userNote = String(state.scenePhotoNote || '').trim();
+            if (!curSceneText.trim() && !userNote) {
+                notifyToast(tx('Сначала заполните 1-е сообщение или напишите уточнение к кадру.', 'Write a First Message or add a visual direction first.'), true);
+                return;
             }
+            const subjMode = state.scenePhotoSubject === 'location' ? 'location' : 'character';
+            const posMode = state.scenePhotoPosition === 'bottom' ? 'bottom' : 'top';
+            const wantPortraitRef = subjMode === 'character' && Boolean(state.scenePhotoUseRef);
+
+            await withBusy(
+                tx('Готовим промпт по 1-му сообщению и рисуем иллюстрацию...', 'Composing scene prompt & generating illustration...'),
+                async (signal) => {
+                    const promptReq = buildSceneIllustPromptFromGreetingRequest({
+                        greetingText: curSceneText,
+                        charName: c.name || '',
+                        charAppearance: c.imagePrompt || c.description || '',
+                        subjectMode: subjMode,
+                        userNote,
+                        safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                        mode: cfg.transportMode,
+                    });
+                    const rawPromptResp = await runLlmGeneration({
+                        ...promptReq,
+                        transportMode: cfg.transportMode,
+                        presetCorrectionPrompt: cfg.presetCorrectionPrompt,
+                        stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
+                        signal,
+                    });
+                    const scenePrompt = parseSceneIllustPromptResponse(rawPromptResp);
+                    if (signal?.aborted) throw new Error('Cancelled');
+
+                    let portraitRefUrl = '';
+                    if (wantPortraitRef) {
+                        portraitRefUrl = await resolveEntityAvatarUrlAsync(c);
+                    }
+                    const sceneRefInstruction = '[SCENE ILLUSTRATION REFERENCE: The reference image above shows the canonical face, hair, features, and visual design of the character. Preserve character identity consistency while depicting the NEW pose, camera angle, expression, and environment described in the scene prompt below. Do NOT copy the static portrait pose.]';
+                    const aspect = resolveEffectiveGenerationAspect(cfg.imageAspectRatio, cfg.imageSource, cfg.imageProfileId);
+
+                    const generatedDataUrl = await generateCharacterPortrait(scenePrompt, {
+                        imageSource: cfg.imageSource,
+                        imageProfileId: cfg.imageProfileId,
+                        imageStyleId: cfg.imageStyleId,
+                        styleWrapMode: cfg.styleWrapMode,
+                        imageNegativeId: cfg.imageNegativeId,
+                        imageCustomNegative: cfg.imageCustomNegative,
+                        stSdCustomStyle: cfg.stSdCustomStyle || '',
+                        stSdPromptOrder: cfg.stSdPromptOrder || 'style_first',
+                        aspectRatio: aspect,
+                        refMode: portraitRefUrl ? 'explicit' : 'off',
+                        customRefDataUrls: portraitRefUrl ? [portraitRefUrl] : [],
+                        refInstructionOverride: portraitRefUrl ? sceneRefInstruction : '',
+                        safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                        signal,
+                    });
+                    if (signal?.aborted) throw new Error('Cancelled');
+
+                    const diskPath = await uploadImageDataUrlToTavernDisk(generatedDataUrl, c.name || 'NexusMatch', 'scene');
+                    const imgTag = buildSillyImagesPersistedImgTag(diskPath, scenePrompt);
+                    const nextText = posMode === 'top'
+                        ? (curSceneText.trim() ? `${imgTag}\n\n${curSceneText.trim()}` : imgTag)
+                        : (curSceneText.trim() ? `${curSceneText.trim()}\n\n${imgTag}` : imgTag);
+
+                    if (isAlt && Array.isArray(c.alternate_greetings) && altIdx >= 0 && altIdx < c.alternate_greetings.length) {
+                        c.alternate_greetings[altIdx] = nextText;
+                        markCardFieldDirty(c, 'alternate_greetings');
+                        state.profileOpenCards.alt_greetings = true;
+                    } else {
+                        c.first_mes = nextText;
+                        markCardFieldDirty(c, 'first_mes');
+                        state.profileOpenCards.first_mes = true;
+                    }
+                    state.scenePhotoModalOpen = false;
+                    saveSettings();
+                    notifySuccessToast(tx('Новая иллюстрация сцены создана, сохранена на диск и вставлена в 1-е сообщение!', 'Scene illustration generated, saved to disk, and inserted!'));
+                },
+                { taskType: 'art', cancellable: true },
+            );
             return renderWindow();
         }
         if (act === 'execute-scene-photo-insert') {
@@ -2653,7 +2928,7 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
             let promptHint = c.imagePrompt || c.name || 'Character opening scene';
 
             if (srcKey === 'card_avatar') {
-                rawDataUrl = resolveEntityAvatarUrl(c);
+                rawDataUrl = await resolveEntityAvatarUrlAsync(c);
             } else if (srcKey === 'photo_lab') {
                 rawDataUrl = resolveEntityAvatarUrl(sess.photoLab?.photo);
             } else if (srcKey === 'concept_sheet') {
@@ -2668,9 +2943,8 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                 rawDataUrl = state.scenePhotoCustomDataUrl || '';
             }
 
-            // Fallback to first available image if default key wasn't populated yet
             if (!rawDataUrl) {
-                rawDataUrl = resolveEntityAvatarUrl(c)
+                rawDataUrl = (await resolveEntityAvatarUrlAsync(c))
                     || resolveEntityAvatarUrl(sess.photoLab?.photo)
                     || resolveEntityAvatarUrl(sess.conceptLab?.singleSheet)
                     || state.scenePhotoCustomDataUrl
@@ -2687,73 +2961,26 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
             const curSceneText = isAlt
                 ? String(c.alternate_greetings?.[altIdx] || '')
                 : String(c.first_mes || '');
-            const pMode = state.scenePhotoPlacementMode || 'weave';
+            const posMode = state.scenePhotoPosition === 'bottom' ? 'bottom' : 'top';
 
             try {
-                if (pMode === 'top_instant' || pMode === 'bottom_instant') {
-                    const diskPath = await uploadImageDataUrlToTavernDisk(rawDataUrl, c.name || 'NexusMatch', 'scene');
-                    const imgTag = buildSillyImagesPersistedImgTag(diskPath, state.scenePhotoNote || promptHint);
-                    const nextText = pMode === 'top_instant'
-                        ? (curSceneText.trim() ? `${imgTag}\n\n${curSceneText.trim()}` : imgTag)
-                        : (curSceneText.trim() ? `${curSceneText.trim()}\n\n${imgTag}` : imgTag);
-                    if (isAlt && Array.isArray(c.alternate_greetings) && altIdx >= 0 && altIdx < c.alternate_greetings.length) {
-                        c.alternate_greetings[altIdx] = nextText;
-                        markCardFieldDirty(c, 'alternate_greetings');
-                        state.profileOpenCards.alt_greetings = true;
-                    } else {
-                        c.first_mes = nextText;
-                        markCardFieldDirty(c, 'first_mes');
-                        state.profileOpenCards.first_mes = true;
-                    }
-                    state.scenePhotoModalOpen = false;
-                    saveSettings();
-                    notifySuccessToast(tx('Готовое фото сохранено на диск и вставлено в сцену (0 токенов)!', 'Photo saved to disk and inserted into scene (0 tokens)!'));
-                    return renderWindow();
+                const diskPath = await uploadImageDataUrlToTavernDisk(rawDataUrl, c.name || 'NexusMatch', 'scene');
+                const imgTag = buildSillyImagesPersistedImgTag(diskPath, state.scenePhotoNote || promptHint);
+                const nextText = posMode === 'top'
+                    ? (curSceneText.trim() ? `${imgTag}\n\n${curSceneText.trim()}` : imgTag)
+                    : (curSceneText.trim() ? `${curSceneText.trim()}\n\n${imgTag}` : imgTag);
+                if (isAlt && Array.isArray(c.alternate_greetings) && altIdx >= 0 && altIdx < c.alternate_greetings.length) {
+                    c.alternate_greetings[altIdx] = nextText;
+                    markCardFieldDirty(c, 'alternate_greetings');
+                    state.profileOpenCards.alt_greetings = true;
+                } else {
+                    c.first_mes = nextText;
+                    markCardFieldDirty(c, 'first_mes');
+                    state.profileOpenCards.first_mes = true;
                 }
-
-                await withBusy(
-                    tx('Сохраняем фото на диск и вплетаем кадр в сцену...', 'Saving photo to disk and weaving into scene...'),
-                    async (signal) => {
-                        const diskPath = await uploadImageDataUrlToTavernDisk(rawDataUrl, c.name || 'NexusMatch', 'scene');
-                        const imgTag = buildSillyImagesPersistedImgTag(diskPath, state.scenePhotoNote || promptHint);
-                        const req = buildInsertPhotoIntoGreetingRequest({
-                            greetingText: curSceneText,
-                            persistedImgTag: imgTag,
-                            placementMode: pMode,
-                            charName: c.name || '',
-                            userNote: state.scenePhotoNote || '',
-                            intake: sess.intake || {},
-                            mode: cfg.transportMode,
-                        });
-                        const raw = await runLlmGeneration({
-                            ...req,
-                            transportMode: cfg.transportMode,
-                            presetCorrectionPrompt: cfg.presetCorrectionPrompt,
-                            stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
-                            signal,
-                        });
-                        const updatedScene = parseInsertPhotoIntoGreetingResponse(
-                            raw,
-                            imgTag,
-                            curSceneText,
-                            c.name || '',
-                            sess.intake?.playerNameMode || 'macro',
-                        );
-                        if (isAlt && Array.isArray(c.alternate_greetings) && altIdx >= 0 && altIdx < c.alternate_greetings.length) {
-                            c.alternate_greetings[altIdx] = updatedScene;
-                            markCardFieldDirty(c, 'alternate_greetings');
-                            state.profileOpenCards.alt_greetings = true;
-                        } else {
-                            c.first_mes = updatedScene;
-                            markCardFieldDirty(c, 'first_mes');
-                            state.profileOpenCards.first_mes = true;
-                        }
-                        state.scenePhotoModalOpen = false;
-                        saveSettings();
-                        notifySuccessToast(tx('Фото сохранено на диск и органично вписано в сцену!', 'Photo saved to disk and woven into the opening scene!'));
-                    },
-                    { taskType: 'llm', cancellable: true },
-                );
+                state.scenePhotoModalOpen = false;
+                saveSettings();
+                notifySuccessToast(tx('Готовое фото сохранено на диск и вставлено в сцену (0 токенов)!', 'Photo saved to disk and inserted into scene (0 tokens)!'));
             } catch (err) {
                 notifyToast(err?.message || String(err), true);
             }

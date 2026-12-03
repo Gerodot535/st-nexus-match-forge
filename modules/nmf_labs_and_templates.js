@@ -3,8 +3,8 @@
 // Strictly zero emojis in code/UI/prompts, zero pill radius, explicit SVG dimensions.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx4dcri5';
-import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
+import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx7c78wj';
+import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     CARD_FORMAT_HUMAN_GUIDES,
     CONCEPT_SERIES_COUNT_OPTIONS,
@@ -18,13 +18,13 @@ import {
     isWorldOrRpgMode,
     listMusicSelectableTargets,
     resolveMusicSelectableTarget,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
-import { resolveEntityDisplayUrl, resolveAudioPlayableUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
+import { resolveEntityDisplayUrl, resolveAudioPlayableUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     detectImageExtensions,
     listImageExtensionBuckets,
     getSupportedAspectRatiosForImageConfig,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 
 function renderLabHelpBtn(cfg, esc, key) {
     if (cfg && cfg.showHelpButtons === false) return '';
@@ -34,7 +34,76 @@ function renderLabHelpBtn(cfg, esc, key) {
 function renderLabAudioPlayer(esc, trackOrVibe) {
     const playUrl = resolveAudioPlayableUrl(trackOrVibe);
     if (!playUrl) return '';
-    return `<audio controls preload="metadata" class="nmf-audio-player" src="${esc(playUrl)}"></audio>`;
+    return `<div class="nmf-custom-player" data-nmf-player="1">
+        <audio preload="metadata" class="nmf-raw-audio" src="${esc(playUrl)}"></audio>
+        <button type="button" class="nmf-player-play-btn" data-player-act="toggle-play" title="${esc(tx('Воспроизвести / Пауза', 'Play / Pause'))}">
+            <span class="nmf-ico-play">${NMF_ICONS.play}</span>
+            <span class="nmf-ico-pause">${NMF_ICONS.pause}</span>
+        </button>
+        <div class="nmf-player-mid">
+            <div class="nmf-player-rail-hit" data-player-rail="1">
+                <div class="nmf-player-rail">
+                    <div class="nmf-player-rail-fill"></div>
+                    <div class="nmf-player-rail-thumb"></div>
+                </div>
+            </div>
+            <div class="nmf-player-meta">
+                <span class="nmf-player-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                <span class="nmf-player-time"><span data-player-cur>0:00</span> / <span data-player-dur>--:--</span></span>
+            </div>
+        </div>
+        <button type="button" class="nmf-player-mute-btn" data-player-act="toggle-mute" title="${esc(tx('Звук Вкл / Выкл', 'Mute / Unmute'))}">
+            <span class="nmf-ico-vol">${NMF_ICONS.volumeOn}</span>
+            <span class="nmf-ico-mute">${NMF_ICONS.volumeOff}</span>
+        </button>
+    </div>`;
+}
+
+function renderCollapsibleMusicDescHtml({ esc, state, item, scope, idx = 0 }) {
+    const uid = String(item?.id || `${scope}_${idx}`);
+    const enText = String(item?.vibeText ?? item?.text ?? '').trim();
+    const trText = String(item?.translatedText || '').trim();
+    const hasTr = Boolean(trText);
+    const viewLangMap = state?.musicDescLangMap || {};
+    const showTr = hasTr && viewLangMap[uid] !== 'en';
+    const shownText = showTr ? trText : enText;
+    const isOpen = Boolean(state?.openMusicDescMap?.[uid]);
+    const isTrMenuOpen = state?.openMusicTrMenuId === uid;
+
+    return `
+    <div data-music-desc-wrap="${esc(uid)}" style="display:flex;flex-direction:column;gap:5px">
+        <div class="nmf-music-desc-bar">
+            <div style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap">
+                ${hasTr ? `
+                <button type="button" class="nmf-chip ${showTr ? 'nmf-on' : ''}" style="height:24px;padding:0 7px;font-size:10.5px" data-act="toggle-music-desc-lang" data-uid="${esc(uid)}" title="${esc(tx('Переключить язык просмотра (в промпты к ИИ всегда идёт оригинал EN)', 'Switch display language (AI prompts always receive English original)'))}">
+                    <span data-music-lang-label="${esc(uid)}">${esc(showTr ? tx('Показан: Перевод', 'Shown: Translated') : 'Shown: EN')}</span>
+                </button>` : `<span style="font-family:var(--nmf-font-mono);font-size:10px;color:var(--nmf-text-muted);padding:0 2px">EN</span>`}
+            </div>
+            <div style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap">
+                <button type="button" class="nmf-chip ${isTrMenuOpen ? 'nmf-on' : ''}" style="height:24px;padding:0 8px;font-size:10.5px" data-act="toggle-music-tr-menu" data-uid="${esc(uid)}" title="${esc(tx('Перевести описание через ИИ или скопировать в переводчик', 'Translate with AI or copy to external translator'))}">
+                    ${NMF_ICONS.translate} <span>${esc(tx('Перевод', 'Translate'))}</span>
+                </button>
+                <button type="button" class="nmf-icon-btn nmf-sq" style="width:24px;height:24px" data-act="copy-music-vibe-text" data-scope="${esc(scope)}" data-idx="${idx}" data-uid="${esc(uid)}" title="${esc(tx('Скопировать описание (0 токенов)', 'Copy description (0 tokens)'))}">
+                    ${NMF_ICONS.copy}
+                </button>
+            </div>
+        </div>
+        <div class="nmf-music-tr-drawer" data-music-tr-drawer="${esc(uid)}" style="${isTrMenuOpen ? '' : 'display:none'}">
+            <button type="button" class="nmf-btn-primary" style="min-height:27px;padding:0 10px;font-size:11px" data-act="run-music-ai-translate" data-scope="${esc(scope)}" data-idx="${idx}" data-uid="${esc(uid)}" ${state?.busy ? 'disabled' : ''}>
+                ${NMF_ICONS.translate} ${esc(hasTr ? tx('Обновить перевод ИИ', 'Re-translate with AI') : tx('Перевести через ИИ', 'Translate with AI'))}
+            </button>
+            <button type="button" class="nmf-btn-secondary" style="min-height:27px;padding:0 10px;font-size:11px" data-act="copy-music-vibe-text" data-scope="${esc(scope)}" data-idx="${idx}" data-uid="${esc(uid)}" data-raw-en="1">
+                ${NMF_ICONS.copy} ${esc(tx('Скопировать в переводчик (0 ток.)', 'Copy to Translator (0 tok.)'))}
+            </button>
+        </div>
+        <details class="nmf-music-desc-details" data-music-desc-uid="${esc(uid)}" ${isOpen ? 'open' : ''}>
+            <summary>
+                <span>${esc(tx('О чём песня и музыкальный разбор', 'Song Meaning & Musical Breakdown'))}</span>
+                <span class="nmf-chev">${NMF_ICONS.chevronDown}</span>
+            </summary>
+            <div class="nmf-music-desc-body" data-en-text="${esc(enText)}" data-tr-text="${esc(trText)}">${esc(shownText)}</div>
+        </details>
+    </div>`;
 }
 
 function renderLabPinnedMusicBar({ sess, state, esc, seedEntity = null }) {
@@ -358,7 +427,7 @@ export function renderPhotoLabTabHtml({
                     </button>
                 </div>
                 ${renderLabAudioPlayer(esc, activePhotoMusic)}
-                <div style="font-size:11px;line-height:1.42;color:var(--nmf-text-muted);white-space:pre-wrap">${esc(activePhotoMusic.text)}</div>
+                ${renderCollapsibleMusicDescHtml({ esc, state, item: activePhotoMusic, scope: pl.attachedMusic?.text ? 'photo' : 'pinned', idx: 0 })}
             </div>` : (savedVibes.length > 0 ? `
             <select class="nmf-select" data-photo-pick-saved-music="1" ${sess.frozen ? 'disabled' : ''}>
                 <option value="">${esc(tx(`— Или выбрать готовую песню из Хранилища музыки (${savedVibes.length}) —`, `— Or pick a saved song from Music Vault (${savedVibes.length}) —`))}</option>
@@ -1059,8 +1128,7 @@ function renderMusicLabBodyHtml({
                     <div style="display:flex;flex-direction:column;gap:5px">
                         <input type="text" class="nmf-input" data-music-track-title="${idx}" value="${esc(tr.title || '')}" placeholder="${esc(tx('Название песни...', 'Song title...'))}" ${sess.frozen ? 'disabled' : ''}/>
                         <textarea class="nmf-textarea" style="min-height:88px;font-size:12px" data-music-track-text="${idx}" ${sess.frozen ? 'disabled' : ''}>${esc(tr.vibeText || '')}</textarea>
-                    </div>` : `
-                    <div style="font-size:12px;line-height:1.48;color:var(--nmf-text);white-space:pre-wrap">${esc(tr.vibeText || '')}</div>`}
+                    </div>` : renderCollapsibleMusicDescHtml({ esc, state, item: tr, scope: 'desk', idx })}
                 </div>`;
             }).join('')}
         </div>`;
@@ -1271,8 +1339,7 @@ export function renderMusicVaultCollectionHtml({
                     <div style="display:flex;flex-direction:column;gap:5px">
                         <input type="text" class="nmf-input" data-vault-music-title="${sIdx}" value="${esc(sv.title || '')}" placeholder="${esc(tx('Название композиции...', 'Song title...'))}"/>
                         <textarea class="nmf-textarea" style="min-height:90px;font-size:12px" data-vault-music-text="${sIdx}">${esc(sv.vibeText || '')}</textarea>
-                    </div>` : `
-                    <div style="font-size:12px;line-height:1.48;color:var(--nmf-text);white-space:pre-wrap">${esc(sv.vibeText || '')}</div>`}
+                    </div>` : renderCollapsibleMusicDescHtml({ esc, state, item: sv, scope: 'vault', idx: sIdx })}
 
                     ${targets.length > 0 ? `
                     <div style="display:flex;gap:5px;align-items:center;padding-top:6px;border-top:1px dashed var(--nmf-border);flex-wrap:wrap">

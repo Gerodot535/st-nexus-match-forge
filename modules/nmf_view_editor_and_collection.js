@@ -1,11 +1,11 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     getUiLang,
     isEn,
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -22,19 +22,19 @@ import {
     resolveBlitzEffectiveSourceMode,
     resolveBlitzSeedCandidate,
     CARD_REFINEMENT_SCOPES,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     getSupportedAspectRatiosForImageConfig,
     parseAspectRatioNumber,
     detectPocketCodex,
     detectImageExtensions,
     computeLosslessCropGeometry,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     resolveEntityAvatarUrl,
     resolveOriginalEntityMediaUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     renderTemplateManagerWidgetHtml,
     renderPhotoLabTabHtml,
@@ -43,7 +43,7 @@ import {
     renderMusicVaultCollectionHtml,
     renderConceptCollectionViewHtml,
     renderPhotoCollectionViewHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -72,10 +72,10 @@ import {
     renderWindow,
     renderFsExpandBtnHtml,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     isSessionStoryQuestionnaireFilled,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 
 export async function openArtCropperForTarget(sess, targetKind, pool = '', idx = 0) {
     const cfg = getSettings();
@@ -2135,12 +2135,15 @@ export function renderScenePhotoInsertModal(sess) {
     if (!state.scenePhotoModalOpen || !sess) return '';
     syncSessionActiveSlot(sess);
     const c = sess.card || {};
+    const cfg = getSettings();
     const altList = Array.isArray(c.alternate_greetings) ? c.alternate_greetings : [];
+    const imgCaps = detectImageExtensions();
+    const canGenArt = Boolean(imgCaps.hasAny && cfg.imageSource !== 'off');
 
     const sourceOptions = [];
     const cardUrl = safeImgSrc(resolveEntityDisplayUrl(c));
     if (cardUrl) {
-        sourceOptions.push({ key: 'card_avatar', label: tx('Обложка / фото этой карточки', 'Current Card Portrait / Photo'), previewUrl: cardUrl });
+        sourceOptions.push({ key: 'card_avatar', label: tx('Обложка этой карточки', 'Current Card Portrait'), previewUrl: cardUrl });
     }
     const photoLabUrl = safeImgSrc(resolveEntityDisplayUrl(sess.photoLab?.photo));
     if (photoLabUrl && photoLabUrl !== cardUrl) {
@@ -2148,7 +2151,7 @@ export function renderScenePhotoInsertModal(sess) {
     }
     const conceptSheetUrl = safeImgSrc(resolveEntityDisplayUrl(sess.conceptLab?.singleSheet));
     if (conceptSheetUrl) {
-        sourceOptions.push({ key: 'concept_sheet', label: tx('Концепт-лист из Концепт-арт Бюро', 'Concept Sheet from Concept Lab'), previewUrl: conceptSheetUrl });
+        sourceOptions.push({ key: 'concept_sheet', label: tx('Концепт-лист', 'Concept Sheet'), previewUrl: conceptSheetUrl });
     }
     if (Array.isArray(sess.conceptLab?.seriesFrames)) {
         sess.conceptLab.seriesFrames.forEach((fr, idx) => {
@@ -2165,40 +2168,21 @@ export function renderScenePhotoInsertModal(sess) {
     if (state.scenePhotoCustomDataUrl) {
         sourceOptions.push({
             key: 'custom_upload',
-            label: tx('Загруженное фото с устройства', 'Uploaded Device Image'),
+            label: tx('Загруженный файл с устройства', 'Uploaded Device File'),
             previewUrl: safeImgSrc(state.scenePhotoCustomDataUrl),
         });
     }
+
+    const activeTab = state.scenePhotoTab === 'ready' || !canGenArt ? 'ready' : 'generate';
+    const subjMode = state.scenePhotoSubject === 'location' ? 'location' : 'character';
+    const useRef = Boolean(state.scenePhotoUseRef) && Boolean(cardUrl) && subjMode === 'character';
+    const posMode = state.scenePhotoPosition === 'bottom' ? 'bottom' : 'top';
+    const targetField = state.scenePhotoTargetField || 'first_mes';
 
     const activeSrcKey = sourceOptions.some((o) => o.key === state.scenePhotoSourceKey)
         ? state.scenePhotoSourceKey
         : (sourceOptions[0]?.key || 'custom_upload');
     const pickedSrcObj = sourceOptions.find((o) => o.key === activeSrcKey) || null;
-    const targetField = state.scenePhotoTargetField || 'first_mes';
-    const pMode = state.scenePhotoPlacementMode || 'weave';
-
-    const placementVariants = [
-        {
-            id: 'top_instant',
-            title: tx('1. Пролог в начало сцены (0 токенов · мгновенно)', '1. Prologue at Scene Top (0 tokens · instant)'),
-            sub: tx('Сохраняет фото на диск Таверны и аккуратно ставит перед текстом первого сообщения без вызова ИИ.', 'Saves photo to Tavern disk and places it cleanly at the top of the greeting without calling AI.'),
-        },
-        {
-            id: 'weave',
-            title: tx('2. Органично вплести в сцену с помощью ИИ', '2. Weave Naturally into Scene via AI'),
-            sub: tx('ИИ читает текущее 1-е сообщение, находит лучший визуальный момент и бережно вставляет готовый кадр с диска, не ломая ваш текст.', 'AI finds the strongest visual beat inside the existing opening scene and inserts the disk image tag cleanly.'),
-        },
-        {
-            id: 'rebuild_around_photo',
-            title: tx('3. Выстроить стартовую сцену вокруг этого кадра (ИИ)', '3. Build Opening Scene Around This Photo (AI)'),
-            sub: tx('ИИ создаёт или обновляет стартовую сцену так, чтобы этот снимок стал её живой кульминацией.', 'AI writes or refreshes the opening scene centered around this exact image.'),
-        },
-        {
-            id: 'bottom_instant',
-            title: tx('4. Финальный стоп-кадр в конец сцены (0 токенов · мгновенно)', '4. Closing Frame at Scene End (0 tokens · instant)'),
-            sub: tx('Мгновенно добавляет сохранённый на диске снимок в самый конец стартового сообщения.', 'Instantly places the disk-saved image at the end of the opening message.'),
-        },
-    ];
 
     return `
     <div class="nmf-sheet-backdrop" id="nmf-scene-photo-backdrop">
@@ -2206,21 +2190,74 @@ export function renderScenePhotoInsertModal(sess) {
             <div class="nmf-sheet-head">
                 <div style="font-family:var(--nmf-font-title);font-size:15px;font-weight:700;color:var(--nmf-accent);display:flex;align-items:center;gap:7px">
                     ${NMF_ICONS.scenePhoto}
-                    <span>${esc(tx('Вписать готовое фото в 1-е сообщение', 'Insert Ready Photo into 1st Message'))}</span>
+                    <span>${esc(tx('Иллюстрация в 1-е сообщение', '1st Message Illustration'))}</span>
                 </div>
                 <button type="button" class="nmf-icon-btn nmf-sq" data-act="close-scene-photo-modal">${NMF_ICONS.close}</button>
             </div>
             <div class="nmf-sheet-body" style="display:flex;flex-direction:column;gap:10px">
-                <div style="font-size:11.5px;line-height:1.45;color:var(--nmf-text-muted)">
-                    ${esc(tx('Фото сохраняется прямо на диск Таверны и вставляется родным тегом готового изображения (как в SillyImages) — открывается в чате мгновенно за 0 токенов рисования.', 'Image is saved directly to Tavern disk and inserted using SillyImages\' native persisted image tag — loads instantly in chat at 0 image tokens.'))}
+                <div style="display:flex;gap:6px">
+                    <button type="button" class="nmf-chip ${activeTab === 'generate' ? 'nmf-on' : ''}" style="flex:1;justify-content:center;height:34px;font-size:12px" data-act="set-scene-photo-tab" data-tab="generate" ${!canGenArt ? 'disabled' : ''}>
+                        ${NMF_ICONS.spark} <span>${esc(tx('Нарисовать новую', 'Generate New'))}</span>
+                    </button>
+                    <button type="button" class="nmf-chip ${activeTab === 'ready' ? 'nmf-on' : ''}" style="flex:1;justify-content:center;height:34px;font-size:12px" data-act="set-scene-photo-tab" data-tab="ready">
+                        ${NMF_ICONS.upload} <span>${esc(tx('Готовый файл (0 ток.)', 'Ready File (0 tok.)'))}</span>
+                    </button>
                 </div>
 
-                <!-- 1. IMAGE SOURCE -->
+                ${!canGenArt ? `
+                <div style="font-size:11.5px;color:var(--nmf-text-muted);padding:8px;border:1px dashed var(--nmf-border);border-radius:var(--nmf-radius)">
+                    ${esc(tx('Генератор артов (SillyImages / SD) сейчас отключён — можно прикрепить готовый файл с устройства.', 'Art engine (SillyImages / SD) is currently off — you can attach a ready image file.'))}
+                </div>` : ''}
+
+                ${altList.length > 0 ? `
+                <div class="nmf-field">
+                    <label class="nmf-label">${esc(tx('В какое приветствие вставить', 'Target Greeting'))}</label>
+                    <select class="nmf-select" data-scene-photo="targetField">
+                        <option value="first_mes" ${targetField === 'first_mes' ? 'selected' : ''}>${esc(tx('Основное 1-е сообщение', 'Main First Message'))}</option>
+                        ${altList.map((_, idx) => `<option value="alt:${idx}" ${targetField === `alt:${idx}` ? 'selected' : ''}>${esc(tx(`Альт-приветствие #${idx + 1}`, `Alt Greeting #${idx + 1}`))}</option>`).join('')}
+                    </select>
+                </div>` : ''}
+
+                ${activeTab === 'generate' ? `
+                <div class="nmf-sub-group" style="display:flex;flex-direction:column;gap:8px">
+                    <span class="nmf-label" style="margin:0">${esc(tx('1. Что изобразить по 1-му сообщению', '1. What to Illustrate from 1st Message'))}</span>
+                    <div style="display:flex;gap:6px">
+                        <button type="button" class="nmf-chip ${subjMode === 'character' ? 'nmf-on' : ''}" style="flex:1;justify-content:center;height:34px;font-size:12px" data-act="set-scene-photo-subject" data-subj="character">
+                            <span>${esc(tx('Персонаж в сцене', 'Character in Scene'))}</span>
+                        </button>
+                        <button type="button" class="nmf-chip ${subjMode === 'location' ? 'nmf-on' : ''}" style="flex:1;justify-content:center;height:34px;font-size:12px" data-act="set-scene-photo-subject" data-subj="location">
+                            <span>${esc(tx('Только локация', 'Location Only'))}</span>
+                        </button>
+                    </div>
+                    <div style="font-size:11px;line-height:1.4;color:var(--nmf-text-muted)">
+                        ${esc(subjMode === 'location'
+                            ? tx('ИИ прочитает 1-е сообщение, составит арт-промпт места/атмосферы без людей и отправит его в генератор артов.', 'AI reads the 1st message, composes a pure environment prompt with no people, and sends it to the art engine.')
+                            : tx('ИИ прочитает 1-е сообщение, составит арт-промпт персонажа в нужной позе и обстановке сцены и отправит его в генератор артов.', 'AI reads the 1st message, composes a scene prompt with the character in action, and sends it to the art engine.'))}
+                    </div>
+
+                    ${(subjMode === 'character' && cardUrl) ? `
+                    <button type="button" class="nmf-home-mode-btn ${useRef ? 'nmf-active' : ''}" style="flex-direction:row;align-items:center;gap:9px;padding:7px 9px" data-act="toggle-scene-photo-ref">
+                        <img src="${esc(cardUrl)}" style="width:34px;height:34px;object-fit:cover;border-radius:6px;border:1px solid var(--nmf-border);flex-shrink:0" alt="Ref"/>
+                        <div style="display:flex;flex-direction:column;gap:2px;text-align:left;flex:1;min-width:0">
+                            <strong style="font-size:11.5px;color:${useRef ? 'var(--nmf-accent)' : 'var(--nmf-text)'}">
+                                ${esc(useRef ? tx('Портрет как референс внешности: ВКЛ', 'Portrait as Appearance Ref: ON') : tx('Портрет как референс внешности: ВЫКЛ', 'Portrait as Appearance Ref: OFF'))}
+                            </strong>
+                            <span style="font-size:10.5px;color:var(--nmf-text-muted);line-height:1.3">
+                                ${esc(useRef ? tx('Лицо и черты возьмутся с портрета, а поза и ракурс — новые из сцены.', 'Keeps face & design from portrait while drawing a fresh scene pose.') : tx('Рисует чисто по текстовому описанию без прикрепления портрета.', 'Draws purely from text prompt without attaching portrait image.'))}
+                            </span>
+                        </div>
+                    </button>` : ''}
+
+                    <div class="nmf-field" style="margin-top:2px">
+                        <label class="nmf-label">${esc(tx('Уточнение от себя (поза, ракурс, деталь — необязательно)', 'Your Visual Direction (pose, angle, detail — optional)'))}</label>
+                        <input type="text" class="nmf-input" data-scene-photo="note" value="${esc(state.scenePhotoNote || '')}" placeholder="${esc(tx('Оставьте пустым для авто-выбора по 1-му сообщению или уточните...', 'Leave blank for auto-scene or specify pose / focus...'))}"/>
+                    </div>
+                </div>` : `
                 <div class="nmf-sub-group" style="display:flex;flex-direction:column;gap:7px">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
-                        <span class="nmf-label" style="margin:0">${esc(tx('1. Какое фото использовать', '1. Choose Image'))}</span>
+                        <span class="nmf-label" style="margin:0">${esc(tx('Выберите готовое изображение', 'Choose Ready Image'))}</span>
                         <button type="button" class="nmf-chip" data-act="trigger-scene-photo-upload">
-                            ${NMF_ICONS.upload} <span>${esc(tx('+ Загрузить другой файл', '+ Upload Another File'))}</span>
+                            ${NMF_ICONS.upload} <span>${esc(tx('+ С устройства', '+ Upload File'))}</span>
                         </button>
                     </div>
                     ${sourceOptions.length > 0 ? `
@@ -2228,48 +2265,35 @@ export function renderScenePhotoInsertModal(sess) {
                         ${sourceOptions.map((o) => `<option value="${esc(o.key)}" ${activeSrcKey === o.key ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
                     </select>` : `
                     <div style="padding:10px;border:1px dashed var(--nmf-border);border-radius:var(--nmf-radius);font-size:11.5px;color:var(--nmf-text-muted);text-align:center">
-                        ${esc(tx('У карточки пока нет прикреплённого фото — нажмите «+ Загрузить другой файл» выше.', 'No portrait attached yet — tap "+ Upload Another File" above.'))}
+                        ${esc(tx('Нажмите «+ С устройства» выше, чтобы выбрать картинку.', 'Tap "+ Upload File" above to pick an image.'))}
                     </div>`}
                     ${pickedSrcObj?.previewUrl ? `
-                    <div style="max-height:150px;overflow:hidden;border-radius:var(--nmf-radius);border:1px solid var(--nmf-border);background:var(--nmf-bg);display:flex;justify-content:center">
-                        <img src="${esc(pickedSrcObj.previewUrl)}" style="max-height:148px;width:auto;object-fit:contain;display:block" alt="Preview"/>
+                    <div style="max-height:140px;overflow:hidden;border-radius:var(--nmf-radius);border:1px solid var(--nmf-border);background:var(--nmf-bg);display:flex;justify-content:center">
+                        <img src="${esc(pickedSrcObj.previewUrl)}" style="max-height:138px;width:auto;object-fit:contain;display:block" alt="Preview"/>
                     </div>` : ''}
-                </div>
+                </div>`}
 
-                <!-- 2. TARGET GREETING -->
-                ${altList.length > 0 ? `
-                <div class="nmf-field">
-                    <label class="nmf-label">${esc(tx('2. Куда вставить кадр', '2. Target Scene'))}</label>
-                    <select class="nmf-select" data-scene-photo="targetField">
-                        <option value="first_mes" ${targetField === 'first_mes' ? 'selected' : ''}>${esc(tx('Основное Первое сообщение', 'Main First Message'))}</option>
-                        ${altList.map((_, idx) => `<option value="alt:${idx}" ${targetField === `alt:${idx}` ? 'selected' : ''}>${esc(tx(`Альт-приветствие #${idx + 1}`, `Alt Greeting #${idx + 1}`))}</option>`).join('')}
-                    </select>
-                </div>` : ''}
-
-                <!-- 3. PLACEMENT VARIANTS -->
                 <div class="nmf-sub-group" style="display:flex;flex-direction:column;gap:6px">
-                    <span class="nmf-label" style="margin:0">${esc(tx('Вариант вставки в сцену', 'Placement Variant'))}</span>
-                    ${placementVariants.map((v) => {
-                        const isSel = pMode === v.id;
-                        return `
-                        <button type="button" class="nmf-home-mode-btn ${isSel ? 'nmf-active' : ''}" style="text-align:left;align-items:flex-start" data-act="pick-scene-photo-mode" data-pmode="${v.id}">
-                            <strong style="font-size:12px;color:${isSel ? 'var(--nmf-accent)' : 'var(--nmf-text)'}">${esc(v.title)}</strong>
-                            <span style="font-size:11px;color:var(--nmf-text-muted);line-height:1.35">${esc(v.sub)}</span>
-                        </button>`;
-                    }).join('')}
+                    <span class="nmf-label" style="margin:0">${esc(tx('Куда поставить иллюстрацию', 'Where to Place Image'))}</span>
+                    <div style="display:flex;gap:6px">
+                        <button type="button" class="nmf-chip ${posMode === 'top' ? 'nmf-on' : ''}" style="flex:1;justify-content:center;height:32px;font-size:11.5px" data-act="set-scene-photo-pos" data-pos="top">
+                            <span>${esc(tx('В начало сцены', 'At Top of Scene'))}</span>
+                        </button>
+                        <button type="button" class="nmf-chip ${posMode === 'bottom' ? 'nmf-on' : ''}" style="flex:1;justify-content:center;height:32px;font-size:11.5px" data-act="set-scene-photo-pos" data-pos="bottom">
+                            <span>${esc(tx('В конец сцены', 'At End of Scene'))}</span>
+                        </button>
+                    </div>
                 </div>
-
-                ${(pMode === 'weave' || pMode === 'rebuild_around_photo') ? `
-                <div class="nmf-field">
-                    <label class="nmf-label">${esc(tx('Подсказка для ИИ по кадру (необязательно)', 'Optional Scene Hint for AI'))}</label>
-                    <input type="text" class="nmf-input" data-scene-photo="note" value="${esc(state.scenePhotoNote || '')}" placeholder="${esc(tx('Например: что изображено на фото или в какой момент показать...', 'Optional note on what is shown or when to reveal it...'))}"/>
-                </div>` : ''}
             </div>
             <div class="nmf-sheet-foot" style="gap:8px">
                 <button type="button" class="nmf-btn-secondary" data-act="close-scene-photo-modal">${esc(tx('Отмена', 'Cancel'))}</button>
+                ${activeTab === 'generate' ? `
+                <button type="button" class="nmf-btn-primary" style="flex:1" data-act="generate-and-insert-scene-photo" ${state.busy ? 'disabled' : ''}>
+                    ${NMF_ICONS.spark} ${esc(tx('Нарисовать и вставить', 'Generate & Insert'))}
+                </button>` : `
                 <button type="button" class="nmf-btn-primary" style="flex:1" data-act="execute-scene-photo-insert" ${state.busy || !pickedSrcObj ? 'disabled' : ''}>
-                    ${NMF_ICONS.spark} ${esc((pMode === 'top_instant' || pMode === 'bottom_instant') ? tx('Вставить мгновенно (0 токенов)', 'Insert Instantly (0 tokens)') : tx('Вписать фото с помощью ИИ', 'Insert Photo with AI'))}
-                </button>
+                    ${NMF_ICONS.scenePhoto} ${esc(tx('Вставить (0 токенов)', 'Insert (0 tokens)'))}
+                </button>`}
             </div>
         </div>
     </div>`;

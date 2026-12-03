@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -31,12 +31,12 @@ import {
     syncGachaWalletState,
     listConceptSelectableCandidates,
     checkIntakeNsfwAgeViolation,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -44,7 +44,7 @@ import {
     enforceEmergencyInlineBudget,
     migrateInlineSessionMediaToVault,
     listCardBackups,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx4dcri5';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 
@@ -144,6 +144,10 @@ export const state = {
     musicPinExpanded: false,
     musicAttachTargetMap: {},
     scenePhotoModalOpen: false,
+    scenePhotoTab: 'generate', // 'generate' | 'ready'
+    scenePhotoSubject: 'character', // 'character' | 'location'
+    scenePhotoUseRef: true,
+    scenePhotoPosition: 'top', // 'top' | 'bottom'
     scenePhotoSourceKey: 'card_avatar',
     scenePhotoTargetField: 'first_mes',
     scenePhotoPlacementMode: 'weave',
@@ -1380,7 +1384,29 @@ export function describeQuestionnaireSourceClarification(sess, sourceKind = 'sto
 export function renderAudioPlayerHtml(trackOrVibe) {
     const playUrl = resolveAudioPlayableUrl(trackOrVibe);
     if (!playUrl) return '';
-    return `<audio controls preload="metadata" class="nmf-audio-player" src="${esc(playUrl)}"></audio>`;
+    return `<div class="nmf-custom-player" data-nmf-player="1">
+        <audio preload="metadata" class="nmf-raw-audio" src="${esc(playUrl)}"></audio>
+        <button type="button" class="nmf-player-play-btn" data-player-act="toggle-play" title="${esc(tx('Воспроизвести / Пауза', 'Play / Pause'))}">
+            <span class="nmf-ico-play">${NMF_ICONS.play}</span>
+            <span class="nmf-ico-pause">${NMF_ICONS.pause}</span>
+        </button>
+        <div class="nmf-player-mid">
+            <div class="nmf-player-rail-hit" data-player-rail="1">
+                <div class="nmf-player-rail">
+                    <div class="nmf-player-rail-fill"></div>
+                    <div class="nmf-player-rail-thumb"></div>
+                </div>
+            </div>
+            <div class="nmf-player-meta">
+                <span class="nmf-player-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                <span class="nmf-player-time"><span data-player-cur>0:00</span> / <span data-player-dur>--:--</span></span>
+            </div>
+        </div>
+        <button type="button" class="nmf-player-mute-btn" data-player-act="toggle-mute" title="${esc(tx('Звук Вкл / Выкл', 'Mute / Unmute'))}">
+            <span class="nmf-ico-vol">${NMF_ICONS.volumeOn}</span>
+            <span class="nmf-ico-mute">${NMF_ICONS.volumeOff}</span>
+        </button>
+    </div>`;
 }
 
 export function renderPinnedMusicBannerHtml(sess, entity = null) {

@@ -99,6 +99,8 @@ export const NMF_ICONS = {
     counter: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>`,
     brain: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-2.54Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-2.54Z"/></svg>`,
     scenePhoto: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/></svg>`,
+    volumeOn: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><polygon points="11,5 6,9 2,9 2,15 6,15 11,19"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>`,
+    volumeOff: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><polygon points="11,5 6,9 2,9 2,15 6,15 11,19"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
 };
 
 export const NMF_FULL_CSS = `
@@ -3946,6 +3948,207 @@ details.nmf-spoiler[open] > summary {
     height: 32px;
     border-radius: 6px;
     outline: none;
+}
+.nmf-custom-player {
+    --nmf-prog: 0%;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--nmf-border-active);
+    background: color-mix(in srgb, var(--nmf-bg) 76%, var(--nmf-bg-card));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    user-select: none;
+}
+.nmf-custom-player .nmf-raw-audio {
+    display: none !important;
+}
+.nmf-player-play-btn {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    border-radius: 7px;
+    border: 1px solid var(--nmf-accent);
+    background: color-mix(in srgb, var(--nmf-accent) 16%, var(--nmf-bg-card));
+    color: var(--nmf-accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
+}
+.nmf-player-play-btn:active {
+    transform: scale(0.95);
+}
+.nmf-custom-player.is-playing .nmf-player-play-btn {
+    background: var(--nmf-accent);
+    color: var(--nmf-bg);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--nmf-accent) 32%, transparent);
+}
+.nmf-custom-player .nmf-ico-pause { display: none; }
+.nmf-custom-player.is-playing .nmf-ico-play { display: none; }
+.nmf-custom-player.is-playing .nmf-ico-pause { display: inline-flex; }
+.nmf-player-mid {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.nmf-player-rail-hit {
+    position: relative;
+    height: 16px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    touch-action: none;
+}
+.nmf-player-rail {
+    position: relative;
+    width: 100%;
+    height: 5px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--nmf-text-muted) 22%, transparent);
+    border: 1px solid var(--nmf-border);
+    overflow: visible;
+}
+.nmf-player-rail-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: var(--nmf-prog);
+    border-radius: 2px;
+    background: var(--nmf-accent);
+}
+.nmf-player-rail-thumb {
+    position: absolute;
+    top: 50%;
+    left: var(--nmf-prog);
+    width: 8px;
+    height: 12px;
+    border-radius: 2px;
+    background: var(--nmf-accent);
+    border: 1px solid var(--nmf-bg);
+    transform: translate(-50%, -50%);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+.nmf-player-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    line-height: 1;
+}
+.nmf-player-eq {
+    display: inline-flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 10px;
+}
+.nmf-player-eq i {
+    display: block;
+    width: 2px;
+    height: 3px;
+    border-radius: 1px;
+    background: var(--nmf-text-muted);
+    opacity: 0.55;
+    transition: height 0.18s ease;
+}
+.nmf-custom-player.is-playing .nmf-player-eq i {
+    background: var(--nmf-accent);
+    opacity: 1;
+    animation: nmfEqPulse 0.85s ease-in-out infinite alternate;
+}
+.nmf-custom-player.is-playing .nmf-player-eq i:nth-child(2) { animation-delay: 0.18s; }
+.nmf-custom-player.is-playing .nmf-player-eq i:nth-child(3) { animation-delay: 0.34s; }
+.nmf-custom-player.is-playing .nmf-player-eq i:nth-child(4) { animation-delay: 0.12s; }
+@keyframes nmfEqPulse {
+    0% { height: 3px; }
+    100% { height: 10px; }
+}
+.nmf-player-time {
+    font-family: var(--nmf-font-mono);
+    font-size: 10.5px;
+    color: var(--nmf-text-muted);
+    letter-spacing: 0.02em;
+}
+.nmf-player-mute-btn {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    border-radius: 6px;
+    border: 1px solid var(--nmf-border);
+    background: var(--nmf-bg-card);
+    color: var(--nmf-text-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+}
+.nmf-player-mute-btn:hover { color: var(--nmf-text); border-color: var(--nmf-border-active); }
+.nmf-custom-player .nmf-ico-mute { display: none; }
+.nmf-custom-player.is-muted .nmf-ico-vol { display: none; }
+.nmf-custom-player.is-muted .nmf-ico-mute { display: inline-flex; color: var(--nmf-accent); }
+.nmf-music-desc-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.nmf-music-desc-details {
+    border: 1px solid var(--nmf-border);
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--nmf-bg) 60%, var(--nmf-bg-card));
+    overflow: hidden;
+}
+.nmf-music-desc-details > summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    cursor: pointer;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--nmf-text-muted);
+    user-select: none;
+}
+.nmf-music-desc-details > summary::-webkit-details-marker { display: none; }
+.nmf-music-desc-details[open] > summary {
+    color: var(--nmf-text);
+    border-bottom: 1px dashed var(--nmf-border);
+}
+.nmf-music-desc-details > summary .nmf-chev {
+    display: inline-flex;
+    transition: transform 0.18s ease;
+}
+.nmf-music-desc-details[open] > summary .nmf-chev {
+    transform: rotate(180deg);
+}
+.nmf-music-desc-body {
+    padding: 8px 10px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--nmf-text);
+    white-space: pre-wrap;
+    max-height: 240px;
+    overflow-y: auto;
+}
+.nmf-music-tr-drawer {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px dashed var(--nmf-border-active);
+    background: var(--nmf-bg);
 }
 
 `;
