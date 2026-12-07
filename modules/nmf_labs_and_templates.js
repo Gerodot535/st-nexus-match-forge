@@ -3,14 +3,15 @@
 // Strictly zero emojis in code/UI/prompts, zero pill radius, explicit SVG dimensions.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx7c78wj';
-import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
+import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxdsjk2a';
+import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     CARD_FORMAT_HUMAN_GUIDES,
     CONCEPT_SERIES_COUNT_OPTIONS,
     CONCEPT_QUESTION_COUNT_OPTIONS,
     getAllCardFormats,
     resolveCardFormat,
+    formatHumanRecommendedWords,
     listConceptSelectableCandidates,
     resolveConceptSeedCandidate,
     hasActiveConceptCaptions,
@@ -18,13 +19,13 @@ import {
     isWorldOrRpgMode,
     listMusicSelectableTargets,
     resolveMusicSelectableTarget,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
-import { resolveEntityDisplayUrl, resolveAudioPlayableUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
+import { resolveEntityDisplayUrl, resolveAudioPlayableUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     detectImageExtensions,
     listImageExtensionBuckets,
     getSupportedAspectRatiosForImageConfig,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 
 function renderLabHelpBtn(cfg, esc, key) {
     if (cfg && cfg.showHelpButtons === false) return '';
@@ -157,6 +158,9 @@ export function renderTemplateManagerWidgetHtml({
     };
     const fmtFullTitle = isCustom ? curFmt.name : localizeOptionLabel('cardFormatName', curFmt.id, curFmt.name);
     const fmtExplain = isCustom ? (curFmt.desc || '') : localizeOptionLabel('cardFormatExplain', curFmt.id, fmtGuideRu.explain);
+    const fmtRecWords = isCustom
+        ? formatHumanRecommendedWords(curFmt, isEn())
+        : localizeOptionLabel('cardFormatRecWords', curFmt.id, fmtGuideRu.recommendedWords || formatHumanRecommendedWords(curFmt, false));
 
     const inspectorOpen = Boolean(state.tplInspectorOpen);
     const newTplOpen = Boolean(state.tplCreatorOpen);
@@ -182,6 +186,7 @@ export function renderTemplateManagerWidgetHtml({
                 ${isCustom ? `<span style="font-family:var(--nmf-font-mono);font-size:9.5px;padding:1px 6px;border-radius:4px;border:1px solid var(--nmf-accent);color:var(--nmf-accent)">${esc(tx('СВОЙ ШАБЛОН', 'CUSTOM'))}</span>` : ''}
             </div>
             <div style="color:var(--nmf-text-muted)">${esc(fmtExplain)}</div>
+            ${fmtRecWords ? `<div style="margin-top:4px;font-size:11.5px;font-style:italic;color:var(--nmf-accent)">${esc(tx('Рекомендуемое количество слов для этой Анкеты:', 'Recommended word count for this Template:'))} ${esc(fmtRecWords)}</div>` : ''}
         </div>
 
         <div class="nmf-chip-wrap">
@@ -234,6 +239,10 @@ export function renderTemplateManagerWidgetHtml({
                 <input type="text" class="nmf-input" data-custom-tpl-field="desc" data-fmt="${esc(curFmt.id)}" value="${esc(curFmt.desc || '')}"/>
             </div>
             <div class="nmf-field">
+                <label class="nmf-label">${esc(tx('Рекомендуемое количество слов (подсказка для себя, в ИИ не уходит)', 'Recommended Word Count (human hint only, never sent to AI)'))}</label>
+                <input type="text" class="nmf-input" data-custom-tpl-field="recommendedWords" data-fmt="${esc(curFmt.id)}" value="${esc(curFmt.recommendedWords || '')}" placeholder="${esc(tx('Например: ~600–900', 'e.g. ~600–900'))}"/>
+            </div>
+            <div class="nmf-field">
                 <label class="nmf-label">${esc(tx('Промпт структуры для ИИ (чистые ## Заголовки без скобок)', 'AI Formatting Instructions (clean ## Headings)'))}</label>
                 <textarea class="nmf-textarea" style="min-height:130px;font-family:var(--nmf-font-mono);font-size:11px" data-custom-tpl-field="instructions" data-fmt="${esc(curFmt.id)}" ${sess.frozen ? 'disabled' : ''}>${esc(curFmt.instructions || '')}</textarea>
             </div>` : `
@@ -255,6 +264,10 @@ export function renderTemplateManagerWidgetHtml({
                     <label class="nmf-label">${esc(tx('Краткое описание', 'Brief Note'))}</label>
                     <input type="text" class="nmf-input" data-new-tpl="desc" value="${esc(state.newTplDraft?.desc || '')}" placeholder="${esc(tx('Для каких карточек этот шаблон...', 'What kind of cards is this for...'))}"/>
                 </div>
+            </div>
+            <div class="nmf-field">
+                <label class="nmf-label">${esc(tx('Рекомендуемое количество слов (по желанию — подсказка для вас)', 'Recommended Word Count (optional — human hint only)'))}</label>
+                <input type="text" class="nmf-input" data-new-tpl="recommendedWords" value="${esc(state.newTplDraft?.recommendedWords || '')}" placeholder="${esc(tx('Например: ~600–900 (оценится автоматически, если оставить пустым)', 'e.g. ~600–900 (estimated automatically if left blank)'))}"/>
             </div>
             <div class="nmf-field">
                 <label class="nmf-label">${esc(tx('Промпт структуры анкеты (используйте ## Заголовок, {{char}} и {{user}})', 'Template Instructions (use ## Heading, {{char}} & {{user}})'))}</label>

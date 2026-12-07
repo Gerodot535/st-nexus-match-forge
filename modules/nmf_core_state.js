@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -31,12 +31,13 @@ import {
     syncGachaWalletState,
     listConceptSelectableCandidates,
     checkIntakeNsfwAgeViolation,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
+    checkGachaNsfwMinorAgeGuard,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -44,7 +45,7 @@ import {
     enforceEmergencyInlineBudget,
     migrateInlineSessionMediaToVault,
     listCardBackups,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 
@@ -214,6 +215,9 @@ export const state = {
     swipeBatchLikedCount: 0,
     pendingAutoRefillAfterReject: false,
     rejectBanDraft: '',
+    preBuildModal: null,
+    gachaBanModal: null,
+    altarArtStageModal: null,
 };
 
 export function esc(str) {
@@ -486,6 +490,9 @@ export function resetTransientSessionModals() {
     state.pendingSacrifice = null;
     state.fullscreenFieldEditor = null;
     state.postSavePromptInfo = null;
+    state.preBuildModal = null;
+    state.gachaBanModal = null;
+    state.altarArtStageModal = null;
     state.sessionTitleDraft = '';
 }
 
@@ -587,6 +594,24 @@ export function ensureIntakeNsfwAgeAllowed(sess, { usesIntake = true } = {}) {
         true,
     );
     state.intakeSheetOpen = true;
+    renderWindow();
+    return false;
+}
+
+export function ensureGachaNsfwAgeAllowed(sess) {
+    if (!sess?.gacha?.wishPrefs) return true;
+    const check = checkGachaNsfwMinorAgeGuard(sess.gacha.wishPrefs);
+    if (!check.blocked) return true;
+    const whoRu = check.field === 'userAge' ? 'игрока' : 'персонажа';
+    const whoEn = check.field === 'userAge' ? 'player' : 'character';
+    notifyToast(
+        tx(
+            `При рейтинге NSFW 18+ в Гаче возраст ${whoRu} не может быть меньше 18 лет. Исправьте возраст или смените рейтинг в Анкете Гачи.`,
+            `With NSFW 18+ rating in Gacha, ${whoEn} age cannot be under 18. Fix the age or change rating in Gacha Questionnaire.`,
+        ),
+        true,
+    );
+    state.gachaPrefsOpen = true;
     renderWindow();
     return false;
 }

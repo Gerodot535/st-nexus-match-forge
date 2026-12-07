@@ -1,13 +1,19 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     getUiLang,
     isEn,
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
+    localizeOptionLabel,
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     CARD_SLOT_DEFS,
+    CARD_FORMAT_HUMAN_GUIDES,
+    WORD_BUDGETS,
+    getAllCardFormats,
+    resolveCardFormat,
+    formatHumanRecommendedWords,
     LANGUAGE_PRESET_OPTIONS,
     BLITZ_COUNT_OPTIONS,
     AU_QUESTION_COUNT_OPTIONS,
@@ -22,19 +28,19 @@ import {
     resolveBlitzEffectiveSourceMode,
     resolveBlitzSeedCandidate,
     CARD_REFINEMENT_SCOPES,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     getSupportedAspectRatiosForImageConfig,
     parseAspectRatioNumber,
     detectPocketCodex,
     detectImageExtensions,
     computeLosslessCropGeometry,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     resolveEntityAvatarUrl,
     resolveOriginalEntityMediaUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     renderTemplateManagerWidgetHtml,
     renderPhotoLabTabHtml,
@@ -43,7 +49,7 @@ import {
     renderMusicVaultCollectionHtml,
     renderConceptCollectionViewHtml,
     renderPhotoCollectionViewHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -72,10 +78,10 @@ import {
     renderWindow,
     renderFsExpandBtnHtml,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     isSessionStoryQuestionnaireFilled,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 
 export async function openArtCropperForTarget(sess, targetKind, pool = '', idx = 0) {
     const cfg = getSettings();
@@ -655,24 +661,25 @@ export function renderGachaCollectionView(sess) {
 
                         <div class="nmf-toggle-line" data-act="toggle-gacha-ascend-ai">
                             <div class="nmf-toggle-copy">
-                                <strong>${esc(tx('Развить описание с ИИ под новую звезду', 'Evolve Card Bio with AI for New Star'))}</strong>
+                                <strong>${esc(tx('Чистое улучшение карты с ИИ (2 этапа: промпт -> фото)', 'Clean AI Tier Upgrade (2 Stages: Prompt -> Photo)'))}</strong>
                                 <small>${esc(gc.ascendWithAi !== false
-                                    ? tx('ИИ бережно углубит превью карты ровно на 1 ступень масштаба (можно выключить для экономии токенов)', 'AI evolves card preview by 1 tier step (turn off for 0-token rank upgrade)')
+                                    ? tx('Этап 1: ИИ делает карту и образ богаче под новую звезду (без «спустя время»). Этап 2: вы проверяете внешность/промпт и создаёте фото', 'Stage 1: AI upgrades card & outfit details right here and now (no timeskip). Stage 2: review/edit visual prompt & render photo')
                                     : tx('Режим экономии (0 токенов): мгновенно поднимает звезду за жертвы без переписывания текста', 'Quota-saver (0 tokens): upgrades star rank immediately without rewriting text'))}</small>
                             </div>
                             <div class="nmf-switch ${gc.ascendWithAi !== false ? 'nmf-on' : ''}"></div>
                         </div>
 
-                        ${gc.ascendWithAi !== false && canArt ? `
-                        <div class="nmf-toggle-line" data-act="toggle-gacha-ascend-art">
-                            <span style="font-size:11.5px;font-weight:600">${esc(tx('Обновить арт обложки под новую ступень', 'Redraw cover art for the new star tier'))}</span>
-                            <div class="nmf-switch ${gc.ascendUpdateArt ? 'nmf-on' : ''}"></div>
-                        </div>
-                        ${gc.ascendUpdateArt && Boolean(resolveEntityAvatarUrl(ascendTarget)) ? `
-                        <div class="nmf-toggle-line" data-act="toggle-gacha-ascend-portref">
-                            <span style="font-size:11.5px;font-weight:600">${esc(tx('Сохранить лицо по прошлому портрету (референс)', 'Keep face via current portrait (photo ref)'))}</span>
-                            <div class="nmf-switch ${gc.ascendKeepPortraitRef !== false ? 'nmf-on' : ''}"></div>
-                        </div>` : ''}` : ''}` : ''}
+                        ${gc.ascendWithAi !== false ? `
+                        ${renderExpandableTextareaHtml({
+                            dataAttr: 'data-gacha="ascendHint"',
+                            value: gc.ascendHint || '',
+                            placeholder: tx('Пожелания к улучшению и образу (по желанию: детали одежды, атмосфера, поза)...', 'Optional upgrade & outfit wishes (attire details, mood, pose)...'),
+                            minHeight: 48,
+                            disabled: sess.frozen,
+                            fsKind: 'gacha',
+                            fsField: 'ascendHint',
+                            fsTitle: tx('Пожелания к Возвышению карты', 'Card Upgrade Wishes'),
+                        })}` : ''}` : ''}
 
                         <div class="nmf-btn-row">
                             ${hasAscendActive ? `<button type="button" class="nmf-btn-secondary" data-act="gacha-clear-ascend">${esc(tx('Очистить', 'Clear'))}</button>` : ''}
@@ -775,6 +782,7 @@ export function renderGachaCollectionView(sess) {
                     ${canArt ? (isLoading
                         ? `<button type="button" class="nmf-icon-btn nmf-sq" style="border-color:#ff6b86;color:#ff8fa0" data-act="stop-cand-art" data-id="${esc(c.id)}" title="${esc(tx('Остановить рендер', 'Stop art'))}">${NMF_ICONS.close}</button>`
                         : `<button type="button" class="nmf-icon-btn nmf-sq" data-act="gen-gacha-item-art" data-id="${esc(c.id)}" title="${esc(tx('Сделать/переснять арт', 'Generate art'))}">${NMF_ICONS.image}</button>`) : ''}
+                    <button type="button" class="nmf-icon-btn nmf-sq" data-act="open-gacha-ban-card" data-id="${esc(c.id)}" title="${esc(tx('Заблокировать теги из этой карты', 'Block tags from this card'))}">${NMF_ICONS.dislike}</button>
                     <button type="button" class="nmf-icon-btn nmf-sq" data-act="edit-cand" data-pool="gacha_collection" data-idx="${idx}" title="${esc(tx('Править', 'Edit'))}">${NMF_ICONS.editSmall}</button>
                     <button type="button" class="nmf-icon-btn nmf-sq" data-act="del-gacha" data-idx="${idx}" title="${esc(tx('Удалить', 'Delete'))}">${NMF_ICONS.trash}</button>
                 </div>
@@ -2294,6 +2302,87 @@ export function renderScenePhotoInsertModal(sess) {
                 <button type="button" class="nmf-btn-primary" style="flex:1" data-act="execute-scene-photo-insert" ${state.busy || !pickedSrcObj ? 'disabled' : ''}>
                     ${NMF_ICONS.scenePhoto} ${esc(tx('Вставить (0 токенов)', 'Insert (0 tokens)'))}
                 </button>`}
+            </div>
+        </div>
+    </div>`;
+}
+
+export function renderPreBuildCardModal(sess) {
+    const modal = state.preBuildModal;
+    if (!modal || !sess) return '';
+    const cfg = getSettings();
+    const it = sess.intake || {};
+    const allFormats = getAllCardFormats(cfg.customCardFormats);
+    const activeFmtId = String(modal.selectedFormatId || it.cardFormat || 'dossier_19').trim();
+    const curFmt = allFormats.find((f) => f.id === activeFmtId) || resolveCardFormat(activeFmtId, cfg.customCardFormats, it);
+    const isCustom = Boolean(curFmt?.isCustom);
+    const fmtGuideRu = CARD_FORMAT_HUMAN_GUIDES[curFmt.id] || {
+        shortBtn: curFmt.shortBtn || curFmt.name,
+        explain: curFmt.desc || '',
+        recommendedWords: curFmt.recommendedWords || '',
+    };
+    const fmtFullTitle = isCustom ? curFmt.name : localizeOptionLabel('cardFormatName', curFmt.id, curFmt.name);
+    const fmtExplain = isCustom ? (curFmt.desc || '') : localizeOptionLabel('cardFormatExplain', curFmt.id, fmtGuideRu.explain);
+    const fmtRecWords = isCustom
+        ? formatHumanRecommendedWords(curFmt, isEn())
+        : localizeOptionLabel('cardFormatRecWords', curFmt.id, fmtGuideRu.recommendedWords || formatHumanRecommendedWords(curFmt, false));
+
+    const subjTitle = String(modal.subjectTitle || '').trim();
+
+    return `
+    <div class="nmf-loading-overlay" id="nmf-prebuild-card-backdrop" style="z-index:58;padding:10px">
+        <div class="nmf-pc-win" style="width:min(96vw, 480px);max-height:86vh;display:flex;flex-direction:column">
+            <div class="nmf-pc-titlebar" style="padding:10px 14px;flex-shrink:0">
+                <span class="nmf-pc-title-text" style="color:var(--nmf-accent);font-size:12.5px">${esc(tx('ПЕРЕД СБОРКОЙ КАРТОЧКИ', 'BEFORE BUILDING CARD'))}</span>
+                <div class="nmf-pc-win-btns">
+                    <button type="button" class="nmf-pc-win-btn nmf-pc-close" data-act="prebuild-cancel" title="${esc(tx('Отмена', 'Cancel'))}">
+                        ${NMF_ICONS.close}
+                    </button>
+                </div>
+            </div>
+            <div class="nmf-pc-body" style="padding:14px 16px;gap:12px;align-items:stretch;text-align:left;overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;min-height:0">
+                <div style="font-size:12.5px;line-height:1.45;color:var(--nmf-text-muted)">
+                    ${subjTitle ? `<strong style="color:var(--nmf-text)">«${esc(subjTitle)}»</strong> — ` : ''}${esc(tx('проверьте анкету и объём слов или сразу нажмите «Пропустить». Все пожелания ниже необязательны.', 'check the template & word count or tap "Skip" right away. Wishes below are completely optional.'))}
+                </div>
+
+                <div class="nmf-field" style="margin:0">
+                    <label class="nmf-label">${esc(tx('Формат анкеты описания', 'Description Template'))}</label>
+                    <select class="nmf-select" data-prebuild-format="1" ${sess.frozen ? 'disabled' : ''}>
+                        ${allFormats.map((f) => {
+                            const gRu = CARD_FORMAT_HUMAN_GUIDES[f.id] || { shortBtn: f.shortBtn || f.name };
+                            const optLabel = f.isCustom
+                                ? `${f.shortBtn || f.name} (${tx('Свой', 'Custom')})`
+                                : localizeOptionLabel('cardFormatShort', f.id, gRu.shortBtn || f.name);
+                            return `<option value="${esc(f.id)}" ${curFmt.id === f.id ? 'selected' : ''}>${esc(optLabel)}</option>`;
+                        }).join('')}
+                    </select>
+                    <div style="margin-top:6px;padding:8px 10px;border-left:2px solid var(--nmf-accent);background:var(--nmf-bg);border-radius:6px;font-size:11.5px;line-height:1.42">
+                        <div style="font-weight:700;color:var(--nmf-accent);margin-bottom:2px">${esc(fmtFullTitle)}</div>
+                        <div style="color:var(--nmf-text-muted)">${esc(fmtExplain)}</div>
+                        ${fmtRecWords ? `<div style="margin-top:4px;font-style:italic;color:var(--nmf-accent)">${esc(tx('Рекомендуемое количество слов для этой Анкеты:', 'Recommended word count for this Template:'))} ${esc(fmtRecWords)}</div>` : ''}
+                    </div>
+                </div>
+
+                <div class="nmf-field" style="margin:0">
+                    <label class="nmf-label">${esc(tx('Количество слов для описания', 'Card Description Word Count'))}</label>
+                    <select class="nmf-select" data-prebuild-word-budget="1" ${sess.frozen ? 'disabled' : ''}>
+                        ${WORD_BUDGETS.map((b) => `<option value="${esc(b.id)}" ${it.wordBudgetId === b.id ? 'selected' : ''}>${esc(localizeOptionLabel('wordBudget', b.id, b.label))}</option>`).join('')}
+                    </select>
+                    ${it.wordBudgetId === 'custom' ? `<input type="number" min="100" max="4000" class="nmf-input" style="margin-top:6px!important" data-prebuild-custom-words="1" value="${Number(it.customWords) || 800}"/>` : ''}
+                </div>
+
+                <div class="nmf-field" style="margin:0">
+                    <label class="nmf-label">${esc(tx('Ваши пожелания (по желанию — можно оставить пустым)', 'Your Wishes (optional — feel free to leave blank)'))}</label>
+                    <textarea class="nmf-textarea" data-prebuild-wishes="1" rows="3" placeholder="${esc(tx('Например: добавь свои теги под особенности героя, убери лишние разделы или уточни деталь...', 'e.g. Add custom tags/sections for unique traits, omit unneeded blocks, or add a detail...'))}" style="width:100%;min-height:78px;padding:10px 12px;font-size:13px;line-height:1.45" ${sess.frozen ? 'disabled' : ''}>${esc(modal.wishes || '')}</textarea>
+                </div>
+            </div>
+            <div class="nmf-sheet-foot" style="gap:8px;padding:10px 16px;flex-shrink:0">
+                <button type="button" class="nmf-btn-secondary" data-act="prebuild-skip" style="height:40px;padding:0 14px;font-size:12.5px" ${state.busy || sess.frozen ? 'disabled' : ''}>
+                    ${esc(tx('Пропустить', 'Skip'))}
+                </button>
+                <button type="button" class="nmf-btn-primary" data-act="prebuild-confirm" style="height:40px;padding:0 16px;font-size:13px;flex:1" ${state.busy || sess.frozen ? 'disabled' : ''}>
+                    ${NMF_ICONS.spark} ${esc(tx('Собрать карточку', 'Build Card'))}
+                </button>
             </div>
         </div>
     </div>`;

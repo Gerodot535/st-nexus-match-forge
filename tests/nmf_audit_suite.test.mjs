@@ -46,7 +46,7 @@ import {
     parseBlitzQuestionsResponse,
     buildAuReworkQuestionsRequest,
     buildReworkCardRequest,
-} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
+} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
 
 import {
     setTestTavernContext,
@@ -80,7 +80,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 
 import {
     saveMediaDataUrl,
@@ -95,7 +95,7 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     clearMemoryVaultForTests,
-} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
+} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
 
 import {
     REVEAL_ASSET_URLS,
@@ -5104,5 +5104,151 @@ test('v1.0.0-beta.2+: Song Meaning Extraction, Pinned Music Flow (Blitz/Concept/
     cfg.showHelpButtons = true;
 });
 
+test('XML Compact & XML Deep templates, Flexible Tag Architecture, human-only Recommended Word Count on Import, and Pre-Build Card wishes/format override', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj');
 
+    // 1. Both Compact XML (xml_sheet) and Deep XML (xml_deep) exist with human recommendedWords
+    const xmlCompact = tMod.CARD_FORMATS.find((f) => f.id === 'xml_sheet');
+    const xmlDeep = tMod.CARD_FORMATS.find((f) => f.id === 'xml_deep');
+    assert.ok(xmlCompact && xmlCompact.instructions.includes('<character'));
+    assert.ok(xmlDeep && xmlDeep.instructions.includes('<backstory>') && xmlDeep.instructions.includes('<psychology>'));
+    assert.ok(xmlCompact.recommendedWords.includes('300'));
+    assert.ok(xmlDeep.recommendedWords.includes('900'));
 
+    // 2. Imported templates extract [[NMF_TPL_WORDS]] / recommended_words for human UI ONLY (never leaked into AI card build prompt!)
+    const extReq = tMod.buildExtractCardTemplateRequest({ name: 'TestHero', description: '<character><identity>...</identity></character>' }, '', {}, 'prefill_user_msg');
+    assert.ok(extReq.user.includes('[[NMF_TPL_WORDS]]'));
+    const importedTpl = tMod.parseExtractCardTemplateResponse([
+        '[[NMF_TPL_SHORT]]XML Свой[[/NMF_TPL_SHORT]]',
+        '[[NMF_TPL_NAME]]Авторский XML[[/NMF_TPL_NAME]]',
+        '[[NMF_TPL_DESC]]Глубокая авторская схема[[/NMF_TPL_DESC]]',
+        '[[NMF_TPL_WORDS]]~750–1100[[/NMF_TPL_WORDS]]',
+        '[[NMF_TPL_INSTR]]<character><identity>{{char}}</identity><lore>...</lore></character>[[/NMF_TPL_INSTR]]',
+    ].join('\n'));
+    assert.equal(importedTpl.recommendedWords, '~750–1100');
+
+    const sandboxPrompt = tMod.formatCardTemplateSandboxBlock(importedTpl);
+    assert.ok(sandboxPrompt.includes('FLEXIBLE ARCHITECTURE RULE'));
+    assert.equal(sandboxPrompt.includes('750–1100'), false, 'Recommended word count hint must NEVER be sent to AI inside template prompt');
+
+    // 3. Pre-Build explicit template switch + optional user wishes reach V2 synthesis cleanly
+    const sess = tMod.createDefaultSession(1);
+    const fullReq = tMod.buildFullCardRequest(sess, 'Test concept', 'prefill_user_msg', {
+        customFormats: [importedTpl],
+        explicitCardFormat: 'xml_deep',
+        preBuildWishes: 'Add an <inventory> tag and omit <world_context>',
+    });
+    assert.ok(fullReq.user.includes('XML Deep Profile'));
+    assert.ok(fullReq.user.includes('Add an <inventory> tag and omit <world_context>'));
+    assert.equal(fullReq.user.includes('Рекомендуемое количество слов'), false);
+    assert.equal(fullReq.user.includes('Recommended word count'), false);
+});
+
+test('Gacha v2 Overhaul: Originality without examples, compact archetypes, neutral previous pulls, Gacha Age & NSFW guard, Zero-Timeskip Ascension, and Sealed Anti-Spoiler Commit', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxaktzs1');
+    const rMod = await import('../modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mxaktzs1');
+
+    // 1. Giant bloated archetypes are cleanly compacted in both summon and ascension
+    const bloatedArch = 'Древний мастер теневого ордена с трагическим прошлым. Он провёл двадцать лет в изгнании среди горных туманов и теперь ищет ответы.';
+    const compacted = tMod.compactArchetypeField(bloatedArch);
+    assert.ok(compacted.length <= 86);
+    assert.equal(compacted.includes('Он провёл'), false);
+
+    // 2. Gacha Age (digits only) + NSFW <18 minor guard
+    const sess = tMod.createDefaultSession(1);
+    sess.gacha.wishPrefs.userAge = '24 года';
+    sess.gacha.wishPrefs.targetAge = '26–30 лет';
+    const prefBlock = tMod.summarizeGachaWishPrefsBlock(sess, { purpose: 'preview' });
+    assert.ok(prefBlock.includes('Age: 24'));
+    assert.ok(prefBlock.includes('Age: 26–30'));
+    assert.equal(prefBlock.includes('года'), false);
+
+    sess.gacha.wishPrefs.rating = 'nsfw';
+    sess.gacha.wishPrefs.targetAge = '17';
+    assert.equal(tMod.checkGachaNsfwMinorAgeGuard(sess.gacha.wishPrefs).blocked, true);
+    sess.gacha.wishPrefs.targetAge = '25';
+    assert.equal(tMod.checkGachaNsfwMinorAgeGuard(sess.gacha.wishPrefs).blocked, false);
+
+    // 3. Neutral previous pulls history (without liked/disliked labels) + Gacha ban list + JSON originality engine (isolated from preset mode!)
+    sess.gacha.collection = [
+        { id: 'g1', name: 'Маркус Вейл, 29', archetype: 'Ночной архивариус', pitch: 'Хранит редкие фолианты в подвале библиотеки.' },
+    ];
+    sess.gacha.dislikedTags = ['клише мафии'];
+    const reqPreset = tMod.buildGachaSummonRequest(sess, ['дождь', 'фонарь', 'тайна'], [4], 'prefill_user_msg');
+    assert.ok(reqPreset.user.includes('ALREADY SUMMONED CARDS IN THIS SESSION — NEUTRAL HISTORY'));
+    assert.ok(reqPreset.user.includes('Маркус Вейл'));
+    assert.ok(reqPreset.user.includes('STRICT GACHA BAN LIST'));
+    assert.ok(reqPreset.user.includes('клише мафии'));
+    assert.equal(reqPreset.user.includes('ORIGINALITY & DIVERGENCE ENGINE'), false, 'Preset mode stays 100% pure without JSON divergence engine');
+
+    const reqJson = tMod.buildGachaSummonRequest(sess, ['дождь', 'фонарь', 'тайна'], [3, 4, 5], 'json_schema');
+    assert.ok(reqJson.system.includes('ORIGINALITY & DIVERGENCE ENGINE'));
+    assert.ok(reqJson.system.includes('MULTI-DROP CONTRAST LAW'));
+
+    // 4. Variant 1A Pure Ascension: ZERO timeskip ("same moment in time"), enriched attire/visuals, optional user hint
+    const ascReq = tMod.buildGachaStarAscensionRequest(sess, { name: 'Лира, 23', stars: 2, archetype: 'Травница', pitch: 'Собирает травы.', appearance: 'Простой плащ.' }, 3, 'prefill_user_msg', { ascendHint: 'Добавь расшитый серебром плащ' });
+    assert.ok(ascReq.user.includes('SAME MOMENT IN TIME — ZERO TIMESKIP LAW'));
+    assert.ok(ascReq.user.includes('NOTICEABLE VISUAL & ATTIRE UPGRADE'));
+    assert.ok(ascReq.user.includes('Добавь расшитый серебром плащ'));
+    assert.equal(/\bevolving\b/i.test(ascReq.user), false);
+
+    // 5. Anti-spoiler sealed reveal commit: cards enter collection ONLY when unpacked
+    const freshSess = tMod.createDefaultSession(2);
+    freshSess.gacha.lastRevealBatch = [{ id: 'sealed_1', name: 'Соларис, 27', stars: 5, archetype: 'Звездочёт', pitch: 'Читает небо.' }];
+    freshSess.gacha.sealedRevealPending = true;
+    assert.equal(freshSess.gacha.collection.length, 0);
+    rMod.commitSealedGachaBatchToCollection(freshSess, { sessions: [freshSess], savedVault: [] });
+    assert.equal(freshSess.gacha.sealedRevealPending, false);
+    assert.equal(freshSess.gacha.collection.length, 1);
+    assert.equal(freshSess.gacha.collection[0].id, 'sealed_1');
+});
+
+test('Gacha 40+ Stop-Tags Unified Sync & Strict Zero-Cross-Contamination Isolation from Swipes', async () => {
+    const tagsMod = await import('../modules/nmf_tags_and_presets.js?v=1.0.0-beta.2-mxaw4xnd');
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxaw4xnd');
+    const homeMod = await import('../modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mxaw4xnd');
+
+    // 1. Long >48-char phrases and comma-lists are never truncated by togglePhraseInCommaField / appendPhrasesToCommaField
+    const longPhrase = 'высокомерное чтение морали и унижение персонажа игрока на каждом шагу';
+    assert.ok(longPhrase.length > 48);
+    let field = tagsMod.appendPhrasesToCommaField('', `${longPhrase}, клоунада, постоянная маска на лице`);
+    field = tagsMod.togglePhraseInCommaField(field, 'козлиная бородка');
+    assert.equal(tagsMod.hasPhraseInCommaField(field, longPhrase), true, 'Long >48-char ban phrase must survive intact');
+    assert.equal(tagsMod.hasPhraseInCommaField(field, 'клоунада'), true);
+    assert.equal(tagsMod.hasPhraseInCommaField(field, 'козлиная бородка'), true);
+
+    // 2. 45 legacy Gacha stop-tags stored in gacha.dislikedTags/dislikedNotes fold cleanly into visible gacha.wishPrefs.hardBans
+    const sess = tMod.createDefaultSession(1);
+    sess.intake.hardBans = 'SWIPE_ONLY_BAN_ANCHOR';
+    sess.tinder.dislikedTags = ['SWIPE_ONLY_TAG_ANCHOR'];
+    sess.gacha.dislikedTags = Array.from({ length: 42 }, (_, i) => `гача_стоп_тег_${i + 1}`);
+    sess.gacha.dislikedNotes = [longPhrase, 'тюрьма, глупые недоразумения'];
+    sess.gacha.wishPrefs.hardBans = '';
+
+    homeMod.consolidateLegacyGachaBans(sess);
+
+    const gachaItems = tagsMod.splitCommaFieldItems(sess.gacha.wishPrefs.hardBans);
+    assert.equal(gachaItems.length, 45, 'All 45 Gacha stop-tags/notes must surface inside visible Gacha Banner Hard Bans');
+    assert.equal(sess.gacha.dislikedTags.length, 0);
+    assert.equal(sess.gacha.dislikedNotes.length, 0);
+
+    // 3. Strict Mode Isolation: zero Gacha bans leak into Swipes, zero Swipe bans leak into Gacha!
+    assert.equal(sess.intake.hardBans, 'SWIPE_ONLY_BAN_ANCHOR');
+    assert.deepEqual(sess.tinder.dislikedTags, ['SWIPE_ONLY_TAG_ANCHOR']);
+    homeMod.consolidateLegacyStoryIntakeFields(sess);
+    assert.equal(sess.intake.hardBans.includes('гача_стоп_тег_1'), false);
+    assert.equal(sess.gacha.wishPrefs.hardBans.includes('SWIPE_ONLY_BAN_ANCHOR'), false);
+    assert.equal(sess.gacha.wishPrefs.hardBans.includes('SWIPE_ONLY_TAG_ANCHOR'), false);
+
+    // 4. Both Gacha Summon AND Gacha V2/Altar/Ascension wish summary receive all 45 Gacha bans and zero Swipe bans
+    const gachaWishBlock = tMod.summarizeGachaWishPrefsBlock(sess, { purpose: 'full' });
+    assert.ok(gachaWishBlock.includes('гача_стоп_тег_42'));
+    assert.ok(gachaWishBlock.includes(longPhrase));
+    assert.equal(gachaWishBlock.includes('SWIPE_ONLY_BAN_ANCHOR'), false);
+    assert.equal(gachaWishBlock.includes('High-Randomization Mode'), false);
+
+    const swipeReq = tMod.buildTinderPreviewRequest(sess, 1, 'prefill_user_msg');
+    assert.ok(swipeReq.user.includes('SWIPE_ONLY_BAN_ANCHOR'));
+    assert.ok(swipeReq.user.includes('SWIPE_ONLY_TAG_ANCHOR'));
+    assert.equal(swipeReq.user.includes('гача_стоп_тег_1'), false);
+});

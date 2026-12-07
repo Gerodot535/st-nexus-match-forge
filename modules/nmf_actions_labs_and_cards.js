@@ -1,10 +1,12 @@
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
+    appendPhrasesToCommaField,
+    splitCommaFieldItems,
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     MAX_LIKED_CANDIDATES,
     setActiveBuiltinPromptOverrides,
@@ -24,6 +26,7 @@ import {
     sanitizeSafeFandomVisualPrompt,
     resolveCardFormat,
     normalizeCustomCardFormats,
+    sanitizeRecommendedWordsLabel,
     buildExtractCardTemplateRequest,
     parseExtractCardTemplateResponse,
     buildPhotoToCardRequest,
@@ -46,7 +49,7 @@ import {
     parseMusicVibeTranslationResponse,
     buildSceneIllustPromptFromGreetingRequest,
     parseSceneIllustPromptResponse,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -70,7 +73,7 @@ import {
     runLlmGeneration,
     uploadImageDataUrlToTavernDisk,
     buildSillyImagesPersistedImgTag,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -78,7 +81,7 @@ import {
     deleteMediaById,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     state,
     saveSettings,
@@ -95,11 +98,11 @@ import {
     resolveConceptVisionImageUrls,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     syncLiveIntakeIndicatorsInDom,
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     buildPortraitRefOptions,
     upsertConceptVaultEntry,
@@ -117,10 +120,27 @@ import {
     withBusy,
     resolveEntityAvatarUrlAsync,
     openPostSaveAskPrompt,
+    openPreBuildCardModal,
+    cancelPreBuildCardModal,
+    executePreBuildCardModal,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxdsjk2a';
 
 export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
+        if (act === 'prebuild-cancel') {
+            cancelPreBuildCardModal();
+            return;
+        }
+        if (act === 'prebuild-skip' || act === 'prebuild-confirm') {
+            const domWishesEl = win.querySelector('textarea[data-prebuild-wishes="1"]');
+            const domCustomWordsEl = win.querySelector('input[data-prebuild-custom-words="1"]');
+            await executePreBuildCardModal({
+                skipWishes: act === 'prebuild-skip',
+                domWishes: domWishesEl ? domWishesEl.value : null,
+                domCustomWords: domCustomWordsEl ? domCustomWordsEl.value : null,
+            });
+            return;
+        }
         if (act === 'set-blitz-source-mode') {
             if (sess.frozen) return;
             const bm = String(btn.dataset.bmode || 'story');
@@ -261,6 +281,7 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                 shortBtn: ((srcFmt.shortBtn || srcFmt.name || 'Копия').slice(0, 32) + ' (Свой)').slice(0, 42),
                 name: `${srcFmt.name} (Своя версия)`.slice(0, 90),
                 desc: srcFmt.desc || 'Пользовательская копия шаблона.',
+                recommendedWords: sanitizeRecommendedWordsLabel(srcFmt.recommendedWords || '', srcFmt.instructions || ''),
                 instructions: srcFmt.instructions || '',
                 isCustom: true,
             };
@@ -292,12 +313,14 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
             }
             if (!Array.isArray(cfg.customCardFormats)) cfg.customCardFormats = [];
             const shortBtn = String(draft.shortBtn || 'Свой шаблон').trim().slice(0, 42);
+            const cleanNewInstr = instr.replace(/^(#{1,4})\s*\[([^\]\n]+)\]\s*$/gm, '$1 $2');
             const created = {
                 id: 'custom_tpl_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
                 shortBtn,
                 name: shortBtn,
                 desc: String(draft.desc || 'Пользовательский шаблон анкеты.').trim().slice(0, 260),
-                instructions: instr.replace(/^(#{1,4})\s*\[([^\]\n]+)\]\s*$/gm, '$1 $2'),
+                recommendedWords: sanitizeRecommendedWordsLabel(draft.recommendedWords || '', cleanNewInstr),
+                instructions: cleanNewInstr,
                 isCustom: true,
             };
             cfg.customCardFormats.push(created);
@@ -438,75 +461,84 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                 notifyToast(tx('Сначала прикрепите фото персонажа или мира.', 'Attach a character or world photo first.'), true);
                 return;
             }
-            await withBusy(tx('Vision ИИ изучает фото и создаёт первую анкету...', 'Vision AI inspecting photo and building initial profile...'), async (signal) => {
-                const req = buildPhotoToCardRequest(sess, cfg.transportMode, {
-                    customFormats: cfg.customCardFormats,
-                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
-                });
-                const raw = await runLlmGeneration({
-                    ...req,
-                    transportMode: cfg.transportMode,
-                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
-                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
-                    visionImageUrls: [photoDataUrl],
-                    signal,
-                });
-                const parsed = parseFullCardResponse(
-                    raw,
-                    cfg.transportMode,
-                    sess.intake.playerNameMode || 'macro',
-                    { fallbackName: sess.photoLab.charName || '', maxAltGreetings: sess.intake.altGreetingsCount },
-                );
-                const cardDraft = createCardStateFromGeneratedDraft(parsed, {
-                    avatarId: '',
-                    fallbackName: sess.photoLab.charName || 'Герой из образа',
-                });
-                const dims = await probeImageDimensionsFromDataUrl(photoDataUrl);
-                if (dims.w && dims.h) cardDraft.artNaturalRatio = dims.w / dims.h;
-                await assignEntityMediaWithFallback(cardDraft, photoDataUrl, '');
-                cardDraft.avatarDirty = true;
-                const usedPhotoMusic = normalizeAttachedMusicVibe(sess.photoLab.attachedMusic)
-                    || normalizeAttachedMusicVibe(sess.pinnedMusicVibe);
-                if (usedPhotoMusic) {
-                    cardDraft.musicVibe = usedPhotoMusic;
-                }
+            openPreBuildCardModal(sess, {
+                subjectTitle: sess.photoLab.charName || tx('Герой из образа', 'Hero from Image'),
+                modeContext: 'architect',
+                useIntake: Boolean(sess.photoLab.useIntake),
+            }, async ({ chosenFormatId, extraWishes }) => {
+                await withBusy(tx('Vision ИИ изучает фото и создаёт первую анкету...', 'Vision AI inspecting photo and building initial profile...'), async (signal) => {
+                    const liveCfg = getSettings();
+                    const req = buildPhotoToCardRequest(sess, liveCfg.transportMode, {
+                        customFormats: liveCfg.customCardFormats,
+                        safeFandomArtPrompt: Boolean(liveCfg.safeFandomArtPrompt),
+                        preBuildWishes: extraWishes,
+                        explicitCardFormat: chosenFormatId,
+                    });
+                    const raw = await runLlmGeneration({
+                        ...req,
+                        transportMode: liveCfg.transportMode,
+                        presetCorrectionPrompt: liveCfg.presetCorrectionPrompt,
+                        stripActiveCharFromPreset: liveCfg.stripActiveCharFromPreset !== false,
+                        visionImageUrls: [photoDataUrl],
+                        signal,
+                    });
+                    const parsed = parseFullCardResponse(
+                        raw,
+                        liveCfg.transportMode,
+                        sess.intake.playerNameMode || 'macro',
+                        { fallbackName: sess.photoLab.charName || '', maxAltGreetings: sess.intake.altGreetingsCount },
+                    );
+                    const cardDraft = createCardStateFromGeneratedDraft(parsed, {
+                        avatarId: '',
+                        fallbackName: sess.photoLab.charName || 'Герой из образа',
+                    });
+                    const dims = await probeImageDimensionsFromDataUrl(photoDataUrl);
+                    if (dims.w && dims.h) cardDraft.artNaturalRatio = dims.w / dims.h;
+                    await assignEntityMediaWithFallback(cardDraft, photoDataUrl, '');
+                    cardDraft.avatarDirty = true;
+                    const usedPhotoMusic = normalizeAttachedMusicVibe(sess.photoLab.attachedMusic)
+                        || normalizeAttachedMusicVibe(sess.pinnedMusicVibe);
+                    if (usedPhotoMusic) {
+                        cardDraft.musicVibe = usedPhotoMusic;
+                    }
 
-                const stripMdHeadings = (txt) => String(txt || '')
-                    .replace(/^#+\s+.*$/gm, '')
-                    .replace(/\*\*[^*]{1,48}:\*\*/g, '')
-                    .replace(/\n{3,}/g, '\n\n')
-                    .trim();
-                const fallbackPitch = stripMdHeadings(cardDraft.scenario || cardDraft.description || '').slice(0, 460);
-                const fallbackLooks = parsed.previewAppearance
-                    ? parsed.previewAppearance.slice(0, 600)
-                    : '';
+                    const stripMdHeadings = (txt) => String(txt || '')
+                        .replace(/^#+\s+.*$/gm, '')
+                        .replace(/\*\*[^*]{1,48}:\*\*/g, '')
+                        .replace(/\n{3,}/g, '\n\n')
+                        .trim();
+                    const fallbackPitch = stripMdHeadings(cardDraft.scenario || cardDraft.description || '').slice(0, 460);
+                    const fallbackLooks = parsed.previewAppearance
+                        ? parsed.previewAppearance.slice(0, 600)
+                        : '';
 
-                const draftEntry = {
-                    id: 'photo_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
-                    name: cardDraft.name || 'Герой из образа',
-                    archetype: (parsed.previewArchetype || (cardDraft.personality || '').split(/[.\n]/)[0] || '').trim().slice(0, 90),
-                    pitch: (parsed.previewPitch || fallbackPitch).trim().slice(0, 650),
-                    appearance: fallbackLooks,
-                    quote: String(parsed.previewQuote || '').trim().slice(0, 260),
-                    tags: String(cardDraft.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
-                    imagePrompt: cardDraft.imagePrompt || '',
-                    cardFormatId: sess.intake.cardFormat || 'dossier_19',
-                    artNaturalRatio: cardDraft.artNaturalRatio || 0,
-                    croppedAspect: '',
-                    avatarId: cardDraft.avatarId || '',
-                    avatarDataUrl: cardDraft.avatarDataUrl || '',
-                    originalAvatarId: '',
-                    cardDraft,
-                    musicVibe: usedPhotoMusic || null,
-                    createdAt: Date.now(),
-                };
-                if (!Array.isArray(sess.photoLab.drafts)) sess.photoLab.drafts = [];
-                sess.photoLab.drafts.unshift(draftEntry);
-                sess.photoLab.lastCreatedId = draftEntry.id;
-                assignCardIntoSessionSlot(sess, 'photo', structuredClone(cardDraft));
-                saveSettings();
-                notifySuccessToast(tx(`Первая анкета «${draftEntry.name}» создана и сохранена в Коллекцию!`, `Initial profile "${draftEntry.name}" created and saved to Collection!`));
-            }, { taskType: 'llm', cancellable: true });
+                    const draftEntry = {
+                        id: 'photo_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+                        name: cardDraft.name || 'Герой из образа',
+                        archetype: (parsed.previewArchetype || (cardDraft.personality || '').split(/[.\n]/)[0] || '').trim().slice(0, 90),
+                        pitch: (parsed.previewPitch || fallbackPitch).trim().slice(0, 650),
+                        appearance: fallbackLooks,
+                        quote: String(parsed.previewQuote || '').trim().slice(0, 260),
+                        tags: String(cardDraft.tags || '').split(',').map((t) => t.trim()).filter(Boolean),
+                        imagePrompt: cardDraft.imagePrompt || '',
+                        cardFormatId: chosenFormatId || sess.intake.cardFormat || 'dossier_19',
+                        artNaturalRatio: cardDraft.artNaturalRatio || 0,
+                        croppedAspect: '',
+                        avatarId: cardDraft.avatarId || '',
+                        avatarDataUrl: cardDraft.avatarDataUrl || '',
+                        originalAvatarId: '',
+                        cardDraft,
+                        musicVibe: usedPhotoMusic || null,
+                        createdAt: Date.now(),
+                    };
+                    if (!Array.isArray(sess.photoLab.drafts)) sess.photoLab.drafts = [];
+                    sess.photoLab.drafts.unshift(draftEntry);
+                    sess.photoLab.lastCreatedId = draftEntry.id;
+                    assignCardIntoSessionSlot(sess, 'photo', structuredClone(cardDraft));
+                    saveSettings();
+                    notifySuccessToast(tx(`Первая анкета «${draftEntry.name}» создана и сохранена в Коллекцию!`, `Initial profile "${draftEntry.name}" created and saved to Collection!`));
+                }, { taskType: 'llm', cancellable: true });
+            });
             return;
         }
         if (act === 'open-photo-draft-v2') {
@@ -1407,14 +1439,13 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
             const domDraft = win.querySelector('[data-reject-ban-draft]')?.value ?? '';
             const customTag = String(domDraft || state.rejectBanDraft || '').trim();
             if (!customTag) return;
-            if (!Array.isArray(sess.tinder.dislikedNotes)) sess.tinder.dislikedNotes = [];
-            const low = customTag.toLowerCase();
-            if (!sess.tinder.dislikedNotes.some((x) => String(x || '').trim().toLowerCase() === low)) {
-                sess.tinder.dislikedNotes.unshift(customTag);
+            let merged = String(sess.intake.hardBans || '');
+            for (const oldB of [...(sess.tinder.dislikedTags || []), ...(sess.tinder.dislikedNotes || [])]) {
+                merged = appendPhrasesToCommaField(merged, oldB, ', ');
             }
-            if (!customTag.includes(',') && !hasPhraseInCommaField(sess.intake.hardBans || '', customTag)) {
-                sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', customTag, ', ');
-            }
+            sess.tinder.dislikedTags = [];
+            sess.tinder.dislikedNotes = [];
+            sess.intake.hardBans = appendPhrasesToCommaField(merged, customTag, ', ');
             state.rejectBanDraft = '';
             state.swipeRejectModalOpen = true;
             syncLiveIntakeIndicatorsInDom(win, sess);
@@ -1425,24 +1456,25 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'quick-ban-tag') {
             const tg = String(btn.dataset.tag || '').trim();
             if (tg) {
-                if (!Array.isArray(sess.tinder.dislikedTags)) sess.tinder.dislikedTags = [];
-                if (!Array.isArray(sess.tinder.dislikedNotes)) sess.tinder.dislikedNotes = [];
-                const low = tg.toLowerCase();
-                const inTags = sess.tinder.dislikedTags.some((x) => String(x || '').trim().toLowerCase() === low);
-                const inNotes = sess.tinder.dislikedNotes.some((x) => String(x || '').trim().toLowerCase() === low);
-                const inHard = hasPhraseInCommaField(sess.intake.hardBans || '', tg);
-                const wasBanned = inTags || inNotes || inHard;
-                if (wasBanned) {
-                    sess.tinder.dislikedTags = sess.tinder.dislikedTags.filter((x) => String(x || '').trim().toLowerCase() !== low);
-                    sess.tinder.dislikedNotes = sess.tinder.dislikedNotes.filter((x) => String(x || '').trim().toLowerCase() !== low);
-                    if (inHard) {
-                        sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', tg, ', ');
+                let merged = String(sess.intake.hardBans || '');
+                for (const oldB of [...(sess.tinder.dislikedTags || []), ...(sess.tinder.dislikedNotes || [])]) {
+                    merged = appendPhrasesToCommaField(merged, oldB, ', ');
+                }
+                sess.tinder.dislikedTags = [];
+                sess.tinder.dislikedNotes = [];
+                const parts = splitCommaFieldItems(tg);
+                if (parts.length) {
+                    const allPresent = parts.every((p) => hasPhraseInCommaField(merged, p));
+                    if (allPresent) {
+                        for (const p of parts) {
+                            if (hasPhraseInCommaField(merged, p)) {
+                                merged = togglePhraseInCommaField(merged, p, ', ');
+                            }
+                        }
+                    } else {
+                        merged = appendPhrasesToCommaField(merged, tg, ', ');
                     }
-                } else {
-                    sess.tinder.dislikedTags.unshift(tg);
-                    if (!tg.includes(',') && !inHard) {
-                        sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', tg, ', ');
-                    }
+                    sess.intake.hardBans = merged;
                 }
                 syncLiveIntakeIndicatorsInDom(win, sess);
                 saveSettings();
@@ -1695,73 +1727,87 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                 ? `Собираем полную карточку «${seedEntity.name}» по ответам Блица`
                 : 'Собираем карточку в слот «Блиц»';
 
-            await withBusy(busyLabel, async (signal) => {
-                const bMode = resolveBlitzEffectiveSourceMode(sess);
-                const blitzCtxMode = bMode === 'gacha'
-                    ? 'gacha'
-                    : (seedHit?.source === 'tinder' && bMode === 'story' ? 'swipe' : 'blitz');
-                const useBlitzIntake = bMode !== 'none';
-                const liveSrcForBlitz = (seedEntity && (seedEntity.singleSheet || Array.isArray(seedEntity.seriesFrames)))
-                    ? resolveLiveSourceEntityForConcept(sess, seedEntity)
-                    : seedEntity;
-                const inheritedImgPrompt = String(liveSrcForBlitz?.imagePrompt || seedEntity?.imagePrompt || '').trim();
-                const portraitEnt = seedEntity ? resolveHeroTruePortraitEntity(sess, seedEntity) : null;
-                const seedMediaUrl = portraitEnt ? resolveEntityAvatarUrl(portraitEnt) : '';
-                const req = buildFullCardRequest(sess, brief, cfg.transportMode, {
-                    modeContext: useBlitzIntake ? blitzCtxMode : 'architect',
-                    useIntake: useBlitzIntake,
-                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
-                    customFormats: cfg.customCardFormats,
-                    skipImagePrompt: Boolean(seedEntity),
-                });
-                const raw = await runLlmGeneration({
-                    ...req,
-                    transportMode: cfg.transportMode,
-                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
-                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
-                    signal,
-                });
-                const parsed = parseFullCardResponse(
-                    raw,
-                    cfg.transportMode,
-                    sess.intake.playerNameMode || 'macro',
-                    { fallbackName: seedEntity?.name || '', maxAltGreetings: sess.intake.altGreetingsCount },
-                );
-                const built = createCardStateFromGeneratedDraft(parsed, {
-                    avatarId: '',
-                    fallbackName: seedEntity?.name || '',
-                    fallbackImagePrompt: inheritedImgPrompt,
-                });
-                if (seedEntity?.id) built.sourceEntityId = String(seedEntity.id);
-                if (seedMediaUrl) {
-                    await assignEntityMediaWithFallback(built, seedMediaUrl, '');
-                    built.avatarDirty = true;
-                    if (portraitEnt?.croppedAspect) built.croppedAspect = portraitEnt.croppedAspect;
-                    if (portraitEnt?.artNaturalRatio) built.artNaturalRatio = portraitEnt.artNaturalRatio;
-                }
-                const targetSlot = seedHit?.source === 'tinder'
-                    ? 'swipe'
-                    : (seedHit?.source === 'gacha'
+            const bModePre = resolveBlitzEffectiveSourceMode(sess);
+            const blitzCtxModePre = bModePre === 'gacha'
+                ? 'gacha'
+                : (seedHit?.source === 'tinder' && bModePre === 'story' ? 'swipe' : 'blitz');
+            const useBlitzIntakePre = bModePre !== 'none';
+            openPreBuildCardModal(sess, {
+                subjectTitle: seedEntity?.name || sess.blitz.topic || tx('Блиц-опрос', 'Blitz Quiz'),
+                modeContext: useBlitzIntakePre ? blitzCtxModePre : 'architect',
+                useIntake: useBlitzIntakePre,
+            }, async ({ chosenFormatId, extraWishes }) => {
+                await withBusy(busyLabel, async (signal) => {
+                    const liveCfg = getSettings();
+                    const bMode = resolveBlitzEffectiveSourceMode(sess);
+                    const blitzCtxMode = bMode === 'gacha'
                         ? 'gacha'
-                        : (seedHit?.source === 'concept'
-                            ? 'concept'
-                            : (seedHit?.source === 'photo' ? 'photo' : 'blitz')));
-                assignCardIntoSessionSlot(sess, targetSlot, built);
-                if (targetSlot !== 'blitz' && sess.cardSlots) {
-                    const blitzClone = structuredClone(built);
-                    blitzClone.avatarId = '';
-                    blitzClone.originalAvatarId = '';
-                    blitzClone.avatarDataUrl = '';
-                    const bImg = resolveEntityAvatarUrl(built);
-                    if (bImg) await assignEntityMediaWithFallback(blitzClone, bImg, '');
-                    sess.cardSlots.blitz = blitzClone;
-                }
-                state.lastOverwriteAlert = null;
-                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
-                state.activeTab = 'editor';
-                state.editorSubTab = 'main';
-                saveSettings();
-            }, { taskType: 'llm', cancellable: true });
+                        : (seedHit?.source === 'tinder' && bMode === 'story' ? 'swipe' : 'blitz');
+                    const useBlitzIntake = bMode !== 'none';
+                    const liveSrcForBlitz = (seedEntity && (seedEntity.singleSheet || Array.isArray(seedEntity.seriesFrames)))
+                        ? resolveLiveSourceEntityForConcept(sess, seedEntity)
+                        : seedEntity;
+                    const inheritedImgPrompt = String(liveSrcForBlitz?.imagePrompt || seedEntity?.imagePrompt || '').trim();
+                    const portraitEnt = seedEntity ? resolveHeroTruePortraitEntity(sess, seedEntity) : null;
+                    const seedMediaUrl = portraitEnt ? resolveEntityAvatarUrl(portraitEnt) : '';
+                    const req = buildFullCardRequest(sess, brief, liveCfg.transportMode, {
+                        modeContext: useBlitzIntake ? blitzCtxMode : 'architect',
+                        useIntake: useBlitzIntake,
+                        safeFandomArtPrompt: Boolean(liveCfg.safeFandomArtPrompt),
+                        customFormats: liveCfg.customCardFormats,
+                        skipImagePrompt: Boolean(seedEntity),
+                        preBuildWishes: extraWishes,
+                        explicitCardFormat: chosenFormatId,
+                    });
+                    const raw = await runLlmGeneration({
+                        ...req,
+                        transportMode: liveCfg.transportMode,
+                        presetCorrectionPrompt: liveCfg.presetCorrectionPrompt,
+                        stripActiveCharFromPreset: liveCfg.stripActiveCharFromPreset !== false,
+                        signal,
+                    });
+                    const parsed = parseFullCardResponse(
+                        raw,
+                        liveCfg.transportMode,
+                        sess.intake.playerNameMode || 'macro',
+                        { fallbackName: seedEntity?.name || '', maxAltGreetings: sess.intake.altGreetingsCount },
+                    );
+                    const built = createCardStateFromGeneratedDraft(parsed, {
+                        avatarId: '',
+                        fallbackName: seedEntity?.name || '',
+                        fallbackImagePrompt: inheritedImgPrompt,
+                    });
+                    if (seedEntity?.id) built.sourceEntityId = String(seedEntity.id);
+                    if (seedMediaUrl) {
+                        await assignEntityMediaWithFallback(built, seedMediaUrl, '');
+                        built.avatarDirty = true;
+                        if (portraitEnt?.croppedAspect) built.croppedAspect = portraitEnt.croppedAspect;
+                        if (portraitEnt?.artNaturalRatio) built.artNaturalRatio = portraitEnt.artNaturalRatio;
+                    }
+                    const targetSlot = seedHit?.source === 'tinder'
+                        ? 'swipe'
+                        : (seedHit?.source === 'gacha'
+                            ? 'gacha'
+                            : (seedHit?.source === 'concept'
+                                ? 'concept'
+                                : (seedHit?.source === 'photo' ? 'photo' : 'blitz')));
+                    assignCardIntoSessionSlot(sess, targetSlot, built);
+                    if (targetSlot !== 'blitz' && sess.cardSlots) {
+                        const blitzClone = structuredClone(built);
+                        blitzClone.avatarId = '';
+                        blitzClone.originalAvatarId = '';
+                        blitzClone.avatarDataUrl = '';
+                        const bImg = resolveEntityAvatarUrl(built);
+                        if (bImg) await assignEntityMediaWithFallback(blitzClone, bImg, '');
+                        sess.cardSlots.blitz = blitzClone;
+                    }
+                    state.lastOverwriteAlert = null;
+                    await pruneOrphanedMedia(liveCfg.sessions, [], liveCfg.savedVault || []);
+                    state.activeTab = 'editor';
+                    state.editorSubTab = 'main';
+                    saveSettings();
+                }, { taskType: 'llm', cancellable: true });
+            });
             return;
         }
 
@@ -1991,35 +2037,46 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
             return renderWindow();
         }
         if (act === 'build-from-architect') {
+            const domIdea = win.querySelector('[data-architect="freeConcept"]');
+            if (domIdea) sess.architect.freeConcept = domIdea.value;
             const withIntake = sess.architect.useIntake !== false;
             if (!ensureIntakeNsfwAgeAllowed(sess, { usesIntake: withIntake })) return;
-            await withBusy(withIntake ? 'Собираем карточку (Задумка + Анкета)' : 'Собираем карточку по чистой задумке', async (signal) => {
-                const req = buildFullCardRequest(sess, sess.architect.freeConcept, cfg.transportMode, {
-                    modeContext: 'architect',
-                    useIntake: withIntake,
-                    safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
-                    customFormats: cfg.customCardFormats,
-                });
-                const raw = await runLlmGeneration({
-                    ...req,
-                    transportMode: cfg.transportMode,
-                    presetCorrectionPrompt: cfg.presetCorrectionPrompt,
-                    stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
-                    signal,
-                });
-                const parsed = parseFullCardResponse(
-                    raw,
-                    cfg.transportMode,
-                    sess.intake.playerNameMode || 'macro',
-                    { maxAltGreetings: sess.intake.altGreetingsCount },
-                );
-                assignCardIntoSessionSlot(sess, 'architect', createCardStateFromGeneratedDraft(parsed));
-                state.lastOverwriteAlert = null;
-                await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
-                state.activeTab = 'editor';
-                state.editorSubTab = 'main';
-                saveSettings();
-            }, { taskType: 'llm', cancellable: true });
+            openPreBuildCardModal(sess, {
+                subjectTitle: tx('Своя задумка', 'Free Idea'),
+                modeContext: 'architect',
+                useIntake: withIntake,
+            }, async ({ chosenFormatId, extraWishes }) => {
+                await withBusy(withIntake ? 'Собираем карточку (Задумка + Анкета)' : 'Собираем карточку по чистой задумке', async (signal) => {
+                    const liveCfg = getSettings();
+                    const req = buildFullCardRequest(sess, sess.architect.freeConcept, liveCfg.transportMode, {
+                        modeContext: 'architect',
+                        useIntake: withIntake,
+                        safeFandomArtPrompt: Boolean(liveCfg.safeFandomArtPrompt),
+                        customFormats: liveCfg.customCardFormats,
+                        preBuildWishes: extraWishes,
+                        explicitCardFormat: chosenFormatId,
+                    });
+                    const raw = await runLlmGeneration({
+                        ...req,
+                        transportMode: liveCfg.transportMode,
+                        presetCorrectionPrompt: liveCfg.presetCorrectionPrompt,
+                        stripActiveCharFromPreset: liveCfg.stripActiveCharFromPreset !== false,
+                        signal,
+                    });
+                    const parsed = parseFullCardResponse(
+                        raw,
+                        liveCfg.transportMode,
+                        sess.intake.playerNameMode || 'macro',
+                        { maxAltGreetings: sess.intake.altGreetingsCount },
+                    );
+                    assignCardIntoSessionSlot(sess, 'architect', createCardStateFromGeneratedDraft(parsed));
+                    state.lastOverwriteAlert = null;
+                    await pruneOrphanedMedia(liveCfg.sessions, [], liveCfg.savedVault || []);
+                    state.activeTab = 'editor';
+                    state.editorSubTab = 'main';
+                    saveSettings();
+                }, { taskType: 'llm', cancellable: true });
+            });
             return;
         }
 
@@ -3037,99 +3094,109 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                 return;
             }
 
-            await withBusy(
-                isAttachBuild
-                    ? tx('Вплетаем музыкальный вайб в V2-карточку героя', 'Weaving musical vibe into hero V2 card')
-                    : tx('Создаём карточку героя из музыкального вайба', 'Forging character card from musical vibe'),
-                async (signal) => {
-                    let seedEntity = target?.entity || null;
-                    let inheritedAvatarUrl = '';
-                    let tavernSourceAvatarId = '';
-                    let inheritedBook = null;
+            openPreBuildCardModal(sess, {
+                subjectTitle: target?.entity?.name || tracks.map((t) => t.title).filter(Boolean).join(' + ') || tx('Музыкальный вайб', 'Musical Vibe'),
+                modeContext: 'architect',
+                useIntake: withIntake,
+                isolatedOriginType: isAttachBuild ? 'oc' : '',
+            }, async ({ chosenFormatId, extraWishes }) => {
+                await withBusy(
+                    isAttachBuild
+                        ? tx('Вплетаем музыкальный вайб в V2-карточку героя', 'Weaving musical vibe into hero V2 card')
+                        : tx('Создаём карточку героя из музыкального вайба', 'Forging character card from musical vibe'),
+                    async (signal) => {
+                        const liveCfg = getSettings();
+                        let seedEntity = target?.entity || null;
+                        let inheritedAvatarUrl = '';
+                        let tavernSourceAvatarId = '';
+                        let inheritedBook = null;
 
-                    if (target?.source === 'tavern') {
-                        const fullChar = await fetchFullTavernCharacter(target.entity.avatar, { signal });
-                        const baseCard = createCardStateFromTavernChar(fullChar || target.entity);
-                        tavernSourceAvatarId = String(target.entity.avatar || '');
-                        inheritedBook = baseCard.originalCardData?.data?.character_book || null;
-                        seedEntity = {
-                            name: baseCard.name,
-                            pitch: baseCard.description,
-                            appearance: '',
-                            quote: baseCard.first_mes ? baseCard.first_mes.slice(0, 320) : '',
-                            tags: baseCard.tags,
-                            imagePrompt: baseCard.imagePrompt || '',
-                        };
-                        try {
-                            inheritedAvatarUrl = await urlToDataUrl(`/characters/${encodeURIComponent(tavernSourceAvatarId)}`);
-                        } catch {}
-                    } else if (seedEntity) {
-                        inheritedAvatarUrl = resolveEntityAvatarUrl(seedEntity) || '';
-                    }
-
-                    const hasExistingPortrait = Boolean(inheritedAvatarUrl && seedEntity?.imagePrompt);
-                    const musicBrief = composeMusicInspirationBrief({
-                        tracks,
-                        extraNotes: sess.musicLab.extraNotes || '',
-                        seedEntity,
-                    });
-                    const req = buildFullCardRequest(sess, musicBrief, cfg.transportMode, {
-                        modeContext: 'architect',
-                        useIntake: withIntake,
-                        safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
-                        customFormats: cfg.customCardFormats,
-                        skipImagePrompt: hasExistingPortrait,
-                        isolatedOriginType: isAttachBuild ? 'oc' : '',
-                    });
-                    const raw = await runLlmGeneration({
-                        ...req,
-                        transportMode: cfg.transportMode,
-                        presetCorrectionPrompt: cfg.presetCorrectionPrompt,
-                        stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
-                        signal,
-                    });
-                    const parsed = parseFullCardResponse(
-                        raw,
-                        cfg.transportMode,
-                        sess.intake?.playerNameMode || 'macro',
-                        { maxAltGreetings: sess.intake?.altGreetingsCount },
-                    );
-                    const builtCard = createCardStateFromGeneratedDraft(parsed);
-                    const combinedTitle = tracks.map((t) => t.title).filter(Boolean).join(' + ').slice(0, 120);
-                    const combinedText = tracks.map((t) => t.vibeText).join('\n\n').slice(0, 2400);
-                    builtCard.musicVibe = { title: combinedTitle, text: combinedText };
-
-                    if (seedEntity?.imagePrompt && !builtCard.imagePrompt) {
-                        builtCard.imagePrompt = seedEntity.imagePrompt;
-                    }
-                    if (inheritedAvatarUrl) {
-                        await assignEntityMediaWithFallback(builtCard, inheritedAvatarUrl, '');
-                    }
-                    if (tavernSourceAvatarId) {
-                        builtCard.sourceAvatarId = tavernSourceAvatarId;
-                        builtCard.sourceLoadedFromTavern = true;
-                        if (inheritedBook) {
-                            builtCard.originalCardData = { data: { character_book: inheritedBook } };
+                        if (target?.source === 'tavern') {
+                            const fullChar = await fetchFullTavernCharacter(target.entity.avatar, { signal });
+                            const baseCard = createCardStateFromTavernChar(fullChar || target.entity);
+                            tavernSourceAvatarId = String(target.entity.avatar || '');
+                            inheritedBook = baseCard.originalCardData?.data?.character_book || null;
+                            seedEntity = {
+                                name: baseCard.name,
+                                pitch: baseCard.description,
+                                appearance: '',
+                                quote: baseCard.first_mes ? baseCard.first_mes.slice(0, 320) : '',
+                                tags: baseCard.tags,
+                                imagePrompt: baseCard.imagePrompt || '',
+                            };
+                            try {
+                                inheritedAvatarUrl = await urlToDataUrl(`/characters/${encodeURIComponent(tavernSourceAvatarId)}`);
+                            } catch {}
+                        } else if (seedEntity) {
+                            inheritedAvatarUrl = resolveEntityAvatarUrl(seedEntity) || '';
                         }
-                    }
 
-                    const targetSlot = target?.source === 'gacha'
-                        ? 'gacha'
-                        : (target?.source === 'tinder'
-                            ? 'swipe'
-                            : (target?.source === 'photo'
-                                ? 'photo'
-                                : (target?.source === 'concept' ? 'concept' : 'architect')));
-                    assignCardIntoSessionSlot(sess, targetSlot, builtCard);
-                    state.lastOverwriteAlert = null;
-                    await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
-                    state.activeTab = 'editor';
-                    state.editorSubTab = 'main';
-                    saveSettings();
-                    notifySuccessToast(tx('Карточка с музыкальным вайбом готова!', 'Music-inspired V2 card is ready!'));
-                },
-                { taskType: 'llm', cancellable: true },
-            );
+                        const hasExistingPortrait = Boolean(inheritedAvatarUrl && seedEntity?.imagePrompt);
+                        const musicBrief = composeMusicInspirationBrief({
+                            tracks,
+                            extraNotes: sess.musicLab.extraNotes || '',
+                            seedEntity,
+                        });
+                        const req = buildFullCardRequest(sess, musicBrief, liveCfg.transportMode, {
+                            modeContext: 'architect',
+                            useIntake: withIntake,
+                            safeFandomArtPrompt: Boolean(liveCfg.safeFandomArtPrompt),
+                            customFormats: liveCfg.customCardFormats,
+                            skipImagePrompt: hasExistingPortrait,
+                            isolatedOriginType: isAttachBuild ? 'oc' : '',
+                            preBuildWishes: extraWishes,
+                            explicitCardFormat: chosenFormatId,
+                        });
+                        const raw = await runLlmGeneration({
+                            ...req,
+                            transportMode: liveCfg.transportMode,
+                            presetCorrectionPrompt: liveCfg.presetCorrectionPrompt,
+                            stripActiveCharFromPreset: liveCfg.stripActiveCharFromPreset !== false,
+                            signal,
+                        });
+                        const parsed = parseFullCardResponse(
+                            raw,
+                            liveCfg.transportMode,
+                            sess.intake?.playerNameMode || 'macro',
+                            { maxAltGreetings: sess.intake?.altGreetingsCount },
+                        );
+                        const builtCard = createCardStateFromGeneratedDraft(parsed);
+                        const combinedTitle = tracks.map((t) => t.title).filter(Boolean).join(' + ').slice(0, 120);
+                        const combinedText = tracks.map((t) => t.vibeText).join('\n\n').slice(0, 2400);
+                        builtCard.musicVibe = { title: combinedTitle, text: combinedText };
+
+                        if (seedEntity?.imagePrompt && !builtCard.imagePrompt) {
+                            builtCard.imagePrompt = seedEntity.imagePrompt;
+                        }
+                        if (inheritedAvatarUrl) {
+                            await assignEntityMediaWithFallback(builtCard, inheritedAvatarUrl, '');
+                        }
+                        if (tavernSourceAvatarId) {
+                            builtCard.sourceAvatarId = tavernSourceAvatarId;
+                            builtCard.sourceLoadedFromTavern = true;
+                            if (inheritedBook) {
+                                builtCard.originalCardData = { data: { character_book: inheritedBook } };
+                            }
+                        }
+
+                        const targetSlot = target?.source === 'gacha'
+                            ? 'gacha'
+                            : (target?.source === 'tinder'
+                                ? 'swipe'
+                                : (target?.source === 'photo'
+                                    ? 'photo'
+                                    : (target?.source === 'concept' ? 'concept' : 'architect')));
+                        assignCardIntoSessionSlot(sess, targetSlot, builtCard);
+                        state.lastOverwriteAlert = null;
+                        await pruneOrphanedMedia(liveCfg.sessions, [], liveCfg.savedVault || []);
+                        state.activeTab = 'editor';
+                        state.editorSubTab = 'main';
+                        saveSettings();
+                        notifySuccessToast(tx('Карточка с музыкальным вайбом готова!', 'Music-inspired V2 card is ready!'));
+                    },
+                    { taskType: 'llm', cancellable: true },
+                );
+            });
             return;
         }
 }

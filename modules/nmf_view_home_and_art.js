@@ -1,12 +1,13 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
+    appendPhrasesToCommaField,
     PRESET_SESSION_TEMPLATES,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     getUiLang,
     isEn,
@@ -17,7 +18,7 @@ import {
     localizeGenreTag,
     localizeOptionLabel,
     HELP_TOPICS_EN,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     STORY_DYNAMIC_OPTIONS,
     getEffectiveGreetingStylePrompt,
@@ -51,7 +52,7 @@ import {
     createDefaultSession,
     resolveCardFormat,
     getDefaultAntiSlopPreset,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     getSupportedAspectRatiosForImageConfig,
     getRandomAspectPoolForSupported,
@@ -64,14 +65,14 @@ import {
     resolveAutoImageSourceSummary,
     getTavernContext,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     renderTemplateManagerWidgetHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     state,
     esc,
@@ -87,7 +88,7 @@ import {
     renderStudioRoomBar,
     HELP_TOPICS,
     helpBtn,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
 
 export function humanizeImageSourceLabel(autoSummary) {
     if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');
@@ -733,13 +734,13 @@ export function consolidateLegacyStoryIntakeFields(sess) {
         changed = true;
     }
 
-    // 3. Fold legacy separate swipe dislikedNotes / dislikedTags into unified hardBans text field
+    // 3. Fold legacy separate swipe dislikedNotes / dislikedTags into unified hardBans text field (100% isolated to Swipe / Main Story Intake)
     const td = sess?.tinder;
     if (td && ((Array.isArray(td.dislikedTags) && td.dislikedTags.length > 0) || (Array.isArray(td.dislikedNotes) && td.dislikedNotes.length > 0))) {
         let mergedBans = String(it.hardBans || '').trim();
         for (const b of [...(td.dislikedTags || []), ...(td.dislikedNotes || [])]) {
-            if (b && !hasPhraseInCommaField(mergedBans, b)) {
-                mergedBans = togglePhraseInCommaField(mergedBans, b);
+            if (b) {
+                mergedBans = appendPhrasesToCommaField(mergedBans, b, ', ');
             }
         }
         it.hardBans = mergedBans;
@@ -751,6 +752,28 @@ export function consolidateLegacyStoryIntakeFields(sess) {
     if (changed) {
         scheduleSaveSettings();
     }
+}
+
+export function consolidateLegacyGachaBans(sess) {
+    // Strictly isolated to Gacha ONLY: folds any separate gacha.dislikedTags / gacha.dislikedNotes
+    // directly into the visible Banner Hard Bans field (sess.gacha.wishPrefs.hardBans) and never touches Swipes!
+    const gc = sess?.gacha;
+    if (!gc) return;
+    const hasTags = Array.isArray(gc.dislikedTags) && gc.dislikedTags.length > 0;
+    const hasNotes = Array.isArray(gc.dislikedNotes) && gc.dislikedNotes.length > 0;
+    if (!hasTags && !hasNotes) return;
+
+    if (!gc.wishPrefs) gc.wishPrefs = createDefaultGachaWishPrefs();
+    let mergedGachaBans = String(gc.wishPrefs.hardBans || '').trim();
+    for (const b of [...(gc.dislikedTags || []), ...(gc.dislikedNotes || [])]) {
+        if (b) {
+            mergedGachaBans = appendPhrasesToCommaField(mergedGachaBans, b, ', ');
+        }
+    }
+    gc.wishPrefs.hardBans = mergedGachaBans;
+    gc.dislikedTags = [];
+    gc.dislikedNotes = [];
+    scheduleSaveSettings();
 }
 
 export function getStoryModeTargetContainer(sess, scope = 'intake') {

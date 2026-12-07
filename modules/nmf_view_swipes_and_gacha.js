@@ -1,15 +1,16 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     hasPhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
+    splitCommaFieldItems,
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     isEn,
     tx,
     getThemeUnpackCopy,
     getRarityLabel,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     SACRIFICE_FAIL_CHANCE_OPTIONS,
     GACHA_LUCK_OPTIONS,
@@ -26,15 +27,15 @@ import {
     createDefaultSession,
     parseGachaPlusTags,
     computeSacrificeWishGain,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     detectImageExtensions,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -59,13 +60,14 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     renderArtSyncTogglesBlock,
     isSessionStoryQuestionnaireFilled,
     consolidateLegacyStoryIntakeFields,
+    consolidateLegacyGachaBans,
     renderStoryDynamicFieldHtml,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 
 export function renderFilterSummaryBanner(sess) {
     const it = sess.intake;
@@ -117,6 +119,7 @@ export function renderFilterSummaryBanner(sess) {
 }
 
 export function renderGachaFilterBanner(sess) {
+    consolidateLegacyGachaBans(sess);
     const it = sess.intake;
     const wp = normalizeGachaWishPrefs(sess.gacha?.wishPrefs);
     const targetShort = {
@@ -152,6 +155,7 @@ export function renderGachaFilterBanner(sess) {
 export function renderGachaPrefsSheetModal(sess) {
     if (!state.gachaPrefsOpen) return '';
     if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+    consolidateLegacyGachaBans(sess);
     sess.gacha.wishPrefs = normalizeGachaWishPrefs(sess.gacha.wishPrefs);
     const wp = sess.gacha.wishPrefs;
     const ratingObj = RATING_OPTIONS.find((r) => r.id === wp.rating) || RATING_OPTIONS[1];
@@ -204,6 +208,18 @@ export function renderGachaPrefsSheetModal(sess) {
                                     ${wp.targetGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-gacha-pref="targetGenderCustom" value="${esc(wp.targetGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Type custom gender...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
                                 </div>
                             </div>
+
+                            ${wp.targetType !== 'world_rpg' && wp.targetType !== 'artifact' ? `
+                            <div class="nmf-grid-2-compact">
+                                <div class="nmf-field">
+                                    <label class="nmf-label">${esc(tx('Ваш возраст (Игрок)', 'Your Age (Player)'))}</label>
+                                    <input type="text" class="nmf-input" data-gacha-pref="userAge" value="${esc(wp.userAge || '')}" placeholder="${esc(tx('Любой (напр. 23, 25–30)', 'Any (e.g. 23, 25-30)'))}" ${sess.frozen ? 'disabled' : ''}/>
+                                </div>
+                                <div class="nmf-field">
+                                    <label class="nmf-label">${esc(tx('Возраст в Призыве', 'Summoned Age'))}</label>
+                                    <input type="text" class="nmf-input" data-gacha-pref="targetAge" value="${esc(wp.targetAge || '')}" placeholder="${esc(tx('Любой (напр. 24, 20–28)', 'Any (e.g. 24, 20-28)'))}" ${sess.frozen ? 'disabled' : ''}/>
+                                </div>
+                            </div>` : ''}
 
                             <div class="nmf-field">
                                 <label class="nmf-label">${esc(tx('Рейтинг Гачи', 'Gacha Rating'))}</label>
@@ -524,6 +540,7 @@ export function renderCandidateEditModal(sess) {
 export function renderGachaSummonSubScreen(sess) {
     const cfg = getSettings();
     const gc = sess.gacha || (sess.gacha = createDefaultSession(1).gacha);
+    consolidateLegacyGachaBans(sess);
     const walletInfo = syncGachaWallClockCooldown(sess, cfg);
     const { coolingDown, leftMs, maxCap, freeWishesLeft, bonusWishes, totalWishes } = walletInfo;
     const plusTags = parseGachaPlusTags(gc.tagsInput);
@@ -591,7 +608,7 @@ export function renderGachaSummonSubScreen(sess) {
                 <div class="nmf-sub-group">
                     <details class="nmf-spoiler" data-gacha-core-spoiler="1" ${state.gachaCoreSpoilerOpen ? 'open' : ''}>
                         <summary>
-                            <span>${esc(tx('Кого призываем, пол и рейтинг', 'Summon Target, Gender & Rating'))} · <strong style="color:var(--nmf-accent);font-weight:600">${esc(wp.targetType || 'oc')} · ${esc((wp.rating || 'mature').toUpperCase())}</strong></span>
+                            <span>${esc(tx('Кого призываем, пол, возраст и рейтинг', 'Summon Target, Gender, Age & Rating'))} · <strong style="color:var(--nmf-accent);font-weight:600">${esc(wp.targetType || 'oc')} · ${esc((wp.rating || 'mature').toUpperCase())}</strong></span>
                             ${NMF_ICONS.chevronDown}
                         </summary>
                         <div class="nmf-spoiler-body">
@@ -618,6 +635,18 @@ export function renderGachaSummonSubScreen(sess) {
                                     ${wp.targetGender === 'custom' ? `<input type="text" class="nmf-input" style="margin-top:4px!important" data-gacha-pref="targetGenderCustom" value="${esc(wp.targetGenderCustom || '')}" placeholder="${esc(tx('Свой вариант...', 'Custom...'))}" ${sess.frozen ? 'disabled' : ''}/>` : ''}
                                 </div>
                             </div>
+
+                            ${wp.targetType !== 'world_rpg' && wp.targetType !== 'artifact' ? `
+                            <div class="nmf-grid-2-compact">
+                                <div class="nmf-field">
+                                    <label class="nmf-label">${esc(tx('Ваш возраст (Игрок)', 'Your Age (Player)'))}</label>
+                                    <input type="text" class="nmf-input" data-gacha-pref="userAge" value="${esc(wp.userAge || '')}" placeholder="${esc(tx('Любой (напр. 23, 25–30)', 'Any (e.g. 23, 25-30)'))}" ${sess.frozen ? 'disabled' : ''}/>
+                                </div>
+                                <div class="nmf-field">
+                                    <label class="nmf-label">${esc(tx('Возраст героя в призыве', 'Summoned Age'))}</label>
+                                    <input type="text" class="nmf-input" data-gacha-pref="targetAge" value="${esc(wp.targetAge || '')}" placeholder="${esc(tx('Любой (напр. 24, 20–28)', 'Any (e.g. 24, 20-28)'))}" ${sess.frozen ? 'disabled' : ''}/>
+                                </div>
+                            </div>` : ''}
 
                             <div class="nmf-field">
                                 <label class="nmf-label">${esc(tx('Рейтинг Гачи', 'Gacha Rating'))}</label>
@@ -736,6 +765,30 @@ export function renderGachaSummonSubScreen(sess) {
                             <small>${esc(tx('Каждый раз новое амплуа и вселенная (даже для одного имени)', 'Fresh roles & AU concepts every pull (even for the same name)'))}</small>
                         </div>
                         <div class="nmf-switch ${!(typeof gc.allowSameArchetypes === 'boolean' ? gc.allowSameArchetypes : Boolean(gc.allowSameNames)) ? 'nmf-on' : ''}"></div>
+                    </div>
+
+                    <div class="nmf-toggle-line" data-act="toggle-gacha-prev-pulls">
+                        <div class="nmf-toggle-copy">
+                            <strong>${esc(tx('Отправлять уже выпавшие анкеты', 'Send Previous Summoned Profiles'))}</strong>
+                            <small>${esc(tx('Передавать ИИ нейтральную историю прошлых героев (без «нравится / не нравится»), чтобы не повторял похожие образы', 'Pass neutral history of already summoned heroes so AI invents genuinely different concepts'))}</small>
+                        </div>
+                        <div class="nmf-switch ${gc.sendPreviousPulls !== false ? 'nmf-on' : ''}"></div>
+                    </div>
+
+                    ${gc.sendPreviousPulls !== false ? `
+                    <div class="nmf-field" style="margin:0">
+                        <label class="nmf-label">${esc(tx(`Сколько прошлых анкет Гачи отправлять (в коллекции: ${colCount})`, `Recent Gacha profiles to send (in collection: ${colCount})`))}</label>
+                        <select class="nmf-select" data-gacha-num="previousPullsCount" ${sess.frozen ? 'disabled' : ''}>
+                            ${[3, 4, 5, 6, 7, 8, 9, 10].map((n) => `<option value="${n}" ${(Number(gc.previousPullsCount) || 5) === n ? 'selected' : ''}>${esc(n === 5 ? tx('Последние 5 анкет (по умолчанию)', 'Last 5 profiles (default)') : tx(`Последние ${n} анкет`, `Last ${n} profiles`))}</option>`).join('')}
+                        </select>
+                    </div>` : ''}
+
+                    <div class="nmf-toggle-line" data-act="toggle-gacha-ask-bans">
+                        <div class="nmf-toggle-copy">
+                            <strong>${esc(tx('Опрос стоп-тегов после распаковки', 'Ask for Ban Tags After Unpacking'))}</strong>
+                            <small>${esc(tx('Предлагать отметить нежелательные теги при закрытии выпавшей крутки', 'Prompt to block unwanted tags when closing an unpacked pull'))}</small>
+                        </div>
+                        <div class="nmf-switch ${gc.askBansAfterPull !== false ? 'nmf-on' : ''}"></div>
                     </div>
 
                     <div class="nmf-toggle-line" data-act="toggle-gacha-timer-cfg">
@@ -880,8 +933,10 @@ export function renderGachaSummonSubScreen(sess) {
             ${NMF_ICONS.alchemy} ${esc(tx(`Коллекция и Алтарь (${colCount})`, `Collection & Altar (${colCount})`))}
         </button>
         ${(gc.lastRevealBatch || []).length > 0 ? `
-        <button type="button" class="nmf-btn-secondary" data-act="reopen-last-wish">
-            ${NMF_ICONS.unbox} ${esc(tx(`Распаковка (${gc.lastRevealBatch.length})`, `Last Pull (${gc.lastRevealBatch.length})`))}
+        <button type="button" class="${gc.sealedRevealPending ? 'nmf-btn-primary' : 'nmf-btn-secondary'}" data-act="reopen-last-wish">
+            ${NMF_ICONS.unbox} ${esc(gc.sealedRevealPending
+                ? tx(`Распаковать призыв (${gc.lastRevealBatch.length})`, `Unpack Sealed Pull (${gc.lastRevealBatch.length})`)
+                : tx(`Распаковка (${gc.lastRevealBatch.length})`, `Last Pull (${gc.lastRevealBatch.length})`))}
         </button>` : ''}
     </div>`;
 }
@@ -1044,7 +1099,10 @@ export function renderWishRevealOverlay(sess) {
                 }).join('')}
             </div>
 
-            <div class="nmf-btn-row" style="margin-top:12px;justify-content:space-between">
+            <div class="nmf-btn-row" style="margin-top:12px;justify-content:space-between;flex-wrap:wrap">
+                <button type="button" class="nmf-btn-secondary" data-act="open-gacha-ban-from-reveal">
+                    ${NMF_ICONS.dislike} ${esc(tx('Стоп-теги', 'Ban Tags'))}
+                </button>
                 <button type="button" class="nmf-btn-secondary" style="flex:1" data-act="close-wish-reveal">${esc(tx('Назад к Баннеру', 'Back to Banner'))}</button>
                 <button type="button" class="nmf-btn-primary" style="flex:1" data-act="open-gacha-collection">${NMF_ICONS.alchemy} ${esc(tx('В Коллекцию', 'Open Collection'))}</button>
             </div>
@@ -1294,10 +1352,7 @@ export function renderSwipeRejectModal(sess) {
 
     const dislikedTagList = Array.isArray(td.dislikedTags) ? td.dislikedTags : [];
     const dislikedNoteList = Array.isArray(td.dislikedNotes) ? td.dislikedNotes : [];
-    const hardBanTokens = String(sess.intake?.hardBans || '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
+    const hardBanTokens = splitCommaFieldItems(sess.intake?.hardBans || '');
 
     const isItemBanned = (phrase) => {
         const low = String(phrase || '').trim().toLowerCase();
@@ -1385,9 +1440,9 @@ export function renderSwipeRejectModal(sess) {
 
                 ${activeBansMerged.length > 0 ? `
                 <div style="padding:10px 12px;border-radius:var(--nmf-radius);border:1px solid rgba(255,92,119,0.32);background:rgba(255,92,119,0.06);display:flex;flex-direction:column;gap:7px">
-                    <span style="font-size:11.5px;font-weight:600;color:#ff9cae">${esc(tx('Сейчас в стоп-листе (ИИ избегает):', 'Active Ban List (AI will avoid):'))}</span>
-                    <div class="nmf-chip-wrap" style="gap:6px">
-                        ${activeBansMerged.slice(0, 16).map((b) => `
+                    <span style="font-size:11.5px;font-weight:600;color:#ff9cae">${esc(tx(`Сейчас в стоп-листе (${activeBansMerged.length}):`, `Active Ban List (${activeBansMerged.length}):`))}</span>
+                    <div class="nmf-chip-wrap" style="gap:6px;max-height:176px;overflow-y:auto;-webkit-overflow-scrolling:touch">
+                        ${activeBansMerged.map((b) => `
                         <button type="button" class="nmf-chip nmf-ban" style="height:auto;min-height:28px;padding:5px 10px;font-size:12px;line-height:1.38;white-space:normal;text-align:left;background:rgba(255,92,119,0.16);border-color:#ff5c77;color:#ffd0d9" data-act="remove-swipe-ban-item" data-ban-text="${esc(b.text)}" title="${esc(tx('Убрать из стоп-листа', 'Remove from ban list'))}">
                             ${esc(b.text)} ×
                         </button>`).join('')}
@@ -1405,6 +1460,195 @@ export function renderSwipeRejectModal(sess) {
                         ${NMF_ICONS.spark} ${esc(nextBtnLabel)}
                     </button>
                 </div>
+            </div>
+        </div>
+    </div>`;
+}
+
+export function renderGachaBanModal(sess) {
+    const modal = state.gachaBanModal;
+    if (!modal || !sess?.gacha) return '';
+    consolidateLegacyGachaBans(sess);
+    const gc = sess.gacha;
+    const wp = normalizeGachaWishPrefs(gc.wishPrefs);
+    const cards = Array.isArray(modal.cards) ? modal.cards : [];
+    const dislikedTagList = Array.isArray(gc.dislikedTags) ? gc.dislikedTags : [];
+    const dislikedNoteList = Array.isArray(gc.dislikedNotes) ? gc.dislikedNotes : [];
+    const hardBanTokens = splitCommaFieldItems(wp.hardBans || '');
+
+    const isSinglePartBanned = (part) => {
+        const low = String(part || '').trim().toLowerCase();
+        if (!low) return false;
+        return dislikedTagList.some((x) => String(x || '').trim().toLowerCase() === low)
+            || dislikedNoteList.some((x) => String(x || '').trim().toLowerCase() === low)
+            || hasPhraseInCommaField(wp.hardBans || '', part);
+    };
+    const isItemBanned = (phrase) => {
+        const parts = splitCommaFieldItems(phrase);
+        if (!parts.length) return false;
+        return parts.every((p) => isSinglePartBanned(p));
+    };
+
+    const seenTags = new Set();
+    const collectedTags = [];
+    for (const c of cards) {
+        const cTags = [
+            ...(Array.isArray(c?.tags) ? c.tags : []),
+            c?.archetype || '',
+        ];
+        for (const rawT of cTags) {
+            const cleanT = String(rawT || '').trim();
+            if (!cleanT || cleanT.length > 96) continue;
+            const low = cleanT.toLowerCase();
+            if (seenTags.has(low)) continue;
+            seenTags.add(low);
+            collectedTags.push(cleanT);
+            if (collectedTags.length >= 24) break;
+        }
+        if (collectedTags.length >= 24) break;
+    }
+
+    const activeBansMerged = [];
+    const seenBanSet = new Set();
+    const pushBan = (txt) => {
+        const clean = String(txt || '').trim();
+        if (!clean) return;
+        const low = clean.toLowerCase();
+        if (seenBanSet.has(low)) return;
+        seenBanSet.add(low);
+        activeBansMerged.push(clean);
+    };
+    for (const t of dislikedTagList) pushBan(t);
+    for (const n of dislikedNoteList) pushBan(n);
+    for (const h of hardBanTokens) pushBan(h);
+
+    const cardNames = cards.map((c) => String(c?.name || '').split(',')[0].trim()).filter(Boolean).join(', ');
+
+    return `
+    <div class="nmf-loading-overlay" id="nmf-gacha-ban-backdrop" style="z-index:59;padding:10px">
+        <div class="nmf-pc-win" style="width:min(96vw, 500px);max-height:86vh;display:flex;flex-direction:column">
+            <div class="nmf-pc-titlebar" style="padding:10px 14px;flex-shrink:0">
+                <span class="nmf-pc-title-text" style="color:var(--nmf-accent);font-size:12.5px">${esc(tx('СТОП-ТЕГИ БАННЕРА ГАЧИ', 'GACHA BANNER STOP TAGS'))}</span>
+                <div class="nmf-pc-win-btns">
+                    <button type="button" class="nmf-pc-win-btn nmf-pc-close" data-act="close-gacha-ban-modal" title="${esc(tx('Закрыть', 'Close'))}">
+                        ${NMF_ICONS.close}
+                    </button>
+                </div>
+            </div>
+            <div class="nmf-pc-body" style="padding:16px;gap:12px;align-items:stretch;text-align:left;overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;min-height:0">
+                <div style="font-size:12.5px;line-height:1.46;color:var(--nmf-text-muted)">
+                    ${cardNames ? `<strong style="color:var(--nmf-text)">«${esc(cardNames)}»</strong> — ` : ''}${esc(tx('если в крутке попались лишние теги или типажи, отметьте их ниже или просто нажмите «Готово»:', 'tap any unwanted tags/tropes from this pull to block them in future Gacha rolls, or tap "Done":'))}
+                </div>
+
+                ${collectedTags.length > 0 ? `
+                <div class="nmf-chip-wrap" style="gap:7px">
+                    ${collectedTags.map((tg) => {
+                        const banned = isItemBanned(tg);
+                        return `
+                        <button type="button" class="nmf-chip ${banned ? 'nmf-ban' : ''}" style="min-height:30px;padding:4px 10px;font-size:12px;${banned ? 'background:rgba(255,92,119,0.18);border-color:#ff5c77;color:#ff9cae;font-weight:600' : ''}" data-act="quick-gacha-ban-tag" data-tag="${esc(tg)}" ${sess.frozen ? 'disabled' : ''}>
+                            ${banned ? `${esc(tx('В бане:', 'Blocked:'))} ${esc(tg)} ×` : esc(tg)}
+                        </button>`;
+                    }).join('')}
+                </div>` : ''}
+
+                <div style="display:flex;flex-direction:column;gap:8px">
+                    <textarea class="nmf-textarea" data-gacha-ban-draft="1" rows="2" placeholder="${esc(tx('Или напишите своими словами, чего больше не выдавать в Гаче...', 'Or type freely in your own words what Gacha should avoid...'))}" style="width:100%;min-height:72px;padding:10px 12px;font-size:13px;line-height:1.45" ${sess.frozen ? 'disabled' : ''}>${esc(modal.draft || '')}</textarea>
+                    <div style="display:flex;justify-content:flex-end">
+                        <button type="button" class="nmf-btn-secondary" data-act="add-gacha-ban-note" style="height:32px;padding:0 12px;font-size:12px" ${sess.frozen ? 'disabled' : ''}>${esc(tx('+ В стоп-лист Гачи', '+ Add to Gacha Bans'))}</button>
+                    </div>
+                </div>
+
+                ${activeBansMerged.length > 0 ? `
+                <div style="padding:10px 12px;border-radius:var(--nmf-radius);border:1px solid rgba(255,92,119,0.32);background:rgba(255,92,119,0.06);display:flex;flex-direction:column;gap:7px">
+                    <span style="font-size:11.5px;font-weight:600;color:#ff9cae">${esc(tx(`Активные запреты Баннера Гачи (${activeBansMerged.length}):`, `Active Gacha Banner Bans (${activeBansMerged.length}):`))}</span>
+                    <div class="nmf-chip-wrap" style="gap:6px;max-height:176px;overflow-y:auto;-webkit-overflow-scrolling:touch">
+                        ${activeBansMerged.map((b) => `
+                        <button type="button" class="nmf-chip nmf-ban" style="height:auto;min-height:28px;padding:4px 10px;font-size:12px;line-height:1.36;white-space:normal;text-align:left;background:rgba(255,92,119,0.16);border-color:#ff5c77;color:#ffd0d9" data-act="remove-gacha-ban-item" data-ban-text="${esc(b)}" title="${esc(tx('Убрать из запретов Гачи', 'Remove from Gacha bans'))}">
+                            ${esc(b)} ×
+                        </button>`).join('')}
+                    </div>
+                </div>` : ''}
+            </div>
+            <div class="nmf-sheet-foot" style="gap:8px;padding:10px 16px;flex-shrink:0">
+                <button type="button" class="nmf-btn-secondary" data-act="gacha-ban-open-prefs" style="height:40px;padding:0 12px;font-size:12px">
+                    ${NMF_ICONS.sliders} ${esc(tx('Анкета Гачи', 'Gacha Prefs'))}
+                </button>
+                <button type="button" class="nmf-btn-primary" data-act="confirm-gacha-ban-modal" style="height:40px;padding:0 16px;font-size:13px;flex:1">
+                    ${NMF_ICONS.check} ${esc(tx('Готово', 'Done'))}
+                </button>
+            </div>
+        </div>
+    </div>`;
+}
+
+export function renderAltarTwoStageArtModal(sess) {
+    const stg = state.altarArtStageModal;
+    if (!stg || !stg.card || !sess) return '';
+    const cfg = getSettings();
+    const canArt = detectImageExtensions().hasAny && cfg.imageSource !== 'off';
+    const c = stg.card;
+    const isFusion = stg.kind === 'fusion';
+    const hasRefSource = isFusion
+        ? (Array.isArray(stg.donorRefUrls) && stg.donorRefUrls.length > 0)
+        : Boolean(stg.prevPortraitUrl);
+
+    return `
+    <div class="nmf-loading-overlay" id="nmf-altar-stage2-backdrop" style="z-index:59;padding:10px">
+        <div class="nmf-pc-win" style="width:min(96vw, 510px);max-height:88vh;display:flex;flex-direction:column">
+            <div class="nmf-pc-titlebar" style="padding:10px 14px;flex-shrink:0">
+                <span class="nmf-pc-title-text" style="color:var(--nmf-accent);font-size:12.5px">
+                    ${esc(isFusion ? tx('ЭТАП 2 · ВНЕШНОСТЬ И ФОТО АЛТАРЯ', 'STAGE 2 · ALTAR APPEARANCE & ART') : tx('ЭТАП 2 · ВНЕШНОСТЬ И ФОТО ВОЗВЫШЕНИЯ', 'STAGE 2 · UPGRADED APPEARANCE & ART'))}
+                </span>
+                <div class="nmf-pc-win-btns">
+                    <button type="button" class="nmf-pc-win-btn nmf-pc-close" data-act="altar-stage-save-no-art" title="${esc(tx('Сохранить без нового фото', 'Save without rendering art'))}">
+                        ${NMF_ICONS.close}
+                    </button>
+                </div>
+            </div>
+            <div class="nmf-pc-body" style="padding:14px 16px;gap:12px;align-items:stretch;text-align:left;overflow-y:auto;-webkit-overflow-scrolling:touch;flex:1;min-height:0">
+                <div style="padding:10px 12px;border-radius:var(--nmf-radius);border:1px solid var(--nmf-border);background:var(--nmf-bg);display:flex;flex-direction:column;gap:4px">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                        <strong style="font-family:var(--nmf-font-title);font-size:15px;color:var(--nmf-text)">${esc(c.name)}</strong>
+                        <span class="nmf-star-pill">${renderStarsRowHtml(c.stars || 4)}</span>
+                    </div>
+                    ${c.epithet ? `<div style="font-family:var(--nmf-font-mono);font-size:10.5px;color:var(--nmf-accent);text-transform:uppercase">${esc(c.epithet)}</div>` : ''}
+                    ${c.archetype ? `<div style="font-size:12px;font-weight:600;color:var(--nmf-text-muted)">${esc(c.archetype)}</div>` : ''}
+                    <div style="font-size:12.5px;line-height:1.45;color:var(--nmf-text);margin-top:2px">${esc(c.pitch || '')}</div>
+                </div>
+
+                <div style="font-size:12px;color:var(--nmf-text-muted);line-height:1.42">
+                    ${esc(tx('Этап 1 готов! Проверьте или подправьте описание внешности и английский промпт ниже перед созданием нового фото:', 'Stage 1 complete! Review or tweak the appearance text and English art prompt below before rendering the photo:'))}
+                </div>
+
+                <div class="nmf-field" style="margin:0">
+                    <label class="nmf-label">${esc(tx('Описание внешности и деталей костюма', 'Appearance & Outfit Details'))}</label>
+                    <textarea class="nmf-textarea" data-altar-stage-field="appearance" rows="3" style="width:100%;min-height:76px;padding:9px 11px;font-size:12.5px;line-height:1.44">${esc(c.appearance || '')}</textarea>
+                </div>
+
+                <div class="nmf-field" style="margin:0">
+                    <label class="nmf-label">${esc(tx('Промпт для генерации фото (English)', 'Visual Prompt for Photo Generation (English)'))}</label>
+                    <textarea class="nmf-textarea" data-altar-stage-field="imagePrompt" rows="4" style="width:100%;min-height:92px;padding:9px 11px;font-family:var(--nmf-font-mono);font-size:11.5px;line-height:1.42">${esc(c.imagePrompt || '')}</textarea>
+                </div>
+
+                ${canArt && hasRefSource ? `
+                <div class="nmf-toggle-line" data-act="toggle-altar-stage-ref">
+                    <div class="nmf-toggle-copy">
+                        <strong>${esc(isFusion ? tx('Опираться на портреты доноров', 'Use Donor Portraits as Reference') : tx('Опираться на старое фото для лица', 'Use Previous Portrait as Face Reference'))}</strong>
+                        <small>${esc(isFusion
+                            ? tx('Смешать черты исходных портретов при генерации', 'Blend visual cues from donor portraits')
+                            : tx('Выключено по умолчанию, чтобы одежда, поза и детали менялись максимально ярко и свободно', 'Off by default so new attire, pose, and details change freely without locking to the old image'))}</small>
+                    </div>
+                    <div class="nmf-switch ${stg.useRef ? 'nmf-on' : ''}"></div>
+                </div>` : ''}
+            </div>
+            <div class="nmf-sheet-foot" style="gap:8px;padding:10px 16px;flex-shrink:0;flex-wrap:wrap">
+                <button type="button" class="nmf-btn-secondary" data-act="altar-stage-save-no-art" style="height:40px;padding:0 12px;font-size:12px" ${state.busy ? 'disabled' : ''}>
+                    ${esc(canArt ? tx('Без нового фото', 'Skip Photo') : tx('Сохранить', 'Save'))}
+                </button>
+                ${canArt ? `
+                <button type="button" class="nmf-btn-primary" data-act="altar-stage-generate-art" style="height:40px;padding:0 16px;font-size:13px;flex:1" ${state.busy ? 'disabled' : ''}>
+                    ${NMF_ICONS.image} ${esc(tx('Сделать фото по промпту', 'Render Photo from Prompt'))}
+                </button>` : ''}
             </div>
         </div>
     </div>`;

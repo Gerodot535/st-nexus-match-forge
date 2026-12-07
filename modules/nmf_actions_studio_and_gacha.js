@@ -1,17 +1,20 @@
 import {
     harvestTagsIntoLibrary,
+    hasPhraseInCommaField,
     togglePhraseInCommaField,
+    appendPhrasesToCommaField,
+    splitCommaFieldItems,
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     MAX_GACHA_COLLECTION,
     MAX_SAVED_VAULT,
@@ -53,7 +56,7 @@ import {
     parseCardTranslationResponse,
     getDefaultAntiSlopPreset,
     resolveBlitzEffectiveSourceMode,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -74,7 +77,7 @@ import {
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -86,7 +89,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -101,6 +104,7 @@ import {
     getThemeColor,
     notifyToast,
     notifySuccessToast,
+    ensureGachaNsfwAgeAllowed,
     refreshRosterData,
     refreshBackupsList,
     probeImageDimensionsFromDataUrl,
@@ -116,22 +120,23 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
     triggerCandidateArtInBackground,
     openWishRevealAnimation,
     startWishCometAndFlip,
+    commitSealedGachaBatchToCollection,
     resolveCardExportAspectRatio,
     requestCancelBusyTask,
     withBusy,
@@ -140,7 +145,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxdsjk2a';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
@@ -1811,6 +1816,8 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             if (sess.frozen) return;
             if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
             sess.gacha.wishPrefs = createDefaultGachaWishPrefs();
+            sess.gacha.dislikedTags = [];
+            sess.gacha.dislikedNotes = [];
             saveSettings();
             notifySuccessToast(tx('Анкета Гачи очищена — включена максимальная рандомизация!', 'Gacha Questionnaire cleared — maximum randomization active!'));
             return renderWindow();
@@ -1828,8 +1835,17 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             return renderWindow();
         }
         if (act === 'open-gacha-collection') {
+            const wasUnpackedCards = state.wishRevealState?.phase === 'cards' && !state.wishRevealState?.banPromptShown;
             if (state.wishRevealState?.timerId) clearTimeout(state.wishRevealState.timerId);
             state.wishRevealState = null;
+            if (wasUnpackedCards && sess.gacha?.askBansAfterPull !== false && (sess.gacha?.lastRevealBatch || []).length > 0) {
+                state.gachaBanModal = {
+                    cards: [...sess.gacha.lastRevealBatch],
+                    draft: '',
+                    nextDest: 'collection',
+                };
+                return renderWindow();
+            }
             state.activeTab = 'matches';
             state.matchesSubTab = 'gacha_collection';
             return renderWindow();
@@ -1843,12 +1859,19 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             const batch = sess.gacha?.lastRevealBatch || [];
             if (batch.length) {
                 const maxSt = Math.max(...batch.map((x) => Number(x.stars) || 3));
-                state.wishRevealState = { phase: 'sealed', maxStars: maxSt, isFusion: false, timerId: null };
+                state.wishRevealState = {
+                    phase: sess.gacha?.sealedRevealPending ? 'sealed' : 'cards',
+                    maxStars: maxSt,
+                    isFusion: false,
+                    banPromptShown: !sess.gacha?.sealedRevealPending,
+                    timerId: null,
+                };
                 renderWindow();
             }
             return;
         }
         if (act === 'wish-skip-comet') {
+            commitSealedGachaBatchToCollection(sess, cfg);
             if (state.wishRevealState) {
                 if (state.wishRevealState.timerId) clearTimeout(state.wishRevealState.timerId);
                 state.wishRevealState.phase = 'cards';
@@ -1857,8 +1880,143 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             return renderWindow();
         }
         if (act === 'close-wish-reveal') {
+            const wasUnpackedCards = state.wishRevealState?.phase === 'cards' && !state.wishRevealState?.banPromptShown;
             if (state.wishRevealState?.timerId) clearTimeout(state.wishRevealState.timerId);
             state.wishRevealState = null;
+            if (wasUnpackedCards && sess.gacha?.askBansAfterPull !== false && (sess.gacha?.lastRevealBatch || []).length > 0) {
+                state.gachaBanModal = {
+                    cards: [...sess.gacha.lastRevealBatch],
+                    draft: '',
+                    nextDest: '',
+                };
+            }
+            return renderWindow();
+        }
+        if (act === 'open-gacha-ban-from-reveal') {
+            const batch = sess.gacha?.lastRevealBatch || [];
+            if (batch.length > 0) {
+                if (state.wishRevealState) state.wishRevealState.banPromptShown = true;
+                state.gachaBanModal = {
+                    cards: [...batch],
+                    draft: '',
+                    nextDest: '',
+                };
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'open-gacha-ban-card') {
+            const cid = String(btn.dataset.id || '');
+            const cardObj = (sess.gacha?.collection || []).find((x) => x.id === cid)
+                || (sess.gacha?.lastRevealBatch || []).find((x) => x.id === cid);
+            if (cardObj) {
+                state.gachaBanModal = {
+                    cards: [cardObj],
+                    draft: '',
+                    nextDest: '',
+                };
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'close-gacha-ban-modal' || act === 'confirm-gacha-ban-modal') {
+            const domDraftEl = win.querySelector('textarea[data-gacha-ban-draft="1"]');
+            const pendingDraft = String(domDraftEl ? domDraftEl.value : (state.gachaBanModal?.draft || '')).trim();
+            if (act === 'confirm-gacha-ban-modal' && pendingDraft && sess.gacha && !sess.frozen) {
+                if (!sess.gacha.wishPrefs) sess.gacha.wishPrefs = createDefaultGachaWishPrefs();
+                let merged = String(sess.gacha.wishPrefs.hardBans || '');
+                for (const oldB of [...(sess.gacha.dislikedTags || []), ...(sess.gacha.dislikedNotes || [])]) {
+                    merged = appendPhrasesToCommaField(merged, oldB, ', ');
+                }
+                sess.gacha.dislikedTags = [];
+                sess.gacha.dislikedNotes = [];
+                sess.gacha.wishPrefs.hardBans = appendPhrasesToCommaField(merged, pendingDraft, ', ');
+                saveSettings();
+            }
+            const nextDest = state.gachaBanModal?.nextDest || '';
+            state.gachaBanModal = null;
+            if (nextDest === 'collection') {
+                state.activeTab = 'matches';
+                state.matchesSubTab = 'gacha_collection';
+            }
+            return renderWindow();
+        }
+        if (act === 'gacha-ban-open-prefs') {
+            if (state.wishRevealState?.timerId) clearTimeout(state.wishRevealState.timerId);
+            state.wishRevealState = null;
+            state.gachaBanModal = null;
+            state.activeTab = 'swipe';
+            state.discoverSubMode = 'gacha';
+            state.gachaDrawerOpen = true;
+            state.gachaDrawerTab = 'wishes';
+            return renderWindow();
+        }
+        if (act === 'quick-gacha-ban-tag') {
+            if (sess.frozen || !sess.gacha) return;
+            const tg = String(btn.dataset.tag || '').trim();
+            if (!tg) return;
+            if (!sess.gacha.wishPrefs) sess.gacha.wishPrefs = createDefaultGachaWishPrefs();
+            let merged = String(sess.gacha.wishPrefs.hardBans || '');
+            for (const oldB of [...(sess.gacha.dislikedTags || []), ...(sess.gacha.dislikedNotes || [])]) {
+                merged = appendPhrasesToCommaField(merged, oldB, ', ');
+            }
+            sess.gacha.dislikedTags = [];
+            sess.gacha.dislikedNotes = [];
+            const parts = splitCommaFieldItems(tg);
+            if (!parts.length) return;
+            const allPresent = parts.every((p) => hasPhraseInCommaField(merged, p));
+            if (allPresent) {
+                for (const p of parts) {
+                    if (hasPhraseInCommaField(merged, p)) {
+                        merged = togglePhraseInCommaField(merged, p, ', ');
+                    }
+                }
+            } else {
+                merged = appendPhrasesToCommaField(merged, tg, ', ');
+            }
+            sess.gacha.wishPrefs.hardBans = merged;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'add-gacha-ban-note') {
+            if (sess.frozen || !sess.gacha) return;
+            const domDraftEl = win.querySelector('textarea[data-gacha-ban-draft="1"]');
+            const txt = String(domDraftEl ? domDraftEl.value : (state.gachaBanModal?.draft || '')).trim();
+            if (!txt) {
+                notifyToast(tx('Впишите стоп-слово или фразу для Баннера Гачи.', 'Enter a word or phrase to block in Gacha.'), true);
+                return;
+            }
+            if (!sess.gacha.wishPrefs) sess.gacha.wishPrefs = createDefaultGachaWishPrefs();
+            let merged = String(sess.gacha.wishPrefs.hardBans || '');
+            for (const oldB of [...(sess.gacha.dislikedTags || []), ...(sess.gacha.dislikedNotes || [])]) {
+                merged = appendPhrasesToCommaField(merged, oldB, ', ');
+            }
+            sess.gacha.dislikedTags = [];
+            sess.gacha.dislikedNotes = [];
+            sess.gacha.wishPrefs.hardBans = appendPhrasesToCommaField(merged, txt, ', ');
+            if (state.gachaBanModal) state.gachaBanModal.draft = '';
+            saveSettings();
+            notifyToast(tx('Добавлено в Запреты Баннера Гачи!', 'Added to Gacha Banner Bans!'));
+            return renderWindow();
+        }
+        if (act === 'remove-gacha-ban-item') {
+            if (sess.frozen || !sess.gacha) return;
+            const targetTxt = String(btn.dataset.banText || '').trim();
+            if (!targetTxt) return;
+            if (!sess.gacha.wishPrefs) sess.gacha.wishPrefs = createDefaultGachaWishPrefs();
+            let merged = String(sess.gacha.wishPrefs.hardBans || '');
+            for (const oldB of [...(sess.gacha.dislikedTags || []), ...(sess.gacha.dislikedNotes || [])]) {
+                merged = appendPhrasesToCommaField(merged, oldB, ', ');
+            }
+            sess.gacha.dislikedTags = [];
+            sess.gacha.dislikedNotes = [];
+            for (const p of splitCommaFieldItems(targetTxt)) {
+                if (hasPhraseInCommaField(merged, p)) {
+                    merged = togglePhraseInCommaField(merged, p, ', ');
+                }
+            }
+            sess.gacha.wishPrefs.hardBans = merged;
+            saveSettings();
             return renderWindow();
         }
         if (act === 'gacha-preset-tags') {
@@ -1954,8 +2112,12 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
         }
         if (act === 'gacha-wish') {
             if (sess.frozen) return;
+            if (!ensureGachaNsfwAgeAllowed(sess)) return;
             recordSessionTagsIntoUserLibrary(sess, cfg);
             if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            if (sess.gacha.sealedRevealPending) {
+                commitSealedGachaBatchToCollection(sess, cfg);
+            }
             const walletInfo = syncGachaWallClockCooldown(sess, cfg);
             const { coolingDown, leftMs, maxCap, totalWishes } = walletInfo;
             const wantedCount = Number(btn.dataset.count) === 3 ? 3 : 1;
@@ -2030,22 +2192,9 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 cfg.gachaWallet.pitySince4Plus = roll.nextPitySince4Plus;
                 sess.gacha.totalPulls = (Number(sess.gacha.totalPulls) || 0) + drops.length;
 
-                for (const d of drops) {
-                    const shortN = String(d.name || '').split(',')[0].trim();
-                    if (shortN) {
-                        sess.gacha.recentNamesPool = (sess.gacha.recentNamesPool || []).filter((x) => x !== shortN);
-                        sess.gacha.recentNamesPool.push(shortN);
-                        if (sess.gacha.recentNamesPool.length > 20) {
-                            sess.gacha.recentNamesPool = sess.gacha.recentNamesPool.slice(-20);
-                        }
-                    }
-                }
-                sess.gacha.collection.unshift(...drops);
-                if (sess.gacha.collection.length > MAX_GACHA_COLLECTION) {
-                    sess.gacha.collection.length = MAX_GACHA_COLLECTION;
-                    await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
-                }
+                // Keep sealed inside lastRevealBatch until the user clicks the card back — ZERO early collection spoilers!
                 sess.gacha.lastRevealBatch = drops;
+                sess.gacha.sealedRevealPending = true;
                 persistGachaWalletImmediately(cfg);
 
                 const maxSt = Math.max(...drops.map((x) => Number(x.stars) || 3));
@@ -2174,15 +2323,19 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 return renderWindow();
             }
 
+            const domAscendHint = win.querySelector('[data-gacha="ascendHint"]');
+            if (domAscendHint) sess.gacha.ascendHint = domAscendHint.value;
+
             state.altarFusionBusy = true;
             state.altarDonorSnapshot = sacrificeCards.map((d) => ({ name: d.name, stars: d.stars }));
             renderWindow();
 
             try {
-                await withBusy(tx(`Возвышение звезды: ${prog.curStars} -> ${nextStars} зв.`, `Star Ascension: ${prog.curStars} -> ${nextStars} st.`), async (signal) => {
+                await withBusy(tx(`Этап 1 · Улучшение карты: ${prog.curStars} -> ${nextStars} зв.`, `Stage 1 · Card Upgrade: ${prog.curStars} -> ${nextStars} st.`), async (signal) => {
                     const prevPortraitUrl = resolveEntityAvatarUrl(targetCard) || '';
                     const req = buildGachaStarAscensionRequest(sess, targetCard, nextStars, cfg.transportMode, {
                         safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
+                        ascendHint: sess.gacha.ascendHint || '',
                     });
                     const raw = await runLlmGeneration({
                         ...req,
@@ -2209,18 +2362,20 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                     sess.gacha.collection = (sess.gacha.collection || []).filter((x) => !sacSet.has(x.id));
                     sess.gacha.fusionSlotIds = (sess.gacha.fusionSlotIds || []).filter((id) => !sacSet.has(id));
                     sess.gacha.ascendSacrificeIds = [];
+                    sess.gacha.ascendHint = '';
                     if (nextStars >= 5) sess.gacha.ascendTargetId = '';
                     clearDanglingCandidateRefs(sess);
                     await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
                     saveSettings();
 
-                    if (sess.gacha.ascendUpdateArt && detectImageExtensions().hasAny && cfg.imageSource !== 'off') {
-                        const keepRefUrls = (sess.gacha.ascendKeepPortraitRef !== false && prevPortraitUrl)
-                            ? [prevPortraitUrl]
-                            : null;
-                        triggerCandidateArtInBackground(targetCard, false, keepRefUrls);
-                    }
-                    notifySuccessToast(tx(`Карта «${targetCard.name}» возвышена до ${nextStars} зв.!`, `"${targetCard.name}" ascended to ${nextStars} stars!`));
+                    // Stage 2: Open Appearance & Visual Prompt Review Modal BEFORE generating photo!
+                    state.altarArtStageModal = {
+                        kind: 'ascend',
+                        card: targetCard,
+                        prevPortraitUrl,
+                        donorRefUrls: [],
+                        useRef: Boolean(sess.gacha.ascendKeepPortraitRef && prevPortraitUrl),
+                    };
                 }, { taskType: 'llm', cancellable: true });
             } finally {
                 state.altarFusionBusy = false;
@@ -2245,23 +2400,26 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
         }
         if (act === 'gacha-run-fusion') {
             if (sess.frozen || !sess.gacha) return;
+            if (!ensureGachaNsfwAgeAllowed(sess)) return;
+            if (sess.gacha.sealedRevealPending) {
+                commitSealedGachaBatchToCollection(sess, cfg);
+            }
+            const domFusionHint = win.querySelector('[data-gacha="fusionHint"]');
+            if (domFusionHint) sess.gacha.fusionHint = domFusionHint.value;
             const col = sess.gacha.collection || [];
             const donors = (sess.gacha.fusionSlotIds || []).map((id) => col.find((x) => x.id === id)).filter(Boolean);
             if (donors.length < 2) {
                 notifyToast(tx('Выберите минимум 2 карточки из Коллекции для Слияния.', 'Select at least 2 cards from Collection for Fusion.'), true);
                 return;
             }
-            let synthesizedDrop = null;
-            const donorRefUrls = sess.gacha.fusionArtRefs
-                ? donors.map((d) => resolveEntityAvatarUrl(d)).filter(Boolean)
-                : null;
+            const donorRefUrls = donors.map((d) => resolveEntityAvatarUrl(d)).filter(Boolean);
 
             state.altarFusionBusy = true;
             state.altarDonorSnapshot = donors.map((d) => ({ name: d.name, stars: d.stars }));
             renderWindow();
 
             try {
-                const ok = await withBusy(tx('Синтез Алтаря: рождение героя', 'Altar Synthesis: forging new hero'), async (signal) => {
+                await withBusy(tx('Этап 1 · Синтез Алтаря: анкета и промпт', 'Stage 1 · Altar Synthesis: profile & prompt'), async (signal) => {
                     const hintUsed = sess.gacha.fusionHint || '';
                     const req = buildGachaFusionRequest(sess, donors, hintUsed, cfg.transportMode, {
                         safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
@@ -2274,51 +2432,30 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                         signal,
                     });
                     const born = parseGachaFusionResponse(raw, donors, sess.intake.playerNameMode || 'macro', hintUsed);
-                    if (cfg.autoArtWithCards && cfg.imageSource !== 'off' && detectImageExtensions().hasAny) {
-                        await generateImmediateArtForEntity(born, {
-                            sess,
-                            cfg,
-                            signal,
-                            isGacha: true,
-                            explicitFusionRefUrls: donorRefUrls && donorRefUrls.length > 0 ? donorRefUrls : null,
-                            index: 0,
-                            total: 1,
-                        });
-                    }
                     if (signal.aborted) throw new Error('Cancelled');
-                    // True Altar Absorption: consume & permanently remove donor cards now that the new hero is born!
+
                     const consumedIds = new Set(donors.map((d) => d.id));
                     sess.gacha.collection = (sess.gacha.collection || []).filter((x) => !consumedIds.has(x.id));
                     sess.gacha.lastRevealBatch = (sess.gacha.lastRevealBatch || []).filter((x) => !consumedIds.has(x.id));
                     for (const cid of consumedIds) {
                         clearDanglingCandidateRefs(sess, `gacha:${cid}`);
                     }
-                    sess.gacha.collection.unshift(born);
-                    if (sess.gacha.collection.length > MAX_GACHA_COLLECTION) {
-                        sess.gacha.collection.length = MAX_GACHA_COLLECTION;
-                    }
                     await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
                     sess.gacha.lastRevealBatch = [born];
+                    sess.gacha.sealedRevealPending = true;
                     sess.gacha.fusionSlotIds = [];
                     sess.gacha.fusionHint = '';
-                    synthesizedDrop = born;
                     saveSettings();
-                    const stillWatchingAltar = isForgeDialogVisible()
-                        && !state.busyMinimized
-                        && state.activeTab === 'matches'
-                        && state.matchesSubTab === 'gacha_collection';
-                    // User is watching the Altar right now -> immediately launch Comet + 3D Card Flip!
-                    if (!stillWatchingAltar) {
-                        state.pendingWishReveal = { sessionId: sess.id, maxStars: Number(born.stars) || 5, isFusion: true };
-                    } else {
-                        startWishCometAndFlip(Number(born.stars) || 5, true);
-                    }
-                }, { taskType: 'llm', cancellable: true });
 
-                if (ok && synthesizedDrop && !cfg.autoArtWithCards && donorRefUrls && donorRefUrls.length > 0 && cfg.imageSource !== 'off' && detectImageExtensions().hasAny) {
-                    // Run silently in background without stealing overlay focus from the Fusion reveal!
-                    triggerCandidateArtInBackground(synthesizedDrop, false, donorRefUrls);
-                }
+                    // Stage 2: Open Appearance & Visual Prompt Review Modal BEFORE rendering photo!
+                    state.altarArtStageModal = {
+                        kind: 'fusion',
+                        card: born,
+                        prevPortraitUrl: '',
+                        donorRefUrls,
+                        useRef: Boolean(sess.gacha.fusionArtRefs && donorRefUrls.length > 0),
+                    };
+                }, { taskType: 'llm', cancellable: true });
             } finally {
                 state.altarFusionBusy = false;
                 state.altarDonorSnapshot = [];
@@ -2326,8 +2463,68 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             }
             return;
         }
+        if (act === 'toggle-altar-stage-ref') {
+            if (state.altarArtStageModal) {
+                state.altarArtStageModal.useRef = !Boolean(state.altarArtStageModal.useRef);
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'altar-stage-save-no-art' || act === 'altar-stage-generate-art') {
+            const stg = state.altarArtStageModal;
+            if (!stg || !stg.card) {
+                state.altarArtStageModal = null;
+                return renderWindow();
+            }
+            const domLooksEl = win.querySelector('textarea[data-altar-stage-field="appearance"]');
+            const domImgPrEl = win.querySelector('textarea[data-altar-stage-field="imagePrompt"]');
+            if (domLooksEl) stg.card.appearance = domLooksEl.value.trim();
+            if (domImgPrEl) stg.card.imagePrompt = domImgPrEl.value.trim();
+            saveSettings();
+
+            const isFusion = stg.kind === 'fusion';
+            const cardRef = stg.card;
+            const refList = stg.useRef
+                ? (isFusion ? (stg.donorRefUrls || []) : (stg.prevPortraitUrl ? [stg.prevPortraitUrl] : []))
+                : [];
+            state.altarArtStageModal = null;
+
+            if (act === 'altar-stage-generate-art' && detectImageExtensions().hasAny && cfg.imageSource !== 'off') {
+                await withBusy(
+                    isFusion
+                        ? tx(`Этап 2 · Создаём фото «${cardRef.name}»`, `Stage 2 · Rendering photo for "${cardRef.name}"`)
+                        : tx(`Этап 2 · Обновляем фото «${cardRef.name}»`, `Stage 2 · Rendering upgraded photo for "${cardRef.name}"`),
+                    async (signal) => {
+                        state.unseenArtIds.delete(String(cardRef.id));
+                        await generateImmediateArtForEntity(cardRef, {
+                            sess,
+                            cfg,
+                            signal,
+                            isGacha: true,
+                            explicitFusionRefUrls: refList.length > 0 ? refList : null,
+                            index: 0,
+                            total: 1,
+                        });
+                        saveSettings();
+                    },
+                    { taskType: 'art', cancellable: true },
+                );
+            }
+
+            if (isFusion) {
+                if (sess.gacha?.sealedRevealPending) {
+                    startWishCometAndFlip(Number(cardRef.stars) || 5, true);
+                } else {
+                    notifySuccessToast(tx(`Герой Алтаря «${cardRef.name}» обновлён!`, `Altar hero "${cardRef.name}" updated!`));
+                }
+            } else {
+                notifySuccessToast(tx(`Карта «${cardRef.name}» улучшена до ${cardRef.stars} зв.!`, `"${cardRef.name}" upgraded to ${cardRef.stars} stars!`));
+            }
+            return renderWindow();
+        }
         if (act === 'regen-altar-char') {
             if (sess.frozen || !sess.gacha) return;
+            if (!ensureGachaNsfwAgeAllowed(sess)) return;
             const cid = String(btn.dataset.id || '');
             const colIdx = (sess.gacha.collection || []).findIndex((x) => x.id === cid);
             const target = colIdx >= 0
@@ -2350,7 +2547,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 `IMPORTANT: Create a COMPLETELY DIFFERENT character and concept from "${target.name}" while fusing these donor souls anew!`,
             ].filter(Boolean).join(' — ');
 
-            await withBusy(tx('Перерождение героя на Алтаре', 'Reforging Altar hero'), async (signal) => {
+            await withBusy(tx('Этап 1 · Перерождение героя на Алтаре', 'Stage 1 · Reforging Altar hero'), async (signal) => {
                 const req = buildGachaFusionRequest(sess, savedDonors, savedHint, cfg.transportMode, {
                     safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
                 });
@@ -2367,17 +2564,6 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 reborn.fusedFromNames = [...target.fusedFromNames];
                 reborn.fusedFromDonors = savedDonors;
                 reborn.fusionHintUsed = target.fusionHintUsed || '';
-
-                if (cfg.autoArtWithCards && cfg.imageSource !== 'off' && detectImageExtensions().hasAny) {
-                    await generateImmediateArtForEntity(reborn, {
-                        sess,
-                        cfg,
-                        signal,
-                        isGacha: true,
-                        index: 0,
-                        total: 1,
-                    });
-                }
                 if (signal.aborted) throw new Error('Cancelled');
 
                 state.unseenArtIds.delete(String(target.id));
@@ -2387,7 +2573,14 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
 
                 await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
                 saveSettings();
-                notifySuccessToast(tx(`Алтарь переродил героя: «${reborn.name}»!`, `Altar reforged hero: "${reborn.name}"!`));
+
+                state.altarArtStageModal = {
+                    kind: 'fusion',
+                    card: reborn,
+                    prevPortraitUrl: '',
+                    donorRefUrls: [],
+                    useRef: false,
+                };
             }, { taskType: 'llm', cancellable: true });
             return;
         }
@@ -2738,6 +2931,20 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 ? sess.gacha.allowSameArchetypes
                 : Boolean(sess.gacha.allowSameNames);
             sess.gacha.allowSameArchetypes = !curGachaSameArch;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-gacha-prev-pulls') {
+            if (sess.frozen) return;
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            sess.gacha.sendPreviousPulls = !(sess.gacha.sendPreviousPulls !== false);
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-gacha-ask-bans') {
+            if (sess.frozen) return;
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            sess.gacha.askBansAfterPull = !(sess.gacha.askBansAfterPull !== false);
             saveSettings();
             return renderWindow();
         }

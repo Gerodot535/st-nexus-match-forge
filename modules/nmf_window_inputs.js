@@ -1,10 +1,10 @@
 import {
     resolveSimpleLangScenarioId,
     importTagsFromExternalText,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     setActiveBuiltinPromptOverrides,
     getBuiltinFormatDefaultInstructions,
@@ -20,7 +20,7 @@ import {
     createDefaultMusicLabState,
     buildAudioVibeExtractionRequest,
     parseAudioVibeExtractionResponse,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     markCardFieldDirty,
     createCardStateFromImportedJson,
@@ -29,13 +29,13 @@ import {
     coerceAspectToSupported,
     runLlmGeneration,
     uploadAudioDataUrlToTavernDisk,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     resolveEntityAvatarUrl,
     assignEntityMediaWithFallback,
     saveAudioDataUrl,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     state,
     esc,
@@ -57,29 +57,29 @@ import {
     syncAutoGrowTextarea,
     syncAllAutoGrowTextareas,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     buildTranslatedAltHintText,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     syncLiveCropperDom,
     summarizeProfileFieldSub,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     upsertConceptVaultEntry,
     resetConceptLabDesk,
     loadConceptVaultItemIntoWorkspace,
     finalizeSwipeRejectModal,
     withBusy,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     handleStudioAndGachaClick,
-} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     handleLabsAndCardsClick,
-} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mxdsjk2a';
 
 const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
     'save-translation-to-vault',
@@ -154,7 +154,7 @@ export function bindWindowDelegation(win) {
     win.addEventListener('pointercancel', endScrub);
 
     win.addEventListener('pointerdown', (e) => {
-        const banBtn = e.target.closest?.('[data-act="add-reject-ban-note"], [data-act="quick-ban-tag"], [data-act="remove-swipe-ban-item"]');
+        const banBtn = e.target.closest?.('[data-act="add-reject-ban-note"], [data-act="quick-ban-tag"], [data-act="remove-swipe-ban-item"], [data-act="add-gacha-ban-note"], [data-act="quick-gacha-ban-tag"], [data-act="remove-gacha-ban-item"]');
         if (banBtn) {
             // Prevent virtual keyboard blur jump on Android so the tap always lands reliably
             e.preventDefault();
@@ -202,6 +202,10 @@ export function bindWindowDelegation(win) {
             e.preventDefault();
             win.querySelector('[data-act="add-reject-ban-note"]')?.click();
         }
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target?.dataset?.gachaBanDraft) {
+            e.preventDefault();
+            win.querySelector('[data-act="add-gacha-ban-note"]')?.click();
+        }
         if (e.key === 'Enter' && e.target?.id === 'nmf-style-prof-name-input') {
             e.preventDefault();
             win.querySelector('[data-act="save-style-profile-draft"]')?.click();
@@ -214,7 +218,7 @@ export function bindWindowDelegation(win) {
         if (!el || !sess) return;
         // Let <select> be handled exclusively by 'change' so conditional inputs (e.g. Custom Gender!) ALWAYS render!
         if (el.tagName === 'SELECT') return;
-        if (el.tagName === 'TEXTAREA') {
+        if (el.tagName === 'TEXTAREA' || el.dataset.autoGrow) {
             syncAutoGrowTextarea(el);
         }
 
@@ -613,6 +617,32 @@ export function bindWindowDelegation(win) {
             scheduleSaveSettings();
             return;
         }
+        if (el.dataset.prebuildWishes) {
+            if (state.preBuildModal) {
+                state.preBuildModal.wishes = el.value;
+            }
+            return;
+        }
+        if (el.dataset.gachaBanDraft) {
+            if (state.gachaBanModal) {
+                state.gachaBanModal.draft = el.value;
+            }
+            return;
+        }
+        if (el.dataset.altarStageField) {
+            const stg = state.altarArtStageModal;
+            const fk = el.dataset.altarStageField;
+            if (stg?.card && (fk === 'appearance' || fk === 'imagePrompt')) {
+                stg.card[fk] = el.value;
+                scheduleSaveSettings();
+            }
+            return;
+        }
+        if (el.dataset.prebuildCustomWords && sess) {
+            sess.intake.customWords = Math.max(100, Math.min(4000, Number(el.value) || 800));
+            scheduleSaveSettings();
+            return;
+        }
         if (el.dataset.customTplField) {
             const cfg = getSettings();
             const fmtId = el.dataset.fmt || '';
@@ -711,6 +741,32 @@ export function bindWindowDelegation(win) {
         const cfg = getSettings();
         const sess = getActiveSession();
 
+        if (el.dataset.gachaNum && sess) {
+            if (!sess.gacha) sess.gacha = createDefaultSession(1).gacha;
+            const gnk = el.dataset.gachaNum;
+            if (gnk === 'previousPullsCount') {
+                sess.gacha.previousPullsCount = Math.max(3, Math.min(10, Math.round(Number(el.value) || 5)));
+            }
+            saveSettings();
+            renderWindow();
+            return;
+        }
+        if (el.dataset.prebuildFormat && sess) {
+            const nextFmtId = String(el.value || 'dossier_19').trim();
+            if (state.preBuildModal) {
+                state.preBuildModal.selectedFormatId = nextFmtId;
+            }
+            sess.intake.cardFormat = nextFmtId;
+            saveSettings();
+            renderWindow();
+            return;
+        }
+        if (el.dataset.prebuildWordBudget && sess) {
+            sess.intake.wordBudgetId = String(el.value || '600').trim();
+            saveSettings();
+            renderWindow();
+            return;
+        }
         if (el.dataset.card && sess) {
             const field = el.dataset.card;
             sess.card[field] = el.value;

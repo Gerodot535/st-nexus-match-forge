@@ -505,22 +505,44 @@ export function extractActiveTypingTagFragment(rawInput = '') {
     };
 }
 
+export function splitCommaFieldItems(rawText = '') {
+    return String(rawText ?? '')
+        .split(/[,;\n]+/)
+        .map((s) => normalizeTagString(s))
+        .filter(Boolean);
+}
+
 export function hasPhraseInCommaField(currentValue = '', phrase = '') {
     const clean = normalizeTagString(phrase).toLowerCase();
     if (!clean) return false;
-    return splitInputIntoTags(String(currentValue ?? '')).some((t) => t.toLowerCase() === clean);
+    return splitCommaFieldItems(String(currentValue ?? '')).some((t) => t.toLowerCase() === clean);
 }
 
 export function togglePhraseInCommaField(currentValue = '', phrase = '', separator = ', ') {
     const clean = normalizeTagString(phrase);
     if (!clean) return String(currentValue ?? '');
-    const items = splitInputIntoTags(String(currentValue ?? ''));
+    const items = splitCommaFieldItems(String(currentValue ?? ''));
     const low = clean.toLowerCase();
     const exists = items.some((t) => t.toLowerCase() === low);
     const next = exists
         ? items.filter((t) => t.toLowerCase() !== low)
         : [...items, clean];
     return next.join(separator);
+}
+
+export function appendPhrasesToCommaField(currentValue = '', rawInput = '', separator = ', ') {
+    const incoming = splitCommaFieldItems(rawInput);
+    if (!incoming.length) return String(currentValue ?? '');
+    const items = splitCommaFieldItems(String(currentValue ?? ''));
+    const seen = new Set(items.map((t) => t.toLowerCase()));
+    for (const part of incoming) {
+        const low = part.toLowerCase();
+        if (!seen.has(low)) {
+            seen.add(low);
+            items.push(part);
+        }
+    }
+    return items.join(separator);
 }
 
 export function applyChosenTagToInputValue(currentValue = '', chosenTag = '', defaultSeparator = ', ') {

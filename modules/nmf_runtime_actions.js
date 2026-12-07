@@ -1,17 +1,21 @@
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mx7c78wj';
+    appendPhrasesToCommaField,
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     MAX_LIKED_CANDIDATES,
     MAX_PASSED_CANDIDATES,
+    MAX_GACHA_COLLECTION,
     THEME_LOADING_QUIPS,
     createBlankCardSlot,
     buildFullCardRequest,
     parseFullCardResponse,
+    resolveEffectiveCardIntake,
+    resolveCardFormat,
     buildTinderPreviewRequest,
     parseTinderPreviewResponse,
     buildCleanBriefFromEntity,
@@ -19,7 +23,7 @@ import {
     resolveConceptSeedCandidate,
     buildConceptInspirationBlock,
     createDefaultConceptLabState,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     createCardStateFromGeneratedDraft,
     computeCardDiff,
@@ -30,13 +34,13 @@ import {
     detectImageExtensions,
     generateCharacterPortrait,
     runLlmGeneration,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     resolveEntityAvatarUrl,
     loadMediaDataUrl,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     state,
     getSettings,
@@ -48,6 +52,7 @@ import {
     getThemeColor,
     notifyToast,
     ensureIntakeNsfwAgeAllowed,
+    ensureGachaNsfwAgeAllowed,
     refreshRosterData,
     refreshBackupsList,
     probeImageDimensionsFromDataUrl,
@@ -59,10 +64,10 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 
 let nextBusyRunId = 1;
 
@@ -784,16 +789,16 @@ export function finalizeSwipeRejectModal({ forceGenerate = false, skipDraft = fa
         ? (document.querySelector('#nmf-window [data-reject-ban-draft]')?.value || '')
         : '';
     const pendingWord = skipDraft ? '' : String(domInputVal || state.rejectBanDraft || '').trim();
-    if (pendingWord && sess && !sess.frozen) {
-        if (!sess.tinder) sess.tinder = {};
-        if (!Array.isArray(sess.tinder.dislikedNotes)) sess.tinder.dislikedNotes = [];
-        const low = pendingWord.toLowerCase();
-        if (!sess.tinder.dislikedNotes.some((x) => String(x || '').trim().toLowerCase() === low)) {
-            sess.tinder.dislikedNotes.unshift(pendingWord);
+    if (pendingWord && sess && !sess.frozen && sess.intake) {
+        let merged = String(sess.intake.hardBans || '');
+        for (const oldB of [...(sess.tinder?.dislikedTags || []), ...(sess.tinder?.dislikedNotes || [])]) {
+            merged = appendPhrasesToCommaField(merged, oldB, ', ');
         }
-        if (sess.intake && !pendingWord.includes(',') && !hasPhraseInCommaField(sess.intake.hardBans || '', pendingWord)) {
-            sess.intake.hardBans = togglePhraseInCommaField(sess.intake.hardBans || '', pendingWord, ', ');
+        if (sess.tinder) {
+            sess.tinder.dislikedTags = [];
+            sess.tinder.dislikedNotes = [];
         }
+        sess.intake.hardBans = appendPhrasesToCommaField(merged, pendingWord, ', ');
     }
     state.swipeRejectModalOpen = false;
     state.rejectBanDraft = '';
@@ -811,6 +816,43 @@ export function finalizeSwipeRejectModal({ forceGenerate = false, skipDraft = fa
     }
 }
 
+export function commitSealedGachaBatchToCollection(sess = getActiveSession(), cfg = getSettings()) {
+    if (!sess?.gacha) return false;
+    const batch = Array.isArray(sess.gacha.lastRevealBatch) ? sess.gacha.lastRevealBatch : [];
+    if (!sess.gacha.sealedRevealPending || !batch.length) {
+        sess.gacha.sealedRevealPending = false;
+        return false;
+    }
+    sess.gacha.sealedRevealPending = false;
+    if (!Array.isArray(sess.gacha.collection)) sess.gacha.collection = [];
+    const existingIds = new Set(sess.gacha.collection.map((x) => x?.id).filter(Boolean));
+    const freshToInsert = [];
+    for (const d of batch) {
+        if (!d) continue;
+        const shortN = String(d.name || '').split(',')[0].trim();
+        if (shortN) {
+            sess.gacha.recentNamesPool = (sess.gacha.recentNamesPool || []).filter((x) => x !== shortN);
+            sess.gacha.recentNamesPool.push(shortN);
+            if (sess.gacha.recentNamesPool.length > 20) {
+                sess.gacha.recentNamesPool = sess.gacha.recentNamesPool.slice(-20);
+            }
+        }
+        if (!existingIds.has(d.id)) {
+            existingIds.add(d.id);
+            freshToInsert.push(d);
+        }
+    }
+    if (freshToInsert.length > 0) {
+        sess.gacha.collection.unshift(...freshToInsert);
+        if (sess.gacha.collection.length > MAX_GACHA_COLLECTION) {
+            sess.gacha.collection.length = MAX_GACHA_COLLECTION;
+            pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []).catch(() => {});
+        }
+    }
+    saveSettings();
+    return true;
+}
+
 export function openWishRevealAnimation(maxStars = 4, isFusion = false) {
     if (state.wishRevealState?.timerId) {
         clearTimeout(state.wishRevealState.timerId);
@@ -819,11 +861,13 @@ export function openWishRevealAnimation(maxStars = 4, isFusion = false) {
         phase: 'sealed',
         maxStars: Math.max(1, Math.min(5, Math.round(Number(maxStars) || 3))),
         isFusion: Boolean(isFusion),
+        banPromptShown: false,
         timerId: null,
     };
 }
 
 export function startWishCometAndFlip(maxStars = 4, isFusion = false) {
+    commitSealedGachaBatchToCollection(getActiveSession(), getSettings());
     if (state.wishRevealState?.timerId) {
         clearTimeout(state.wishRevealState.timerId);
     }
@@ -831,6 +875,7 @@ export function startWishCometAndFlip(maxStars = 4, isFusion = false) {
         phase: 'comet',
         maxStars: Math.max(1, Math.min(5, Math.round(Number(maxStars) || 3))),
         isFusion: Boolean(isFusion),
+        banPromptShown: false,
         timerId: null,
     };
     rev.timerId = setTimeout(() => {
@@ -1056,8 +1101,52 @@ export async function executeOverwriteFlow(sess, cfg, allowExternalOverride = fa
 }
 
 
-export async function expandCandidateIntoFullCard(sess, cand, transportMode, slotTarget = '') {
+let _pendingPreBuildAction = null;
+
+export function openPreBuildCardModal(sess, { subjectTitle = '', modeContext = 'architect', useIntake = true, isolatedOriginType = '' } = {}, onExecute) {
     const cfg = getSettings();
+    const effIntake = resolveEffectiveCardIntake(sess, { modeContext, useIntake, isolatedOriginType });
+    const effFmt = resolveCardFormat(effIntake.cardFormat, cfg.customCardFormats, effIntake);
+    _pendingPreBuildAction = typeof onExecute === 'function' ? onExecute : null;
+    state.preBuildModal = {
+        subjectTitle: String(subjectTitle || '').trim(),
+        selectedFormatId: effFmt?.id || sess?.intake?.cardFormat || 'dossier_19',
+        wishes: '',
+    };
+    renderWindow();
+}
+
+export function cancelPreBuildCardModal() {
+    _pendingPreBuildAction = null;
+    state.preBuildModal = null;
+    renderWindow();
+}
+
+export async function executePreBuildCardModal({ skipWishes = false, domWishes = null, domCustomWords = null } = {}) {
+    const modal = state.preBuildModal;
+    const runner = _pendingPreBuildAction;
+    if (!modal || !runner) {
+        cancelPreBuildCardModal();
+        return;
+    }
+    const chosenFormatId = String(modal.selectedFormatId || '').trim();
+    const rawWishes = domWishes !== null ? String(domWishes) : String(modal.wishes || '');
+    const extraWishes = skipWishes ? '' : rawWishes.trim();
+    _pendingPreBuildAction = null;
+    state.preBuildModal = null;
+    const sess = getActiveSession();
+    if (sess?.intake) {
+        if (chosenFormatId) sess.intake.cardFormat = chosenFormatId;
+        if (domCustomWords !== null && sess.intake.wordBudgetId === 'custom') {
+            sess.intake.customWords = Math.max(100, Math.min(4000, Number(domCustomWords) || 800));
+        }
+        saveSettings();
+    }
+    renderWindow();
+    await runner({ chosenFormatId, extraWishes });
+}
+
+export async function expandCandidateIntoFullCard(sess, cand, transportMode, slotTarget = '') {
     const candId = String(cand?.id || '');
     const srcRef = String(cand?.sourceRef || '');
     const isVaultOrigin = slotTarget === 'vault' || Boolean(cand?.vaultId);
@@ -1097,71 +1186,85 @@ export async function expandCandidateIntoFullCard(sess, cand, transportMode, slo
         effectiveUseIntake = linkedToGacha || linkedToSwipe;
     }
 
-    if (effectiveModeCtx !== 'gacha' && !ensureIntakeNsfwAgeAllowed(sess, { usesIntake: effectiveUseIntake })) {
+    if (effectiveModeCtx === 'gacha') {
+        if (!ensureGachaNsfwAgeAllowed(sess)) return;
+    } else if (!ensureIntakeNsfwAgeAllowed(sess, { usesIntake: effectiveUseIntake })) {
         return;
     }
 
-    const candConceptLookupRef = !isConceptOrigin && candId
-        ? (isGachaOrigin ? `gacha:${candId}` : (isPhotoOrigin ? `photo:${candId}` : `liked:${candId}`))
-        : '';
-    const candConceptInsp = candConceptLookupRef ? buildConceptInspirationBlock(sess, candConceptLookupRef) : '';
-    const brief = [
-        `Expand this approved Character Concept into a complete SillyTavern V2 Card:`,
-        buildCleanBriefFromEntity(cand),
-        candConceptInsp ? `\n${candConceptInsp}` : '',
-    ].filter(Boolean).join('\n');
+    const isolatedOrig = (isConceptOrigin && cand?.subjectKind === 'world') ? 'world_sandbox' : '';
 
-    await withBusy(`Собираем полную карточку «${cand.name}»`, async (signal) => {
-        const liveSrcHero = (cand && (cand.singleSheet || Array.isArray(cand.seriesFrames)))
-            ? resolveLiveSourceEntityForConcept(sess, cand)
-            : cand;
-        const inheritedImgPrompt = String(liveSrcHero?.imagePrompt || cand?.imagePrompt || '').trim();
-        const portraitEnt = resolveHeroTruePortraitEntity(sess, cand);
-        const candMediaUrl = portraitEnt ? resolveEntityAvatarUrl(portraitEnt) : '';
-        const validPhotoVisionUrl = (isPhotoOrigin && candMediaUrl && !/^data:image\/svg/i.test(candMediaUrl))
-            ? candMediaUrl
+    openPreBuildCardModal(sess, {
+        subjectTitle: cand?.name || '',
+        modeContext: effectiveModeCtx,
+        useIntake: effectiveUseIntake,
+        isolatedOriginType: isolatedOrig,
+    }, async ({ chosenFormatId, extraWishes }) => {
+        const candConceptLookupRef = !isConceptOrigin && candId
+            ? (isGachaOrigin ? `gacha:${candId}` : (isPhotoOrigin ? `photo:${candId}` : `liked:${candId}`))
             : '';
+        const candConceptInsp = candConceptLookupRef ? buildConceptInspirationBlock(sess, candConceptLookupRef) : '';
+        const brief = [
+            `Expand this approved Character Concept into a complete SillyTavern V2 Card:`,
+            buildCleanBriefFromEntity(cand),
+            candConceptInsp ? `\n${candConceptInsp}` : '',
+        ].filter(Boolean).join('\n');
 
-        const req = buildFullCardRequest(sess, brief, transportMode, {
-            modeContext: effectiveModeCtx,
-            useIntake: effectiveUseIntake,
-            safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
-            customFormats: cfg.customCardFormats,
-            skipImagePrompt: true,
-            isolatedOriginType: (isConceptOrigin && cand?.subjectKind === 'world') ? 'world_sandbox' : '',
-        });
-        const raw = await runLlmGeneration({
-            ...req,
-            transportMode,
-            presetCorrectionPrompt: cfg.presetCorrectionPrompt,
-            stripActiveCharFromPreset: cfg.stripActiveCharFromPreset !== false,
-            visionImageUrls: validPhotoVisionUrl ? [validPhotoVisionUrl] : [],
-            visionOptional: Boolean(validPhotoVisionUrl),
-            signal,
-        });
-        const parsed = parseFullCardResponse(
-            raw,
-            transportMode,
-            sess.intake.playerNameMode || 'macro',
-            { fallbackName: cand.name, maxAltGreetings: sess.intake.altGreetingsCount },
-        );
-        const built = createCardStateFromGeneratedDraft(parsed, {
-            avatarId: '',
-            fallbackName: cand.name,
-            fallbackImagePrompt: inheritedImgPrompt,
-        });
-        if (candId) built.sourceEntityId = candId;
-        if (candMediaUrl) {
-            await assignEntityMediaWithFallback(built, candMediaUrl, '');
-            built.avatarDirty = true;
-            if (portraitEnt?.croppedAspect) built.croppedAspect = portraitEnt.croppedAspect;
-            if (portraitEnt?.artNaturalRatio) built.artNaturalRatio = portraitEnt.artNaturalRatio;
-        }
-        assignCardIntoSessionSlot(sess, resolvedSlot, built);
-        state.lastOverwriteAlert = null;
-        await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
-        state.activeTab = 'editor';
-        state.editorSubTab = 'main';
-        saveSettings();
-    }, { taskType: 'llm', cancellable: true });
+        await withBusy(`Собираем полную карточку «${cand.name}»`, async (signal) => {
+            const liveCfg = getSettings();
+            const liveSrcHero = (cand && (cand.singleSheet || Array.isArray(cand.seriesFrames)))
+                ? resolveLiveSourceEntityForConcept(sess, cand)
+                : cand;
+            const inheritedImgPrompt = String(liveSrcHero?.imagePrompt || cand?.imagePrompt || '').trim();
+            const portraitEnt = resolveHeroTruePortraitEntity(sess, cand);
+            const candMediaUrl = portraitEnt ? resolveEntityAvatarUrl(portraitEnt) : '';
+            const validPhotoVisionUrl = (isPhotoOrigin && candMediaUrl && !/^data:image\/svg/i.test(candMediaUrl))
+                ? candMediaUrl
+                : '';
+
+            const req = buildFullCardRequest(sess, brief, transportMode, {
+                modeContext: effectiveModeCtx,
+                useIntake: effectiveUseIntake,
+                safeFandomArtPrompt: Boolean(liveCfg.safeFandomArtPrompt),
+                customFormats: liveCfg.customCardFormats,
+                skipImagePrompt: true,
+                isolatedOriginType: isolatedOrig,
+                preBuildWishes: extraWishes,
+                explicitCardFormat: chosenFormatId,
+            });
+            const raw = await runLlmGeneration({
+                ...req,
+                transportMode,
+                presetCorrectionPrompt: liveCfg.presetCorrectionPrompt,
+                stripActiveCharFromPreset: liveCfg.stripActiveCharFromPreset !== false,
+                visionImageUrls: validPhotoVisionUrl ? [validPhotoVisionUrl] : [],
+                visionOptional: Boolean(validPhotoVisionUrl),
+                signal,
+            });
+            const parsed = parseFullCardResponse(
+                raw,
+                transportMode,
+                sess.intake.playerNameMode || 'macro',
+                { fallbackName: cand.name, maxAltGreetings: sess.intake.altGreetingsCount },
+            );
+            const built = createCardStateFromGeneratedDraft(parsed, {
+                avatarId: '',
+                fallbackName: cand.name,
+                fallbackImagePrompt: inheritedImgPrompt,
+            });
+            if (candId) built.sourceEntityId = candId;
+            if (candMediaUrl) {
+                await assignEntityMediaWithFallback(built, candMediaUrl, '');
+                built.avatarDirty = true;
+                if (portraitEnt?.croppedAspect) built.croppedAspect = portraitEnt.croppedAspect;
+                if (portraitEnt?.artNaturalRatio) built.artNaturalRatio = portraitEnt.artNaturalRatio;
+            }
+            assignCardIntoSessionSlot(sess, resolvedSlot, built);
+            state.lastOverwriteAlert = null;
+            await pruneOrphanedMedia(liveCfg.sessions, [], liveCfg.savedVault || []);
+            state.activeTab = 'editor';
+            state.editorSubTab = 'main';
+            saveSettings();
+        }, { taskType: 'llm', cancellable: true });
+    });
 }

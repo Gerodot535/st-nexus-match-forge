@@ -1,24 +1,24 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './modules/nmf_themes_and_icons.js?v=1.0.0-beta.2-mx7c78wj';
+} from './modules/nmf_themes_and_icons.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     isEn,
     tx,
     getThemeDisplay,
     applyEnglishDomTranslation,
-} from './modules/nmf_i18n.js?v=1.0.0-beta.2-mx7c78wj';
+} from './modules/nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     isWideCardAspect,
     getTavernContext,
     lastGenerationReasoning,
-} from './modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     hydrateSessionsMedia,
     waitForActiveMediaMigration,
-} from './modules/nmf_media_vault.js?v=1.0.0-beta.2-mx7c78wj';
+} from './modules/nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     state,
     esc,
@@ -36,7 +36,7 @@ import {
     syncAllAutoGrowTextareas,
     openForgeDialog,
     closeForgeDialog,
-} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
+} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     renderArtStudioTab,
     renderSessionsSheetModal,
@@ -48,7 +48,7 @@ import {
     renderRequestInspectorModal,
     renderLoadingOverlay,
     renderBackgroundBusyStrip,
-} from './modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mx7c78wj';
+} from './modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     renderGachaPrefsSheetModal,
     renderCandidateDossierModal,
@@ -58,7 +58,9 @@ import {
     renderSwipeTab,
     renderSwipeStartModal,
     renderSwipeRejectModal,
-} from './modules/nmf_view_swipes_and_gacha.js?v=1.0.0-beta.2-mx7c78wj';
+    renderGachaBanModal,
+    renderAltarTwoStageArtModal,
+} from './modules/nmf_view_swipes_and_gacha.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     attachCropperDragGestures,
     renderArtCropperModal,
@@ -71,20 +73,22 @@ import {
     renderFullscreenFieldEditorModal,
     renderPostCardSavedModal,
     renderScenePhotoInsertModal,
+    renderPreBuildCardModal,
     renderEditorTab,
     renderPhotoLabTab,
     renderConceptLabTab,
     renderMusicLabTab,
-} from './modules/nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mx7c78wj';
+} from './modules/nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     ensureLiveGachaCooldownTicker,
     maybeAutoTriggerCurrentCardArt,
     attachSwipeCardGestures,
     finalizeSwipeRejectModal,
-} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx7c78wj';
+    cancelPreBuildCardModal,
+} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mxdsjk2a';
 import {
     bindWindowDelegation,
-} from './modules/nmf_window_inputs.js?v=1.0.0-beta.2-mx7c78wj';
+} from './modules/nmf_window_inputs.js?v=1.0.0-beta.2-mxdsjk2a';
 
 export {
     REVEAL_ASSET_URLS,
@@ -97,11 +101,11 @@ export {
     closeForgeDialog,
     buildProceduralCoverDataUrl,
     renderWindow,
-} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mx7c78wj';
+} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
 export {
     requestCancelBusyTask,
     withBusy,
-} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mx7c78wj';
+} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mxdsjk2a';
 
 function ensureDialogMounted() {
     ensureStylesMounted();
@@ -185,6 +189,9 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
             if (state.cropModalInfo) { state.cropModalInfo = null; return rePush(); }
             if (state.helpPopoverKey) { state.helpPopoverKey = ''; return rePush(); }
             if (state.lightboxInfo) { state.lightboxInfo = null; return rePush(); }
+            if (state.altarArtStageModal) { state.altarArtStageModal = null; return rePush(); }
+            if (state.gachaBanModal) { state.gachaBanModal = null; return rePush(); }
+            if (state.preBuildModal) { cancelPreBuildCardModal(); return rePush(); }
             if (state.swipeRejectModalOpen) { finalizeSwipeRejectModal(); return rePush(); }
             if (state.viewingCandRef) { state.viewingCandRef = null; return rePush(); }
             if (state.matchRevealState) { state.matchRevealState = null; return rePush(); }
@@ -419,6 +426,9 @@ function renderWindowImpl() {
         ${renderHelpPopoverModal()}
         ${renderMatchSignalRevealOverlay(sess)}
         ${renderWishRevealOverlay(sess)}
+        ${renderPreBuildCardModal(sess)}
+        ${renderAltarTwoStageArtModal(sess)}
+        ${renderGachaBanModal(sess)}
         ${renderSwipeStartModal(sess)}
         ${renderSwipeRejectModal(sess)}
         ${renderSacrificeConfirmModal()}

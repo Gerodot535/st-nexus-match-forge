@@ -2,6 +2,26 @@
 
 All notable changes to **NexusMatch Forge** are documented in this file.
 
+## [2.0.0-beta.2] - Gacha Stop-Tags Unification, Two-Stage Altar/Ascension, XML Templates & Custom Music Player (2026-12-08)
+
+### Gacha Banner Stop-Tags Fix & Strict Mode Isolation (`69/69` Audit Suite)
+- **Unified Gacha Banner Hard Bans (Zero Lost Stop-Tags):** Fixed a split-storage bug in Gacha where tags blocked after unpacking a pull (`gacha.dislikedTags` / `dislikedNotes`) stayed locked inside the post-pull Stop-Tags modal while leaving the visible **Banner Hard Bans** textarea (`gacha.wishPrefs.hardBans`) empty (especially after clearing wishes, entering comma-separated lists, or blocking >48-character phrases/archetypes).
+- **Automatic Rescue of Existing Gacha Stop-Tags (`consolidateLegacyGachaBans`):** Any previously marked Gacha stop-tags (40+ items) stored in `gacha.dislikedTags` / `dislikedNotes` are now automatically folded intact into the visible **Banner Hard Bans** field with zero truncation and passed to both Gacha Summons and Gacha V2 / Altar / Ascension / Blitz prompts (`collectUnifiedGachaBansList`).
+- **100% Swipe <-> Gacha Isolation Verified:** Gacha stop-tags live exclusively inside `sess.gacha.wishPrefs.hardBans` while Swipe stop-tags live exclusively inside `sess.intake.hardBans` — zero cross-contamination between modes, backed by dedicated regression test #69.
+- **Full Scrollable Ban Chips & Android Tap Guard:** Removed the 18-chip display cap in the Gacha Stop-Tags modal (and 16-chip cap in Swipes) in favor of a live counter `(N)` and smooth touch scroll, routed the modal's **Gacha Prefs** button directly to the open Banner Wishes drawer, and added Android virtual-keyboard blur protection on Gacha ban chips.
+
+### Cumulative Feature Updates Since `2.0.0-beta.1` (Dec 2 – Dec 7, 2026)
+- **Gacha v2 Overhaul, Anti-Spoiler Unpacking & Two-Stage Altar / Ascension:**
+  - Removed hidden poetic/dramatic prompt anchors in Gacha; added an isolated JSON Schema Divergence & Multi-Drop Contrast engine (leaving Preset mode 100% untouched) and compact 2–6 word archetype enforcement (`compactArchetypeField`).
+  - Added neutral session pull history (last 3–10 summoned cards without like/dislike bias), Player & Character Age inputs in the Gacha Questionnaire with an internal `< 18` lock under `NSFW 18+`, and anti-spoiler sealed reveal commit (`sealedRevealPending`: cards enter Collection strictly after tapping the sealed card back).
+  - Upgraded **Soul Alchemy Altar** and **Star Ascension (`+1★`)** to a **Two-Stage Flow**: Stage 1 generates a pure same-moment upgrade (zero timeskips, enriched attire & visual details) -> Stage 2 lets you review and edit the appearance & English `image_prompt` before rendering art (with old-portrait reference off by default for fresh visual freedom).
+- **Compact XML (`xml_sheet`), Deep XML (`xml_deep`) & Pre-Build V2 Window:**
+  - Added **Compact XML** and **Deep XML** card templates alongside flexible section/tag adaptation rules, human-only recommended word-count hints (including automatic `[[NMF_TPL_WORDS]]` estimation on template import without leaking the hint back into AI synthesis prompts), and an optional bug-free **Pre-Build V2 Modal** to switch format, word budget, or structural wishes right before building a card.
+- **Themed Custom Audio Player & Playback-Safe Translation:**
+  - Replaced native browser audio bars across Music Lab and Collection -> Music Vault with a themed custom audio player featuring touch rail scrubbing, animated equalizer, auto-pause of neighbor tracks, collapsed-by-default vibe spoilers, English-first music vibe extraction, and an inline **Translate / Copy (0 tokens)** menu that updates DOM live without interrupting playing audio across `renderWindow()`.
+- **Dual-Tab "Photo in 1st Message" Generator & File Picker:**
+  - Upgraded **Photo in 1st Msg** in the Editor with two tabs: **Generate New Scene Art** directly from `first_mes` via `SillyImages` / Native SD (*Character in Scene* with optional card-portrait face reference or *Location Only*, plus custom scene note and top/bottom placement) and **Ready File from Disk (0 tokens)**.
+
 ## [2.0.0-beta.1] - Public Beta v2: Modular Core, Music Vault, Infinite Swipes & Ascension (2026-12-01)
 
 ### Major Architecture Refactoring & Feature Wave (`66/66` Audit Suite)
