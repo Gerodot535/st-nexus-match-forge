@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxgpepup';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxgpepup';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxgpepup';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -32,12 +32,12 @@ import {
     listConceptSelectableCandidates,
     checkIntakeNsfwAgeViolation,
     checkGachaNsfwMinorAgeGuard,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxgpepup';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxgpepup';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -45,7 +45,7 @@ import {
     enforceEmergencyInlineBudget,
     migrateInlineSessionMediaToVault,
     listCardBackups,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxgpepup';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 
@@ -508,6 +508,22 @@ export function saveSettings() {
     const cfg = getSettings();
     stripResidualInlineImagesSync(cfg);
     if (typeof ctx.saveSettingsDebounced === 'function') {
+        ctx.saveSettingsDebounced();
+    }
+}
+
+export function saveSettingsImmediate() {
+    if (pendingInputSaveTimer) {
+        clearTimeout(pendingInputSaveTimer);
+        pendingInputSaveTimer = null;
+    }
+    const ctx = getTavernContext();
+    if (!ctx || !isTavernSettingsLoaded(ctx)) return;
+    const cfg = getSettings();
+    stripResidualInlineImagesSync(cfg);
+    if (typeof ctx.saveSettings === 'function') {
+        ctx.saveSettings();
+    } else if (typeof ctx.saveSettingsDebounced === 'function') {
         ctx.saveSettingsDebounced();
     }
 }

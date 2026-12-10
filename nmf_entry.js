@@ -1,29 +1,32 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './modules/nmf_themes_and_icons.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './modules/nmf_themes_and_icons.js?v=1.0.0-beta.2-mxgpepup';
 import {
     isEn,
     tx,
     getThemeDisplay,
     applyEnglishDomTranslation,
-} from './modules/nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './modules/nmf_i18n.js?v=1.0.0-beta.2-mxgpepup';
 import {
+    ensureLiveSillyImagesBridge,
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     isWideCardAspect,
     getTavernContext,
     lastGenerationReasoning,
-} from './modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+    onLiveSillyImagesBridgeReady,
+} from './modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxgpepup';
 import {
     hydrateSessionsMedia,
     waitForActiveMediaMigration,
-} from './modules/nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './modules/nmf_media_vault.js?v=1.0.0-beta.2-mxgpepup';
 import {
     state,
     esc,
     getSettings,
     saveSettings,
+    saveSettingsImmediate,
     getActiveSession,
     refreshRosterData,
     refreshBackupsList,
@@ -36,7 +39,7 @@ import {
     syncAllAutoGrowTextareas,
     openForgeDialog,
     closeForgeDialog,
-} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mxgpepup';
 import {
     renderArtStudioTab,
     renderSessionsSheetModal,
@@ -48,7 +51,7 @@ import {
     renderRequestInspectorModal,
     renderLoadingOverlay,
     renderBackgroundBusyStrip,
-} from './modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mxgpepup';
 import {
     renderGachaPrefsSheetModal,
     renderCandidateDossierModal,
@@ -60,7 +63,7 @@ import {
     renderSwipeRejectModal,
     renderGachaBanModal,
     renderAltarTwoStageArtModal,
-} from './modules/nmf_view_swipes_and_gacha.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './modules/nmf_view_swipes_and_gacha.js?v=1.0.0-beta.2-mxgpepup';
 import {
     attachCropperDragGestures,
     renderArtCropperModal,
@@ -78,17 +81,17 @@ import {
     renderPhotoLabTab,
     renderConceptLabTab,
     renderMusicLabTab,
-} from './modules/nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './modules/nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxgpepup';
 import {
     ensureLiveGachaCooldownTicker,
     maybeAutoTriggerCurrentCardArt,
     attachSwipeCardGestures,
     finalizeSwipeRejectModal,
     cancelPreBuildCardModal,
-} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mxgpepup';
 import {
     bindWindowDelegation,
-} from './modules/nmf_window_inputs.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './modules/nmf_window_inputs.js?v=1.0.0-beta.2-mxgpepup';
 
 export {
     REVEAL_ASSET_URLS,
@@ -101,11 +104,11 @@ export {
     closeForgeDialog,
     buildProceduralCoverDataUrl,
     renderWindow,
-} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './modules/nmf_core_state.js?v=1.0.0-beta.2-mxgpepup';
 export {
     requestCancelBusyTask,
     withBusy,
-} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mxgpepup';
 
 function ensureDialogMounted() {
     ensureStylesMounted();
@@ -135,6 +138,17 @@ function ensureDialogMounted() {
         });
         document.body.appendChild(dlg);
         bindWindowDelegation(dlg.querySelector('#nmf-window'));
+        if (typeof window !== 'undefined' && !window.__nmfBackgroundFlushBound) {
+            window.__nmfBackgroundFlushBound = true;
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'hidden') {
+                    saveSettingsImmediate();
+                }
+            });
+            window.addEventListener('pagehide', () => {
+                saveSettingsImmediate();
+            });
+        }
     }
     return dlg;
 }
@@ -647,6 +661,12 @@ let nmfLorebookListenerBound = false;
 export function initNexusMatchForge() {
     if (typeof document === 'undefined') return;
     ensureStylesMounted();
+    void ensureLiveSillyImagesBridge();
+    onLiveSillyImagesBridgeReady(() => {
+        if (document.getElementById('nmf-dialog')?.open) {
+            renderWindow();
+        }
+    });
     if (!nmfLorebookListenerBound && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         nmfLorebookListenerBound = true;
         window.addEventListener('nmf:lorebook-forged', (ev) => {

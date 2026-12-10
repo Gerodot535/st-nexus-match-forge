@@ -2,10 +2,10 @@ import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxgpepup';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxgpepup';
 import {
     MAX_LIKED_CANDIDATES,
     MAX_PASSED_CANDIDATES,
@@ -23,7 +23,8 @@ import {
     resolveConceptSeedCandidate,
     buildConceptInspirationBlock,
     createDefaultConceptLabState,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
+    normalizeAttachedMusicVibe,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxgpepup';
 import {
     createCardStateFromGeneratedDraft,
     computeCardDiff,
@@ -34,18 +35,19 @@ import {
     detectImageExtensions,
     generateCharacterPortrait,
     runLlmGeneration,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxgpepup';
 import {
     resolveEntityAvatarUrl,
     loadMediaDataUrl,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxgpepup';
 import {
     state,
     getSettings,
     isForgeDialogVisible,
     saveSettings,
+    saveSettingsImmediate,
     syncSessionActiveSlot,
     assignCardIntoSessionSlot,
     getActiveSession,
@@ -64,10 +66,10 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxgpepup';
 import {
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxgpepup';
 
 let nextBusyRunId = 1;
 
@@ -685,23 +687,32 @@ export async function triggerTinderBatchGeneration(sess, cfg) {
         });
         const cands = parseTinderPreviewResponse(raw, sess.intake.playerNameMode || 'macro');
         if (!cands.length) throw new Error('Модель вернула пустую ленту. Попробуйте ещё раз.');
-        if (cfg.autoArtWithCards && cfg.imageSource !== 'off' && detectImageExtensions().hasAny) {
-            for (let i = 0; i < cands.length; i += 1) {
-                if (signal.aborted) throw new Error('Cancelled');
-                await generateImmediateArtForEntity(cands[i], {
-                    sess,
-                    cfg,
-                    signal,
-                    isGacha: false,
-                    index: i,
-                    total: cands.length,
-                });
-            }
-        }
-        if (signal.aborted) throw new Error('Cancelled');
+        // Checkpoint #0 IMMEDIATELY after text generation so mobile tab reload NEVER discards already-generated batch cards!
         sess.tinder.queue.push(...cands);
         addedCount = cands.length;
-        saveSettings();
+        saveSettingsImmediate();
+
+        if (cfg.autoArtWithCards && cfg.imageSource !== 'off' && detectImageExtensions().hasAny) {
+            for (let i = 0; i < cands.length; i += 1) {
+                if (signal.aborted) break;
+                try {
+                    await generateImmediateArtForEntity(cands[i], {
+                        sess,
+                        cfg,
+                        signal,
+                        isGacha: false,
+                        index: i,
+                        total: cands.length,
+                    });
+                    // Flush each completed card artwork immediately to disk!
+                    saveSettingsImmediate();
+                } catch (artStepErr) {
+                    if (signal.aborted) break;
+                    throw artStepErr;
+                }
+            }
+        }
+        saveSettingsImmediate();
         if (!isForgeDialogVisible() || state.busyMinimized || state.activeTab !== 'swipe' || state.discoverSubMode === 'gacha') {
             state.pendingMatchReveal = { sessionId: sess.id, count: addedCount };
         } else {
@@ -1222,6 +1233,7 @@ export async function expandCandidateIntoFullCard(sess, cand, transportMode, slo
                 ? candMediaUrl
                 : '';
 
+            const allowPinnedForExpand = Boolean(isConceptOrigin || isPhotoOrigin);
             const req = buildFullCardRequest(sess, brief, transportMode, {
                 modeContext: effectiveModeCtx,
                 useIntake: effectiveUseIntake,
@@ -1231,6 +1243,7 @@ export async function expandCandidateIntoFullCard(sess, cand, transportMode, slo
                 isolatedOriginType: isolatedOrig,
                 preBuildWishes: extraWishes,
                 explicitCardFormat: chosenFormatId,
+                allowSessionPinnedMusic: allowPinnedForExpand,
             });
             const raw = await runLlmGeneration({
                 ...req,
@@ -1253,6 +1266,9 @@ export async function expandCandidateIntoFullCard(sess, cand, transportMode, slo
                 fallbackImagePrompt: inheritedImgPrompt,
             });
             if (candId) built.sourceEntityId = candId;
+            const effectiveBuiltMusic = normalizeAttachedMusicVibe(cand?.musicVibe)
+                || (allowPinnedForExpand ? normalizeAttachedMusicVibe(sess?.pinnedMusicVibe) : null);
+            if (effectiveBuiltMusic) built.musicVibe = effectiveBuiltMusic;
             if (candMediaUrl) {
                 await assignEntityMediaWithFallback(built, candMediaUrl, '');
                 built.avatarDirty = true;

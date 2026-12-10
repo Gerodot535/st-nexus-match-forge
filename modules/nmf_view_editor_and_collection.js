@@ -1,12 +1,12 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxgpepup';
 import {
     getUiLang,
     isEn,
     tx,
     localizeOptionLabel,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxgpepup';
 import {
     CARD_SLOT_DEFS,
     CARD_FORMAT_HUMAN_GUIDES,
@@ -28,19 +28,19 @@ import {
     resolveBlitzEffectiveSourceMode,
     resolveBlitzSeedCandidate,
     CARD_REFINEMENT_SCOPES,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxgpepup';
 import {
     getSupportedAspectRatiosForImageConfig,
     parseAspectRatioNumber,
     detectPocketCodex,
     detectImageExtensions,
     computeLosslessCropGeometry,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxgpepup';
 import {
     resolveEntityAvatarUrl,
     resolveOriginalEntityMediaUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxgpepup';
 import {
     renderTemplateManagerWidgetHtml,
     renderPhotoLabTabHtml,
@@ -49,7 +49,7 @@ import {
     renderMusicVaultCollectionHtml,
     renderConceptCollectionViewHtml,
     renderPhotoCollectionViewHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mxgpepup';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -78,10 +78,10 @@ import {
     renderWindow,
     renderFsExpandBtnHtml,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxgpepup';
 import {
     isSessionStoryQuestionnaireFilled,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxgpepup';
 
 export async function openArtCropperForTarget(sess, targetKind, pool = '', idx = 0) {
     const cfg = getSettings();
@@ -661,15 +661,30 @@ export function renderGachaCollectionView(sess) {
 
                         <div class="nmf-toggle-line" data-act="toggle-gacha-ascend-ai">
                             <div class="nmf-toggle-copy">
-                                <strong>${esc(tx('Чистое улучшение карты с ИИ (2 этапа: промпт -> фото)', 'Clean AI Tier Upgrade (2 Stages: Prompt -> Photo)'))}</strong>
+                                <strong>${esc(tx('Чистое улучшение карты с ИИ', 'Clean AI Tier Upgrade'))}</strong>
                                 <small>${esc(gc.ascendWithAi !== false
-                                    ? tx('Этап 1: ИИ делает карту и образ богаче под новую звезду (без «спустя время»). Этап 2: вы проверяете внешность/промпт и создаёте фото', 'Stage 1: AI upgrades card & outfit details right here and now (no timeskip). Stage 2: review/edit visual prompt & render photo')
+                                    ? tx('ИИ сразу обогащает описание, костюм и образ карты под новую звезду (без «спустя время»)', 'AI enriches card description, outfit & visual presence right here and now (zero timeskip)')
                                     : tx('Режим экономии (0 токенов): мгновенно поднимает звезду за жертвы без переписывания текста', 'Quota-saver (0 tokens): upgrades star rank immediately without rewriting text'))}</small>
                             </div>
                             <div class="nmf-switch ${gc.ascendWithAi !== false ? 'nmf-on' : ''}"></div>
                         </div>
 
                         ${gc.ascendWithAi !== false ? `
+                        ${canArt ? `
+                        <div class="nmf-toggle-line" data-act="toggle-gacha-ascend-art">
+                            <div class="nmf-toggle-copy">
+                                <strong>${esc(tx('Сразу нарисовать новый арт', 'Automatically Render New Art'))}</strong>
+                                <small>${esc(tx('Сразу выдать готовую возвышенную карту с новой обложкой в 1 нажатие без лишних окон', 'Deliver the upgraded card with its brand-new cover in one tap with zero extra popups'))}</small>
+                            </div>
+                            <div class="nmf-switch ${gc.ascendUpdateArt !== false ? 'nmf-on' : ''}"></div>
+                        </div>
+                        <div class="nmf-toggle-line" data-act="toggle-gacha-altar-review-modal">
+                            <div class="nmf-toggle-copy">
+                                <strong>${esc(tx('Ручная правка промпта перед фото (по желанию)', 'Review Visual Prompt Before Art (Optional)'))}</strong>
+                                <small>${esc(tx('Выключено по умолчанию — включите, только если хотите сами править английский промпт до рендера', 'Off by default — turn on only if you want to manually edit the English visual prompt first'))}</small>
+                            </div>
+                            <div class="nmf-switch ${gc.altarReviewPromptModal ? 'nmf-on' : ''}"></div>
+                        </div>` : ''}
                         ${renderExpandableTextareaHtml({
                             dataAttr: 'data-gacha="ascendHint"',
                             value: gc.ascendHint || '',

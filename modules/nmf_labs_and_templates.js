@@ -3,8 +3,8 @@
 // Strictly zero emojis in code/UI/prompts, zero pill radius, explicit SVG dimensions.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxdsjk2a';
-import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
+import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxgpepup';
+import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mxgpepup';
 import {
     CARD_FORMAT_HUMAN_GUIDES,
     CONCEPT_SERIES_COUNT_OPTIONS,
@@ -19,13 +19,13 @@ import {
     isWorldOrRpgMode,
     listMusicSelectableTargets,
     resolveMusicSelectableTarget,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
-import { resolveEntityDisplayUrl, resolveAudioPlayableUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxgpepup';
+import { resolveEntityDisplayUrl, resolveAudioPlayableUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mxgpepup';
 import {
     detectImageExtensions,
     listImageExtensionBuckets,
     getSupportedAspectRatiosForImageConfig,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxgpepup';
 
 function renderLabHelpBtn(cfg, esc, key) {
     if (cfg && cfg.showHelpButtons === false) return '';

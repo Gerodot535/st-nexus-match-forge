@@ -1,13 +1,13 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxgpepup';
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
     PRESET_SESSION_TEMPLATES,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxgpepup';
 import {
     getUiLang,
     isEn,
@@ -18,7 +18,7 @@ import {
     localizeGenreTag,
     localizeOptionLabel,
     HELP_TOPICS_EN,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxgpepup';
 import {
     STORY_DYNAMIC_OPTIONS,
     getEffectiveGreetingStylePrompt,
@@ -52,7 +52,7 @@ import {
     createDefaultSession,
     resolveCardFormat,
     getDefaultAntiSlopPreset,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxgpepup';
 import {
     getSupportedAspectRatiosForImageConfig,
     getRandomAspectPoolForSupported,
@@ -65,14 +65,14 @@ import {
     resolveAutoImageSourceSummary,
     getTavernContext,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxgpepup';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxgpepup';
 import {
     renderTemplateManagerWidgetHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mxgpepup';
 import {
     state,
     esc,
@@ -88,7 +88,7 @@ import {
     renderStudioRoomBar,
     HELP_TOPICS,
     helpBtn,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxgpepup';
 
 export function humanizeImageSourceLabel(autoSummary) {
     if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');
@@ -189,7 +189,6 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
     const cleanAutoLabel = humanizeImageSourceLabel(autoSummary);
     const hasGen = cfg.imageSource !== 'off' && imgCaps.hasAny;
     const modelRefInfo = getActiveImageModelReferenceInfo(cfg.imageSource, cfg.imageProfileId);
-    const maxSelectableRefs = modelRefInfo.supportsImageRefs ? Math.max(1, modelRefInfo.maxRefs) : 4;
     const refCatalog = (!isUsingStSd && activeBucket && activeBucket.enabled)
         ? listSillyImagesReferenceCatalog(cfg.imageSource, { includeDisabled: true })
         : [];
@@ -197,7 +196,7 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
     const rawPickedUids = Array.isArray(cfg.imagePickedRefUids) && cfg.imagePickedRefUids.length > 0
         ? cfg.imagePickedRefUids
         : (cfg.imagePickedRefUid ? [cfg.imagePickedRefUid] : []);
-    const pickedRefUids = [...new Set(rawPickedUids.map((u) => String(u || '').trim()).filter((u) => u && validCatalogUidSet.has(u)))].slice(0, maxSelectableRefs);
+    const pickedRefUids = [...new Set(rawPickedUids.map((u) => String(u || '').trim()).filter((u) => u && validCatalogUidSet.has(u)))];
     const activeAlwaysRefs = refCatalog.filter((r) => r.kind === 'lorebook' && r.bookEnabled && r.matchMode === 'always');
     const enabledKeywordRefsCount = refCatalog.filter((r) => r.kind === 'lorebook' && r.bookEnabled && r.matchMode !== 'always').length;
     const customRefUrl = safeImgSrc(resolveEntityDisplayUrl(sess.artRefCustom));
@@ -347,7 +346,7 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
                 <span>${esc(tx('3. Фото-референсы внешности (по желанию)', '3. Appearance References (Optional)'))}</span>
                 <span style="font-size:11px;font-weight:500;color:var(--nmf-text-muted)">
                     ${esc(modelRefInfo.supportsImageRefs
-                        ? tx(`до ${modelRefInfo.maxRefs} фото`, `up to ${modelRefInfo.maxRefs} photos`)
+                        ? tx('лимит по SillyImages', 'managed by SillyImages')
                         : tx('текстовый режим', 'text description'))}
                 </span>
             </div>
@@ -369,7 +368,7 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
                 </div>
                 ${activeAlwaysRefs.length > 0 ? `
                 <div class="nmf-ref-gallery-grid">
-                    ${activeAlwaysRefs.slice(0, maxSelectableRefs).map((r) => {
+                    ${activeAlwaysRefs.map((r) => {
                         const thumb = safeRefThumbSrc(r.imagePath);
                         return `
                         <div class="nmf-ref-card nmf-selected" style="cursor:default">
@@ -390,10 +389,10 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
             <div class="nmf-panel-sub" style="display:flex;flex-direction:column;gap:7px">
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
                     <span style="font-size:12px;font-weight:700;color:var(--nmf-accent)">
-                        ${esc(tx(`Выбрано: ${pickedRefUids.length} из ${maxSelectableRefs}`, `Selected: ${pickedRefUids.length} of ${maxSelectableRefs}`))}
+                        ${esc(tx(`Выбрано: ${pickedRefUids.length} из ${refCatalog.length}`, `Selected: ${pickedRefUids.length} of ${refCatalog.length}`))}
                     </span>
                     <div style="display:inline-flex;gap:4px;flex-wrap:wrap">
-                        ${activeAlwaysRefs.length > 0 ? `<button type="button" class="nmf-chip" data-act="pick-all-always-refs">${esc(tx(`Взять «Всегда» (${Math.min(activeAlwaysRefs.length, maxSelectableRefs)})`, `Use "Always" (${Math.min(activeAlwaysRefs.length, maxSelectableRefs)})`))}</button>` : ''}
+                        ${activeAlwaysRefs.length > 0 ? `<button type="button" class="nmf-chip" data-act="pick-all-always-refs">${esc(tx(`Взять «Всегда» (${activeAlwaysRefs.length})`, `Use "Always" (${activeAlwaysRefs.length})`))}</button>` : ''}
                         ${pickedRefUids.length > 0 ? `<button type="button" class="nmf-chip" data-act="clear-picked-silly-refs">${esc(tx('Сбросить', 'Clear'))}</button>` : ''}
                     </div>
                 </div>
@@ -407,7 +406,7 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
                         const selOrder = isSel ? pickedRefUids.indexOf(r.uid) + 1 : 0;
                         const thumb = safeRefThumbSrc(r.imagePath);
                         return `
-                        <button type="button" class="nmf-ref-card ${isSel ? 'nmf-selected' : ''}" data-act="toggle-pick-silly-ref" data-uid="${esc(r.uid)}" data-max="${maxSelectableRefs}">
+                        <button type="button" class="nmf-ref-card ${isSel ? 'nmf-selected' : ''}" data-act="toggle-pick-silly-ref" data-uid="${esc(r.uid)}">
                             <div class="nmf-ref-thumb">
                                 ${thumb ? `<img src="${esc(thumb)}" alt="Ref"/>` : NMF_ICONS.refFrame}
                             </div>

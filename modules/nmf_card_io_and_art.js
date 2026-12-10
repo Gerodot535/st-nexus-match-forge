@@ -51,7 +51,7 @@ export {
     urlToDataUrl,
     verifyPostSaveIntegrity,
     verifyRestoredCardExactMatch,
-} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mxgpepup';
 
 export {
     CONCEPT_SHEET_REF_INSTRUCTION,
@@ -62,13 +62,16 @@ export {
     SILLYIMAGES_DEFAULT_ENDPOINTS,
     SILLYIMAGES_DEFAULT_REF_INSTRUCTION,
     SUPPORTED_SILLYIMAGES_PROVIDERS,
+    __setLiveSillyImagesBridgeForTests,
     classifySillyImagesGeminiModel,
     classifySillyImagesOpenAIModel,
     classifySillyImagesOpenRouterModel,
     detectImageExtensions,
     detectNativeStSd,
+    ensureLiveSillyImagesBridge,
     generateCharacterPortrait,
     getActiveImageModelReferenceInfo,
+    getLiveSillyImagesBridge,
     getModelMaxReferenceImages,
     getSillyImagesGeminiCaps,
     getSillyImagesOpenRouterCaps,
@@ -80,16 +83,17 @@ export {
     mapAspectAndSizeForOpenAIModel,
     matchSillyImagesReferencesByText,
     normalizeProviderEndpoint,
+    onLiveSillyImagesBridgeReady,
     resolveAutoImageSourceSummary,
     resolveInheritedProfileAspectInfo,
     resolveIsolatedImageConfig,
     validateResolvedImageConfig,
-} from './nmf_art_engine.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_art_engine.js?v=1.0.0-beta.2-mxgpepup';
 
 export {
     buildPresetAlignedMessages,
     lastGenerationReasoning,
     runLlmGeneration,
     stripActiveChatMacrosFromPresetBlock,
-} from './nmf_llm_runner.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_llm_runner.js?v=1.0.0-beta.2-mxgpepup';
 

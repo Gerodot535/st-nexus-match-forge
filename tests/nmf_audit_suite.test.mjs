@@ -46,7 +46,7 @@ import {
     parseBlitzQuestionsResponse,
     buildAuReworkQuestionsRequest,
     buildReworkCardRequest,
-} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
+} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxgpepup';
 
 import {
     setTestTavernContext,
@@ -80,7 +80,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxgpepup';
 
 import {
     saveMediaDataUrl,
@@ -95,7 +95,7 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     clearMemoryVaultForTests,
-} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
+} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mxgpepup';
 
 import {
     REVEAL_ASSET_URLS,
@@ -5251,4 +5251,225 @@ test('Gacha 40+ Stop-Tags Unified Sync & Strict Zero-Cross-Contamination Isolati
     assert.ok(swipeReq.user.includes('SWIPE_ONLY_BAN_ANCHOR'));
     assert.ok(swipeReq.user.includes('SWIPE_ONLY_TAG_ANCHOR'));
     assert.equal(swipeReq.user.includes('гача_стоп_тег_1'), false);
+});
+
+test('December Prompt Routing Matrix: Music Pin Boundaries, Ascension Gacha Bans, AU Music/Isolation, Editor Regen Music Persistence & Scene Art Macro Shield', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a');
+
+    const sess = tMod.createDefaultSession(1);
+    sess.intake.settingEra = 'STORY_SETTING_CYBERPUNK_CANARY';
+    sess.intake.hardBans = 'STORY_ONLY_BAN_CANARY';
+    sess.intake.greetingCustomRules = 'GREETING_CUSTOM_MARKUP_RULE_CANARY';
+    sess.gacha.wishPrefs.wishesNote = 'GACHA_SPACE_OPERA_CANARY';
+    sess.gacha.wishPrefs.hardBans = 'GACHA_BAN_CLOWN_CANARY, GACHA_BAN_GOATEE_CANARY';
+    sess.pinnedMusicVibe = {
+        id: 'm1',
+        title: 'Pinned Ballad',
+        text: 'PINNED_SESSION_MUSIC_SUBTEXT_CANARY',
+    };
+
+    // 1. Gacha Ascension (+1 star) receives Gacha Wish Prefs & Gacha Bans, NEVER Main Story Questionnaire, NEVER greetingCustomRules, NEVER pinnedMusicVibe
+    const ascReq = tMod.buildGachaStarAscensionRequest(
+        sess,
+        { name: 'Варгус, 34', stars: 3, archetype: 'Космо-инквизитор', pitch: 'Служит у трона.', appearance: 'Доспех.' },
+        4,
+        'prefill_user_msg',
+    );
+    assert.ok(ascReq.user.includes('GACHA_SPACE_OPERA_CANARY'), 'Ascension must receive Gacha wishes');
+    assert.ok(ascReq.user.includes('GACHA_BAN_CLOWN_CANARY'), 'Ascension must receive Gacha Banner stop-tags');
+    assert.equal(ascReq.user.includes('STORY_SETTING_CYBERPUNK_CANARY'), false, 'Ascension must NEVER leak Main Story setting');
+    assert.equal(ascReq.user.includes('STORY_ONLY_BAN_CANARY'), false, 'Ascension must NEVER leak Swipe bans');
+    assert.equal(ascReq.user.includes('GREETING_CUSTOM_MARKUP_RULE_CANARY'), false, 'Ascension must NEVER leak 1st-message custom markup');
+    assert.equal(ascReq.user.includes('PINNED_SESSION_MUSIC_SUBTEXT_CANARY'), false, 'Ascension must NEVER leak pinned session music');
+
+    // 2. Direct V2 Card build from Gacha/Swipe candidate (allowSessionPinnedMusic: false) blocks stray session pinned song while keeping hero-attached song
+    const gachaCandNoSong = { id: 'gc1', name: 'Кайрат', archetype: 'Пилот', pitch: 'Летит к звёздам.' };
+    const reqGachaV2 = tMod.buildFullCardRequest(sess, tMod.buildCleanBriefFromEntity(gachaCandNoSong), 'prefill_user_msg', {
+        modeContext: 'gacha',
+        useIntake: true,
+        allowSessionPinnedMusic: false,
+    });
+    assert.equal(reqGachaV2.user.includes('PINNED_SESSION_MUSIC_SUBTEXT_CANARY'), false, 'Stray session pinned song must NOT leak into Gacha candidate V2 build');
+    assert.ok(reqGachaV2.user.includes('GACHA_BAN_CLOWN_CANARY'), 'Gacha V2 build must receive Gacha bans');
+    assert.equal(reqGachaV2.user.includes('STORY_SETTING_CYBERPUNK_CANARY'), false, 'Gacha V2 build must NEVER leak Main Story setting');
+    assert.ok(reqGachaV2.user.includes('GREETING_CUSTOM_MARKUP_RULE_CANARY'), 'Final V2 build MUST receive greetingCustomRules for first_mes');
+
+    const gachaCandWithOwnSong = {
+        ...gachaCandNoSong,
+        musicVibe: { id: 'm2', title: 'Hero Own Theme', text: 'HERO_OWN_ATTACHED_SONG_CANARY' },
+    };
+    const reqGachaOwnSong = tMod.buildFullCardRequest(sess, tMod.buildCleanBriefFromEntity(gachaCandWithOwnSong), 'prefill_user_msg', {
+        modeContext: 'gacha',
+        useIntake: true,
+        allowSessionPinnedMusic: false,
+    });
+    assert.ok(reqGachaOwnSong.user.includes('HERO_OWN_ATTACHED_SONG_CANARY'), 'Hero own attached song MUST be sent');
+    assert.equal(reqGachaOwnSong.user.includes('PINNED_SESSION_MUSIC_SUBTEXT_CANARY'), false);
+
+    // 3. Full Card Regeneration in Editor preserves card's own musicVibe even after session pin is cleared, and blocks unrelated session pin
+    const musicBornCard = {
+        name: 'Селена',
+        description: 'Старый черновик',
+        first_mes: 'Привет',
+        musicVibe: { id: 'm3', title: 'Moon Sonata', text: 'CARD_PERSISTED_MUSIC_VIBE_CANARY' },
+    };
+    const regenWithOwnSong = tMod.buildFullCardRegenerateRequest(sess, musicBornCard, 'Сделай мрачнее', {
+        originKind: 'standalone',
+        useIntake: false,
+        mode: 'prefill_user_msg',
+    });
+    assert.ok(regenWithOwnSong.user.includes('CARD_PERSISTED_MUSIC_VIBE_CANARY'), 'Editor full regen must preserve card own musicVibe');
+    assert.equal(regenWithOwnSong.user.includes('PINNED_SESSION_MUSIC_SUBTEXT_CANARY'), false, 'Editor full regen must NOT inject unrelated session pinned song');
+
+    // 4. AU Rework (Without Story Questionnaire) stays 100% isolated from Main Story Questionnaire while receiving visible pinned/attached music
+    sess.rework.useIntake = false;
+    sess.rework.targetSettingEra = 'AU_VICTORIAN_LONDON_CANARY';
+    const auQuizReq = tMod.buildAuReworkQuestionsRequest(sess, { name: 'Артур', description: 'Рыцарь' }, -1, 'prefill_user_msg');
+    assert.ok(auQuizReq.user.includes('AU_VICTORIAN_LONDON_CANARY'));
+    assert.ok(auQuizReq.user.includes('PINNED_SESSION_MUSIC_SUBTEXT_CANARY'), 'AU screen shows pinned music banner so AU quiz must receive it');
+    assert.equal(auQuizReq.user.includes('STORY_SETTING_CYBERPUNK_CANARY'), false, 'Isolated AU quiz must NEVER leak Story Questionnaire');
+    assert.equal(auQuizReq.user.includes('GREETING_CUSTOM_MARKUP_RULE_CANARY'), false, 'AU quiz must NEVER leak 1st-message custom markup');
+
+    const auBuildReq = tMod.buildReworkCardRequest(sess, { name: 'Артур', description: 'Рыцарь' }, 'prefill_user_msg');
+    assert.ok(auBuildReq.user.includes('PINNED_SESSION_MUSIC_SUBTEXT_CANARY'), 'AU build must receive visible pinned/attached music');
+    assert.equal(auBuildReq.user.includes('STORY_SETTING_CYBERPUNK_CANARY'), false, 'Isolated AU build must NEVER leak Story Questionnaire');
+
+    // 5. Scene Illustration Prompt from 1st Message resolves {{char}} to edited card name and shields macros so Tavern active-chat bot never hijacks it
+    const sceneReq = tMod.buildSceneIllustPromptFromGreetingRequest({
+        greetingText: '{{char}} стоит у иллюминатора крейсера и смотрит на {{user}}.',
+        charName: 'Командор Вейн',
+        charAppearance: '{{char}} носит тёмный китель со шрамом на виске.',
+        subjectMode: 'character',
+        mode: 'prefill_user_msg',
+    });
+    assert.ok(sceneReq.user.includes('Командор Вейн стоит у иллюминатора'));
+    assert.equal(sceneReq.user.includes('{{char}}'), false, 'Raw {{char}} must never escape unshielded into Tavern chat macro substitution');
+    assert.equal(sceneReq.user.includes('{{user}}'), false, 'Raw {{user}} must never escape unshielded into Tavern chat macro substitution');
+});
+
+test('Live SillyImages Runtime Bridge: Direct delegation of reference limits, aspect ratios, provider validation, and generation across future SillyImages updates', async () => {
+    const aMod = await import('../modules/nmf_card_io_and_art.js?v=live_si_bridge_71');
+    const tinyPngB64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const tinyPngDataUrl = `data:image/png;base64,${tinyPngB64}`;
+    const liveGenerateCalls = [];
+
+    const mockProviders = {
+        gemini: {
+            id: 'gemini',
+            displayName: 'Gemini / nano-banana',
+            capabilities: { referencesMaxCount: 14, referencesFormat: 'base64' },
+            createRequest() { return this; },
+            validate(s) {
+                const errs = [];
+                if (!s.endpoint) errs.push('Endpoint missing');
+                if (!s.apiKey) errs.push('API key missing');
+                return errs;
+            },
+            supportsReferences() { return true; },
+            supportsNegativePrompt() { return false; },
+            async generate(req) {
+                liveGenerateCalls.push(req);
+                return tinyPngDataUrl;
+            },
+        },
+        future_cloud_v4: {
+            id: 'future_cloud_v4',
+            displayName: 'Future Cloud V4',
+            capabilities: { referencesMaxCount: 9, referencesFormat: 'dataUrl' },
+            createRequest() { return this; },
+            validate(s) { return s.apiKey ? [] : ['API key missing']; },
+            supportsReferences() { return true; },
+            supportsNegativePrompt() { return true; },
+            async generate(req) {
+                liveGenerateCalls.push(req);
+                return tinyPngDataUrl;
+            },
+        },
+    };
+
+    try {
+        aMod.__setLiveSillyImagesBridgeForTests({
+            basePath: '/scripts/extensions/third-party/sillyimages',
+            resolveActiveProvider: (s) => mockProviders[s.apiType],
+            getActiveProviderMaxReferences: (s) => {
+                if (s.apiType === 'gemini') return 14;
+                if (s.apiType === 'future_cloud_v4') return 9;
+                return 0;
+            },
+            classifyGeminiModel: () => 'future-gemini-image',
+            getGeminiCapabilities: () => ({
+                maxReferences: 14,
+                imageSizes: ['1K', '2K', '4K', '8K'],
+                aspectRatios: ['1:1', '2:3', '3:2', '3:4', '4:3', '4:5', '5:4', '9:16', '16:9', '21:9', '1:4', '4:1', '1:8', '8:1'],
+            }),
+        });
+
+        // 1. Official SillyImages update immediately unlocks 14 refs & 14 aspect ratios without touching NMF code
+        aMod.setTestTavernContext({
+            extensionSettings: {
+                inline_image_gen: {
+                    enabled: true,
+                    apiType: 'gemini',
+                    endpoint: 'https://proxy.example.com',
+                    apiKey: 'sk-live-key',
+                    model: 'gemini-future-banana-x',
+                    aspectRatio: '1:4',
+                    imageSize: '4K',
+                    styles: [{ id: 's1', name: 'Oil', value: 'classical oil painting' }],
+                    activeStyleId: 's1',
+                },
+            },
+        });
+
+        const refInfo = aMod.getActiveImageModelReferenceInfo('auto');
+        assert.equal(refInfo.supportsImageRefs, true);
+        assert.equal(refInfo.maxRefs, 14, 'Live SillyImages bridge must inherit exact maxReferences from SillyImages');
+
+        const aspectInfo = aMod.getSupportedAspectRatiosForImageConfig('auto');
+        assert.equal(aspectInfo.supportedIds.length, 14, 'Live SillyImages bridge must inherit all 14 aspect ratios from SillyImages');
+        assert.ok(aspectInfo.supportedIds.includes('1:4') && aspectInfo.supportedIds.includes('8:1'));
+        assert.equal(aspectInfo.inheritedSummaryRu, '1:4 · 4K');
+
+        // 2. Brand-new future provider added in SillyImages works out of the box (validation, 9 dataUrl refs, dedicated negative, zero style duplication)
+        aMod.setTestTavernContext({
+            extensionSettings: {
+                inline_image_gen: {
+                    enabled: true,
+                    apiType: 'future_cloud_v4',
+                    endpoint: 'https://future.example.com',
+                    apiKey: 'sk-future-key',
+                    model: 'future-art-xl',
+                    styles: [{ id: 's1', name: 'Ink', value: 'UNIQUE_STYLE_MARKER' }],
+                    activeStyleId: 's1',
+                },
+            },
+        });
+
+        const futureRefInfo = aMod.getActiveImageModelReferenceInfo('auto');
+        assert.equal(futureRefInfo.maxRefs, 9, 'Brand-new SillyImages provider must report its exact 9-ref limit');
+        assert.equal(aMod.detectImageExtensions().hasIig, true, 'Brand-new SillyImages provider must pass live validation');
+
+        const outUrl = await aMod.generateCharacterPortrait('silver knight on cliff', {
+            imageSource: 'auto',
+            aspectRatio: '2:3',
+            refMode: 'custom_photo',
+            customRefDataUrls: [tinyPngDataUrl],
+            customRefDesc: 'scar across left brow',
+            imageCustomNegative: 'blurry, watermark',
+        });
+        assert.equal(outUrl, tinyPngDataUrl);
+        assert.equal(liveGenerateCalls.length, 1, 'Generation must delegate directly to live SillyImages provider.generate()');
+        const call = liveGenerateCalls[0];
+        assert.equal(call.style, '', 'Style must not be passed twice into buildFinalGenerationPrompt');
+        assert.equal(call.settings.activeStyleId, '__nmf_handled__', 'Active style ID must be neutralized in isolated copy to prevent double style wrapping');
+        assert.equal(call.options.characterDescriptionPromptBlock, '', 'Active background Tavern chat bot descriptions must never leak into Forge generation');
+        assert.equal(call.options.aspectRatio, '2:3');
+        assert.equal(call.options.negativePrompt, 'blurry, watermark');
+        assert.equal(call.references.length, 1);
+        assert.equal(call.references[0].image, tinyPngDataUrl, 'dataUrl reference format requested by provider capabilities must be honored');
+        assert.equal(call.prompt.split('UNIQUE_STYLE_MARKER').length - 1, 1, 'Style marker must appear exactly once');
+    } finally {
+        aMod.__setLiveSillyImagesBridgeForTests(null);
+        aMod.setTestTavernContext(null);
+    }
 });

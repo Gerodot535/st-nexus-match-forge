@@ -3,10 +3,10 @@ import {
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
     splitCommaFieldItems,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxgpepup';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxgpepup';
 import {
     MAX_LIKED_CANDIDATES,
     setActiveBuiltinPromptOverrides,
@@ -49,7 +49,7 @@ import {
     parseMusicVibeTranslationResponse,
     buildSceneIllustPromptFromGreetingRequest,
     parseSceneIllustPromptResponse,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxgpepup';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -73,7 +73,7 @@ import {
     runLlmGeneration,
     uploadImageDataUrlToTavernDisk,
     buildSillyImagesPersistedImgTag,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxgpepup';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -81,9 +81,10 @@ import {
     deleteMediaById,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxgpepup';
 import {
     state,
+    getSettings,
     saveSettings,
     syncSessionActiveSlot,
     assignCardIntoSessionSlot,
@@ -98,11 +99,11 @@ import {
     resolveConceptVisionImageUrls,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxgpepup';
 import {
     syncLiveIntakeIndicatorsInDom,
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxgpepup';
 import {
     buildPortraitRefOptions,
     upsertConceptVaultEntry,
@@ -124,7 +125,7 @@ import {
     cancelPreBuildCardModal,
     executePreBuildCardModal,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxgpepup';
 
 export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'prebuild-cancel') {
@@ -1778,6 +1779,9 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                         fallbackImagePrompt: inheritedImgPrompt,
                     });
                     if (seedEntity?.id) built.sourceEntityId = String(seedEntity.id);
+                    const usedBlitzMusic = normalizeAttachedMusicVibe(seedEntity?.musicVibe)
+                        || normalizeAttachedMusicVibe(sess?.pinnedMusicVibe);
+                    if (usedBlitzMusic) built.musicVibe = usedBlitzMusic;
                     if (seedMediaUrl) {
                         await assignEntityMediaWithFallback(built, seedMediaUrl, '');
                         built.avatarDirty = true;
@@ -2069,7 +2073,10 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                         sess.intake.playerNameMode || 'macro',
                         { maxAltGreetings: sess.intake.altGreetingsCount },
                     );
-                    assignCardIntoSessionSlot(sess, 'architect', createCardStateFromGeneratedDraft(parsed));
+                    const directBuilt = createCardStateFromGeneratedDraft(parsed);
+                    const usedDirectMusic = normalizeAttachedMusicVibe(sess?.pinnedMusicVibe);
+                    if (usedDirectMusic) directBuilt.musicVibe = usedDirectMusic;
+                    assignCardIntoSessionSlot(sess, 'architect', directBuilt);
                     state.lastOverwriteAlert = null;
                     await pruneOrphanedMedia(liveCfg.sessions, [], liveCfg.savedVault || []);
                     state.activeTab = 'editor';
@@ -2181,6 +2188,8 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
             await withBusy(label, async (signal) => {
                 const { fullChar } = await fetchFullTavernCharacter(chosenAvatar, { signal });
                 const baseState = createCardStateFromTavernChar(fullChar);
+                const rosterHitQuiz = (state.rosterChars || []).find((rc) => rc?.avatar === chosenAvatar);
+                if (rosterHitQuiz?.musicVibe?.text) baseState.musicVibe = normalizeAttachedMusicVibe(rosterHitQuiz.musicVibe);
                 const req = buildAuReworkQuestionsRequest(sess, baseState, singleIdx, cfg.transportMode);
                 const raw = await runLlmGeneration({
                     ...req,
@@ -2270,6 +2279,8 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                     previewAvatarId = '';
                 }
 
+                const rosterHitAu = (state.rosterChars || []).find((rc) => rc?.avatar === chosenAvatar);
+                const attachedAuMusic = normalizeAttachedMusicVibe(rosterHitAu?.musicVibe);
                 const req = buildReworkCardRequest(sess, {
                     name: baseState.name,
                     description: baseState.description,
@@ -2279,6 +2290,7 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                     mes_example: baseState.mes_example,
                     system_prompt: baseState.system_prompt,
                     post_history_instructions: baseState.post_history_instructions,
+                    musicVibe: attachedAuMusic,
                 }, cfg.transportMode, {
                     safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
                     customFormats: cfg.customCardFormats,
@@ -2306,6 +2318,8 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                     inheritLorebook: Boolean(sess.rework.inheritLorebook),
                 });
                 if (rwNaturalRatio > 0) reBuilt.artNaturalRatio = rwNaturalRatio;
+                const effectiveAuMusic = attachedAuMusic || normalizeAttachedMusicVibe(sess?.pinnedMusicVibe);
+                if (effectiveAuMusic) reBuilt.musicVibe = effectiveAuMusic;
                 assignCardIntoSessionSlot(sess, 'architect', reBuilt);
                 state.lastOverwriteAlert = null;
                 await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);

@@ -10,7 +10,7 @@ import {
     sanitizeUrlForLog,
     fetchWithTimeout,
     urlToDataUrl,
-} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mxdsjk2a';
+} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mxgpepup';
 
 // ── SILLYIMAGES & PROVIDER ADAPTER (fixes NMF-007, NMF-008, NMF-009, NMF-016) ──
 
@@ -150,12 +150,172 @@ function resolveBucketModel(v) {
     return String(v.model ?? '').trim();
 }
 
+// ── LIVE SILLYIMAGES RUNTIME BRIDGE (direct ES-module link to installed 0xl0cal/sillyimages) ──
+
+let liveSillyImagesBridge = null;
+let liveSillyImagesBridgePromise = null;
+const liveSillyImagesReadyListeners = new Set();
+
+function isRealBrowserRuntime() {
+    return typeof window !== 'undefined'
+        && typeof document !== 'undefined'
+        && !(typeof process !== 'undefined' && process.versions?.node);
+}
+
+function discoverLiveSillyImagesBasePaths() {
+    const bases = new Set();
+    try {
+        if (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
+            for (const entry of performance.getEntriesByType('resource')) {
+                const name = String(entry?.name || '');
+                const m = name.match(/^(https?:\/\/[^?#]+?\/(?:sillyimages|SillyImages|inline-image-gen|inline_image_gen))\/(?:index\.js|style\.css|src\/[a-zA-Z0-9_.-]+\.js)(?:[?#]|$)/);
+                if (m?.[1]) bases.add(m[1]);
+            }
+        }
+    } catch {}
+    try {
+        if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+            for (const el of document.querySelectorAll('script[src], link[href]')) {
+                const raw = String(el.getAttribute('src') || el.getAttribute('href') || '');
+                const m = raw.match(/^(.*\/(?:sillyimages|SillyImages|inline-image-gen|inline_image_gen))\/(?:index\.js|style\.css)(?:[?#]|$)/);
+                if (m?.[1]) bases.add(m[1]);
+            }
+        }
+    } catch {}
+    bases.add('/scripts/extensions/third-party/sillyimages');
+    bases.add('/scripts/extensions/third-party/SillyImages');
+    return [...bases];
+}
+
+export function getLiveSillyImagesBridge() {
+    return liveSillyImagesBridge;
+}
+
+export function onLiveSillyImagesBridgeReady(listener) {
+    if (typeof listener !== 'function') return () => {};
+    liveSillyImagesReadyListeners.add(listener);
+    if (liveSillyImagesBridge) {
+        try { listener(liveSillyImagesBridge); } catch {}
+    }
+    return () => liveSillyImagesReadyListeners.delete(listener);
+}
+
+export function __setLiveSillyImagesBridgeForTests(mockBridge = null) {
+    liveSillyImagesBridge = mockBridge || null;
+    liveSillyImagesBridgePromise = null;
+}
+
+export async function ensureLiveSillyImagesBridge({ forceReload = false } = {}) {
+    if (!forceReload && liveSillyImagesBridge) return liveSillyImagesBridge;
+    if (!isRealBrowserRuntime()) return liveSillyImagesBridge;
+    if (!forceReload && liveSillyImagesBridgePromise) return await liveSillyImagesBridgePromise;
+
+    liveSillyImagesBridgePromise = (async () => {
+        for (const base of discoverLiveSillyImagesBasePaths()) {
+            try {
+                const providersMod = await import(`${base}/src/providers.js`);
+                if (!providersMod || typeof providersMod.resolveActiveProvider !== 'function') continue;
+                const [capsMod, settingsMod] = await Promise.all([
+                    import(`${base}/src/modelCapabilities.js`).catch(() => null),
+                    import(`${base}/src/settings.js`).catch(() => null),
+                ]);
+                const bridge = {
+                    basePath: base,
+                    resolveActiveProvider: providersMod.resolveActiveProvider,
+                    getActiveProviderMaxReferences: providersMod.getActiveProviderMaxReferences,
+                    getProviderById: providersMod.getProviderById,
+                    getAllProviders: providersMod.getAllProviders,
+                    validateSettings: providersMod.validateSettings,
+                    classifyGeminiModel: capsMod?.classifyGeminiModel || providersMod.classifyGeminiModel,
+                    getGeminiCapabilities: capsMod?.getGeminiCapabilities || providersMod.getGeminiCapabilities,
+                    classifyOpenRouterModel: capsMod?.classifyOpenRouterModel || providersMod.classifyOpenRouterModel,
+                    isGeminiOpenRouterModel: capsMod?.isGeminiOpenRouterModel,
+                    getOpenRouterCapabilities: capsMod?.getOpenRouterCapabilities || providersMod.getOpenRouterCapabilities,
+                    classifyOpenAIModel: capsMod?.classifyOpenAIModel,
+                    isGptImageFamily: capsMod?.isGptImageFamily,
+                    getOpenAIModelMaxReferences: capsMod?.getOpenAIModelMaxReferences,
+                    aspectRatioToSize: capsMod?.aspectRatioToSize,
+                    normalizeQualityForModel: capsMod?.normalizeQualityForModel,
+                    MAX_ADDITIONAL_REFERENCES: Number(settingsMod?.MAX_ADDITIONAL_REFERENCES) || 256,
+                    MAX_GENERATION_REFERENCE_IMAGES: Number(settingsMod?.MAX_GENERATION_REFERENCE_IMAGES) || 5,
+                };
+                const changed = !liveSillyImagesBridge || liveSillyImagesBridge.basePath !== bridge.basePath;
+                liveSillyImagesBridge = bridge;
+                if (changed) {
+                    for (const fn of liveSillyImagesReadyListeners) {
+                        try { fn(bridge); } catch {}
+                    }
+                }
+                return bridge;
+            } catch {
+                // Continue probing next candidate base path
+            }
+        }
+        return liveSillyImagesBridge;
+    })();
+
+    try {
+        return await liveSillyImagesBridgePromise;
+    } finally {
+        liveSillyImagesBridgePromise = null;
+    }
+}
+
+if (isRealBrowserRuntime()) {
+    void ensureLiveSillyImagesBridge();
+}
+
+function buildSillyImagesRuntimeSettings(imgCfg) {
+    if (!imgCfg || typeof imgCfg !== 'object') return {};
+    const apiType = String(imgCfg.apiType || '').toLowerCase().trim();
+    const rawResolvedModel = resolveBucketModel(imgCfg);
+    const cleanedModel = apiType === 'gemini'
+        ? rawResolvedModel.replace(/^models\//i, '')
+        : rawResolvedModel;
+    const rawEp = imgCfg.rawConfiguredEndpoint !== undefined
+        ? String(imgCfg.rawConfiguredEndpoint ?? '')
+        : String(imgCfg.endpoint ?? '');
+    return {
+        ...imgCfg,
+        apiType,
+        endpoint: rawEp,
+        model: cleanedModel,
+        naisteraModel: apiType === 'naistera'
+            ? (cleanedModel || String(imgCfg.naisteraModel || '').trim())
+            : String(imgCfg.naisteraModel || '').trim(),
+    };
+}
+
 export function getModelMaxReferenceImages(imgCfg) {
     if (!imgCfg || typeof imgCfg !== 'object') return 0;
     const apiType = String(imgCfg.apiType || '').toLowerCase().trim();
     const model = resolveBucketModel(imgCfg).toLowerCase();
     const endpoint = String(imgCfg.endpoint || '').toLowerCase();
 
+    if (apiType === 'pollinations' || endpoint.includes('pollinations.ai')) {
+        return 0;
+    }
+
+    // 1. Direct live delegation to installed SillyImages when loaded in SillyTavern
+    if (liveSillyImagesBridge && !(apiType === 'openai' && endpoint.includes('google-ai'))) {
+        const siSettings = buildSillyImagesRuntimeSettings(imgCfg);
+        const liveProvider = typeof liveSillyImagesBridge.resolveActiveProvider === 'function'
+            ? liveSillyImagesBridge.resolveActiveProvider(siSettings)
+            : null;
+        if (liveProvider) {
+            if (typeof liveProvider.supportsReferences === 'function' && liveProvider.supportsReferences(siSettings) === false) {
+                return 0;
+            }
+            if (typeof liveSillyImagesBridge.getActiveProviderMaxReferences === 'function') {
+                const liveMax = Number(liveSillyImagesBridge.getActiveProviderMaxReferences(siSettings));
+                if (Number.isFinite(liveMax) && liveMax >= 0) return liveMax;
+            }
+            const capMax = Number(liveProvider.capabilities?.referencesMaxCount);
+            if (Number.isFinite(capMax) && capMax >= 0) return capMax;
+        }
+    }
+
+    // 2. Offline / unit-test fallback when live SillyImages ES modules are not mounted
     const classifyGem = (m) => {
         if (m.includes('gemini-3.1-flash-image') || m.includes('nano-banana-2') || m.includes('nano banana 2')) return 14;
         if (m.includes('gemini-3-pro-image') || m.includes('nano-banana-pro') || m.includes('nano banana pro')) return 11;
@@ -259,11 +419,14 @@ const DALLE3_SIZE_MAP = Object.freeze({
     '16:9': '1792x1024',
 });
 
-// 1:1 parity with 0xl0cal/sillyimages v3.0.0-beta.1 src/modelCapabilities.js
+// Direct delegation to live 0xl0cal/sillyimages src/modelCapabilities.js when mounted, with offline fallback
 export function classifySillyImagesGeminiModel(modelId) {
     const id = String(modelId || '').toLowerCase().trim();
     if (!id) return 'unknown';
-    const clean = id.startsWith('google/') ? id.slice('google/'.length) : id;
+    const clean = id.replace(/^(?:google|models)\//, '');
+    if (typeof liveSillyImagesBridge?.classifyGeminiModel === 'function') {
+        return liveSillyImagesBridge.classifyGeminiModel(clean);
+    }
     if (clean.startsWith('gemini-3.1-flash-image') || clean.includes('nano-banana-2') || clean.includes('nano banana 2')) {
         return 'gemini-3.1-flash-image';
     }
@@ -277,6 +440,24 @@ export function classifySillyImagesGeminiModel(modelId) {
 }
 
 export function getSillyImagesGeminiCaps(modelId) {
+    const raw = String(modelId || '').trim();
+    const clean = raw.replace(/^(?:google|models)\//i, '');
+    if (typeof liveSillyImagesBridge?.getGeminiCapabilities === 'function') {
+        const liveCaps = liveSillyImagesBridge.getGeminiCapabilities(clean);
+        if (liveCaps && typeof liveCaps === 'object') {
+            const kind = typeof liveSillyImagesBridge.classifyGeminiModel === 'function'
+                ? liveSillyImagesBridge.classifyGeminiModel(clean)
+                : 'live';
+            return {
+                kind,
+                maxReferences: Number.isFinite(Number(liveCaps.maxReferences)) ? Number(liveCaps.maxReferences) : 5,
+                imageSizes: Array.isArray(liveCaps.imageSizes) ? [...liveCaps.imageSizes] : null,
+                aspectRatios: Array.isArray(liveCaps.aspectRatios) && liveCaps.aspectRatios.length > 0
+                    ? [...liveCaps.aspectRatios]
+                    : [...STANDARD_TEN_ASPECT_IDS],
+            };
+        }
+    }
     const kind = classifySillyImagesGeminiModel(modelId);
     if (kind === 'gemini-3.1-flash-image') {
         return { kind, maxReferences: 14, imageSizes: ['512', '1K', '2K', '4K'], aspectRatios: GEMINI_31_ASPECT_IDS };
@@ -293,6 +474,9 @@ export function getSillyImagesGeminiCaps(modelId) {
 export function classifySillyImagesOpenRouterModel(modelId) {
     const id = String(modelId || '').toLowerCase().trim();
     if (!id) return 'unknown';
+    if (typeof liveSillyImagesBridge?.classifyOpenRouterModel === 'function') {
+        return liveSillyImagesBridge.classifyOpenRouterModel(id);
+    }
     if (id.startsWith('google/') || id.includes('gemini-') || id.includes('nano-banana')) {
         const gemKind = classifySillyImagesGeminiModel(id);
         if (gemKind !== 'unknown') return gemKind;
@@ -303,6 +487,24 @@ export function classifySillyImagesOpenRouterModel(modelId) {
 }
 
 export function getSillyImagesOpenRouterCaps(modelId) {
+    if (typeof liveSillyImagesBridge?.getOpenRouterCapabilities === 'function') {
+        const liveCaps = liveSillyImagesBridge.getOpenRouterCapabilities(modelId);
+        if (liveCaps && typeof liveCaps === 'object') {
+            const kind = classifySillyImagesOpenRouterModel(modelId);
+            const isGeminiOpenRouter = typeof liveSillyImagesBridge.isGeminiOpenRouterModel === 'function'
+                ? Boolean(liveSillyImagesBridge.isGeminiOpenRouterModel(modelId))
+                : String(kind).startsWith('gemini-');
+            return {
+                kind,
+                isGeminiOpenRouter,
+                maxReferences: Number.isFinite(Number(liveCaps.maxReferences)) ? Number(liveCaps.maxReferences) : 5,
+                imageSizes: Array.isArray(liveCaps.imageSizes) ? [...liveCaps.imageSizes] : null,
+                aspectRatios: Array.isArray(liveCaps.aspectRatios) && liveCaps.aspectRatios.length > 0
+                    ? [...liveCaps.aspectRatios]
+                    : [...STANDARD_TEN_ASPECT_IDS],
+            };
+        }
+    }
     const kind = classifySillyImagesOpenRouterModel(modelId);
     if (kind === 'gemini-3.1-flash-image' || kind === 'gemini-3-pro-image' || kind === 'gemini-2.5-flash-image') {
         return { ...getSillyImagesGeminiCaps(kind), isGeminiOpenRouter: true };
@@ -317,6 +519,9 @@ export function getSillyImagesOpenRouterCaps(modelId) {
 }
 
 export function classifySillyImagesOpenAIModel(modelId) {
+    if (typeof liveSillyImagesBridge?.classifyOpenAIModel === 'function') {
+        return liveSillyImagesBridge.classifyOpenAIModel(modelId);
+    }
     const id = String(modelId || '').toLowerCase().trim();
     if (id.includes('gpt-image-1.5') || id.includes('gpt-image-1-5')) return 'gpt-image-1.5';
     if (id.includes('gpt-image-1-mini')) return 'gpt-image-1-mini';
@@ -329,6 +534,9 @@ export function classifySillyImagesOpenAIModel(modelId) {
 }
 
 export function isSillyImagesGptImageFamily(kind) {
+    if (typeof liveSillyImagesBridge?.isGptImageFamily === 'function') {
+        return Boolean(liveSillyImagesBridge.isGptImageFamily(kind));
+    }
     return kind === 'gpt-image-1.5' || kind === 'gpt-image-1-mini' || kind === 'gpt-image-1' || kind === 'gpt-image';
 }
 
@@ -606,19 +814,30 @@ export function getSupportedAspectRatiosForImageConfig(sourcePref = 'auto', requ
 
         const oaKind = classifySillyImagesOpenAIModel(model);
         if (isSillyImagesGptImageFamily(oaKind)) {
-            const ids = ['1:1', '2:3', '3:2'];
+            const dynamicSizeMap = { ...GPT_IMAGE_SIZE_MAP };
+            if (typeof liveSillyImagesBridge?.aspectRatioToSize === 'function') {
+                const knownSizes = new Set(Object.values(dynamicSizeMap));
+                for (const candAr of GEMINI_31_ASPECT_IDS) {
+                    const mappedSz = liveSillyImagesBridge.aspectRatioToSize(candAr, oaKind);
+                    if (mappedSz && !knownSizes.has(mappedSz)) {
+                        dynamicSizeMap[candAr] = mappedSz;
+                        knownSizes.add(mappedSz);
+                    }
+                }
+            }
+            const ids = Object.keys(dynamicSizeMap);
             return {
                 apiType,
                 model,
                 profileName,
                 supportedIds: ids,
-                options: buildAspectOptionList(ids, GPT_IMAGE_SIZE_MAP),
+                options: buildAspectOptionList(ids, dynamicSizeMap),
                 inheritedSummaryRu: inherited.summaryRu,
                 inheritedSummaryEn: inherited.summaryEn,
                 studioNativeLabelRu,
                 studioNativeLabelEn,
-                noteRu: `GPT Image (${model}): подключены 3 родных формата OpenAI — 1:1 (1024x1024), 2:3 (1024x1536 портрет) и 3:2 (1536x1024 альбом).`,
-                noteEn: `GPT Image (${model}): 3 native OpenAI formats — 1:1 (1024x1024), 2:3 (1024x1536 portrait), and 3:2 (1536x1024 landscape).`,
+                noteRu: `GPT Image (${model}): подключены ${ids.length} родных формата OpenAI — 1:1 (1024x1024), 2:3 (1024x1536 портрет) и 3:2 (1536x1024 альбом).`,
+                noteEn: `GPT Image (${model}): ${ids.length} native OpenAI formats — 1:1 (1024x1024), 2:3 (1024x1536 portrait), and 3:2 (1536x1024 landscape).`,
             };
         }
 
@@ -709,8 +928,15 @@ export function getSupportedAspectRatiosForImageConfig(sourcePref = 'auto', requ
             };
         }
 
-        // Electron Hub / Flux Kontext / Generic OpenAI-compatible image models
+        // Electron Hub / Flux Kontext / Generic OpenAI-compatible or newly added SillyImages provider
         const compatIds = [...STANDARD_TEN_ASPECT_IDS];
+        const liveProvDisplay = liveSillyImagesBridge?.resolveActiveProvider?.(buildSillyImagesRuntimeSettings(imgCfg))?.displayName || '';
+        const provLabelRu = apiType === 'electronhub'
+            ? 'Electron Hub'
+            : (liveProvDisplay || 'OpenAI-совместимый генератор');
+        const provLabelEn = apiType === 'electronhub'
+            ? 'Electron Hub'
+            : (liveProvDisplay || 'OpenAI-compatible');
         return {
             apiType,
             model,
@@ -721,8 +947,8 @@ export function getSupportedAspectRatiosForImageConfig(sourcePref = 'auto', requ
             inheritedSummaryEn: inherited.summaryEn,
             studioNativeLabelRu,
             studioNativeLabelEn,
-            noteRu: `${apiType === 'electronhub' ? 'Electron Hub' : 'OpenAI-совместимый генератор'} (${model || 'профиль'}): все 10 пропорций холста и наследование из SillyImages (${inherited.summaryRu}).`,
-            noteEn: `${apiType === 'electronhub' ? 'Electron Hub' : 'OpenAI-compatible'} (${model || 'profile'}): all 10 canvas ratios + SillyImages inheritance (${inherited.summaryEn}).`,
+            noteRu: `${provLabelRu} (${model || 'профиль'}): все 10 пропорций холста и наследование из SillyImages (${inherited.summaryRu}).`,
+            noteEn: `${provLabelEn} (${model || 'profile'}): all 10 canvas ratios + SillyImages inheritance (${inherited.summaryEn}).`,
         };
     } catch {
         return {
@@ -811,13 +1037,34 @@ export function validateResolvedImageConfig(imgCfg) {
         return { ready: true, reason: '' };
     }
 
-    if (!SUPPORTED_SILLYIMAGES_PROVIDERS.includes(apiType)) {
-        return { ready: false, reason: `Провайдер «${apiType || 'unknown'}» не поддерживается адаптером NexusMatch Forge.` };
-    }
-
     const endpoint = normalizeProviderEndpoint(apiType, imgCfg.rawConfiguredEndpoint ?? imgCfg.endpoint);
     const apiKey = String(imgCfg.apiKey || '').trim();
     const model = resolveBucketModel(imgCfg);
+
+    // Direct live validation via installed SillyImages provider registry (supports any newly added SillyImages provider or model)
+    if (liveSillyImagesBridge && !(apiType === 'openai' && /google-ai/i.test(endpoint))) {
+        const siSettings = buildSillyImagesRuntimeSettings(imgCfg);
+        const liveProvider = typeof liveSillyImagesBridge.resolveActiveProvider === 'function'
+            ? liveSillyImagesBridge.resolveActiveProvider(siSettings)
+            : null;
+        if (!liveProvider) {
+            return { ready: false, reason: `Провайдер «${apiType || 'unknown'}» не найден в установленной SillyImages.` };
+        }
+        const provErrors = typeof liveProvider.validate === 'function'
+            ? (liveProvider.validate(siSettings) || [])
+            : [];
+        if (Array.isArray(provErrors) && provErrors.length > 0) {
+            return { ready: false, reason: provErrors.join(', ') };
+        }
+        if (liveProvider.id !== 'naistera' && liveProvider.id !== 'a1111' && !model) {
+            return { ready: false, reason: 'В выбранном профиле не выбрана модель генерации изображений.' };
+        }
+        return { ready: true, reason: '' };
+    }
+
+    if (!SUPPORTED_SILLYIMAGES_PROVIDERS.includes(apiType)) {
+        return { ready: false, reason: `Провайдер «${apiType || 'unknown'}» не поддерживается адаптером NexusMatch Forge.` };
+    }
 
     if (apiType === 'a1111') {
         if (!endpoint) return { ready: false, reason: 'Не указан URL сервера A1111 / Forge.' };
@@ -1295,7 +1542,8 @@ function formatHttpProviderError(providerName, status, rawDetail = '') {
 }
 
 function isNonRetryableArtError(err) {
-    if (err?.code === 'ABORTED') return true;
+    if (err?.code === 'ABORTED' || String(err?.code || '').toLowerCase() === 'aborted') return true;
+    if (err && typeof err === 'object' && err.retryable === false) return true;
     const msg = String(err?.message || err || '');
     if (/остановлена|отменён|aborted|AbortError/i.test(msg)) return true;
     if (/HTTP (?:401|402|403|404)\b|неверный или неавторизованный API-ключ|Anlas protection/i.test(msg)) return true;
@@ -2024,6 +2272,8 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
         });
     }
 
+    await ensureLiveSillyImagesBridge();
+
     const picked = pickEffectiveBucket(sourcePref);
     if (!picked) {
         throw new Error('Не найдено включённое и настроенное расширение генерации изображений (установите SillyImages или настройте встроенный Image Generation / SD в SillyTavern).');
@@ -2039,7 +2289,18 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
     }
 
     const maxModelRefs = getModelMaxReferenceImages(imgCfg);
-    const effectiveMaxRefs = maxModelRefs > 0 ? maxModelRefs : 5;
+    const hasLiveSiDelegation = Boolean(
+        liveSillyImagesBridge
+        && !(String(imgCfg.apiType || '').toLowerCase() === 'openai' && /google-ai/i.test(String(imgCfg.endpoint || '')))
+        && typeof liveSillyImagesBridge.resolveActiveProvider === 'function'
+        && liveSillyImagesBridge.resolveActiveProvider(buildSillyImagesRuntimeSettings(imgCfg))?.generate,
+    );
+    const explicitUserPickCount = refMode === 'pick_sillyimages'
+        ? Math.max(pickedRefUids.length, pickedRefUid ? 1 : 0)
+        : (Array.isArray(customRefDataUrls) ? customRefDataUrls.length : 0);
+    const effectiveMaxRefs = hasLiveSiDelegation
+        ? Math.max(liveSillyImagesBridge?.MAX_ADDITIONAL_REFERENCES || 256, maxModelRefs, explicitUserPickCount, 14)
+        : Math.max(maxModelRefs > 0 ? maxModelRefs : 5, explicitUserPickCount);
 
     const resolvedRefs = await resolveActiveReferencePayloadList({
         sourcePref,
@@ -2054,9 +2315,11 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
         signal,
         timeoutMs,
     });
-    const imageRefs = maxModelRefs > 0
-        ? resolvedRefs.filter((r) => Boolean(r.base64 && r.dataUrl)).slice(0, maxModelRefs)
-        : [];
+    const imageRefs = hasLiveSiDelegation
+        ? resolvedRefs.filter((r) => Boolean(r.base64 && r.dataUrl))
+        : (maxModelRefs > 0
+            ? resolvedRefs.filter((r) => Boolean(r.base64 && r.dataUrl)).slice(0, maxModelRefs)
+            : []);
     const refDescriptionsBlock = imgCfg.sendRefDescriptions !== false
         ? resolvedRefs
             .filter((r) => Boolean(r.description))
@@ -2203,6 +2466,118 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
             const pUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(promptWithRefText)}?width=${dims.width}&height=${dims.height}&model=${encodeURIComponent(pModel)}&seed=${seed}&nologo=true`;
             emit(stagePrefix, `Ожидание рендера Pollinations (${pModel})...`, attemptNum, providerLabel);
             return await urlToDataUrl(pUrl, signal, timeoutMs);
+        }
+
+        // 0.5 DIRECT LIVE SILLYIMAGES PROVIDER DELEGATION (zero drift across official SillyImages updates)
+        if (liveSillyImagesBridge && !(apiType === 'openai' && /google-ai/i.test(String(endpoint || '')))) {
+            const baseSiSettings = buildSillyImagesRuntimeSettings(imgCfg);
+            const baseLiveProv = typeof liveSillyImagesBridge.resolveActiveProvider === 'function'
+                ? liveSillyImagesBridge.resolveActiveProvider(baseSiSettings)
+                : null;
+            if (baseLiveProv && typeof baseLiveProv.generate === 'function') {
+                const liveReqProv = typeof baseLiveProv.createRequest === 'function'
+                    ? baseLiveProv.createRequest(baseSiSettings)
+                    : baseLiveProv;
+                const providerSettings = {
+                    ...baseSiSettings,
+                    activeStyleId: '__nmf_handled__',
+                    sendRefDescriptions: false,
+                    refInstructionEnabled: Boolean(effectiveRefInstruction),
+                    refInstruction: effectiveRefInstruction || '',
+                };
+                if (apiType === 'a1111') {
+                    providerSettings.a1111NegativePrompt = negativePrompt || '';
+                    if (aspect !== 'native') {
+                        const dims = getTargetCanvasDimensions(aspect);
+                        providerSettings.a1111Width = dims.width;
+                        providerSettings.a1111Height = dims.height;
+                    }
+                }
+                const canLiveRefs = typeof liveReqProv.supportsReferences === 'function'
+                    ? liveReqProv.supportsReferences(providerSettings) !== false
+                    : true;
+                const refFmt = liveReqProv.capabilities?.referencesFormat === 'dataUrl' ? 'dataUrl' : 'base64';
+                const siRefs = canLiveRefs
+                    ? imageRefs.map((r) => ({
+                        image: refFmt === 'dataUrl' ? r.dataUrl : r.base64,
+                        description: r.description || '',
+                        source: 'additional',
+                    }))
+                    : [];
+                const supportsDedicatedNegative = typeof liveReqProv.supportsNegativePrompt === 'function'
+                    && liveReqProv.supportsNegativePrompt(providerSettings) === true;
+                let delegatedPrompt = promptWithRefText;
+                if (apiType === 'a1111') {
+                    delegatedPrompt = resolvedRefs.some((r) => r.description)
+                        ? `${cleanPrompt}, ${resolvedRefs.map((r) => r.description).filter(Boolean).join(', ')}`
+                        : cleanPrompt;
+                } else if (supportsDedicatedNegative) {
+                    delegatedPrompt = promptWithRefOnly;
+                }
+                const siOptions = {
+                    signal,
+                    aspectRatio: aspect !== 'native' ? aspect : undefined,
+                    negativePrompt: negativePrompt || '',
+                    matchedAdditionalRefs: [],
+                    characterDescriptionPromptBlock: '',
+                };
+                if (lastRequestDiagnostics.art) {
+                    lastRequestDiagnostics.art.status = `Выполнение через живой провайдер SillyImages (${liveReqProv.displayName || apiType})...`;
+                    lastRequestDiagnostics.art.requestBody = JSON.stringify({
+                        bridge: 'sillyimages-live-provider',
+                        providerId: liveReqProv.id || apiType,
+                        model: providerSettings.apiType === 'naistera' ? providerSettings.naisteraModel : providerSettings.model,
+                        aspectRatio: siOptions.aspectRatio || '(из профиля SillyImages)',
+                        referencesAttached: siRefs.length,
+                        referencesFormat: refFmt,
+                    }, null, 2);
+                }
+                try {
+                    const generated = await liveReqProv.generate({
+                        prompt: delegatedPrompt,
+                        style: '',
+                        references: siRefs,
+                        settings: providerSettings,
+                        options: siOptions,
+                    });
+                    let finalDataUrl = '';
+                    if (typeof generated === 'string' && generated.startsWith('data:')) {
+                        finalDataUrl = generated;
+                    } else if (typeof generated === 'string' && /^https?:\/\//i.test(generated)) {
+                        finalDataUrl = await urlToDataUrl(generated, signal, timeoutMs);
+                    } else if (generated && typeof generated === 'object') {
+                        if (typeof generated.posterDataUrl === 'string' && generated.posterDataUrl.startsWith('data:image/')) {
+                            finalDataUrl = generated.posterDataUrl;
+                        } else if (typeof generated.dataUrl === 'string' && generated.dataUrl.startsWith('data:image/')) {
+                            finalDataUrl = generated.dataUrl;
+                        } else if (generated.kind === 'video') {
+                            const vErr = new Error('В профиле SillyImages выбрана видео-модель. Для карточек выберите модель генерации изображений.');
+                            vErr.retryable = false;
+                            throw vErr;
+                        }
+                    }
+                    if (!finalDataUrl) {
+                        throw new Error(`${liveReqProv.displayName || apiType} не вернул изображение.`);
+                    }
+                    if (lastRequestDiagnostics.art) {
+                        lastRequestDiagnostics.art.finishedAt = Date.now();
+                        lastRequestDiagnostics.art.ok = true;
+                        lastRequestDiagnostics.art.httpStatus = 200;
+                        lastRequestDiagnostics.art.status = `HTTP 200 OK (SillyImages Live: ${liveReqProv.displayName || apiType})`;
+                        lastRequestDiagnostics.art.responsePreview = `Получен готовый арт через живой движок SillyImages (${Math.round(finalDataUrl.length / 1024)} КБ).`;
+                    }
+                    return finalDataUrl;
+                } catch (liveErr) {
+                    if (lastRequestDiagnostics.art) {
+                        lastRequestDiagnostics.art.finishedAt = Date.now();
+                        lastRequestDiagnostics.art.ok = false;
+                        lastRequestDiagnostics.art.httpStatus = Number(liveErr?.status) || 0;
+                        lastRequestDiagnostics.art.status = liveErr?.code ? `Ошибка (${liveErr.code})` : 'Ошибка провайдера SillyImages';
+                        lastRequestDiagnostics.art.responsePreview = String(liveErr?.message || liveErr || '').slice(0, 600);
+                    }
+                    throw liveErr;
+                }
+            }
         }
 
         // 1. NOVELAI DIRECT API (1:1 parity with SillyImages NovelAIProvider + Anlas guard)
