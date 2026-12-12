@@ -3,8 +3,8 @@
 // Strictly zero emojis in code/UI/prompts, zero pill radius, explicit SVG dimensions.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxgpepup';
-import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mxgpepup';
+import { NMF_ICONS } from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxknll50';
+import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=1.0.0-beta.2-mxknll50';
 import {
     CARD_FORMAT_HUMAN_GUIDES,
     CONCEPT_SERIES_COUNT_OPTIONS,
@@ -19,13 +19,13 @@ import {
     isWorldOrRpgMode,
     listMusicSelectableTargets,
     resolveMusicSelectableTarget,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxgpepup';
-import { resolveEntityDisplayUrl, resolveAudioPlayableUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mxgpepup';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxknll50';
+import { resolveEntityDisplayUrl, resolveAudioPlayableUrl } from './nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
 import {
     detectImageExtensions,
     listImageExtensionBuckets,
     getSupportedAspectRatiosForImageConfig,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxgpepup';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxknll50';
 
 function renderLabHelpBtn(cfg, esc, key) {
     if (cfg && cfg.showHelpButtons === false) return '';
@@ -243,7 +243,7 @@ export function renderTemplateManagerWidgetHtml({
                 <input type="text" class="nmf-input" data-custom-tpl-field="recommendedWords" data-fmt="${esc(curFmt.id)}" value="${esc(curFmt.recommendedWords || '')}" placeholder="${esc(tx('Например: ~600–900', 'e.g. ~600–900'))}"/>
             </div>
             <div class="nmf-field">
-                <label class="nmf-label">${esc(tx('Промпт структуры для ИИ (чистые ## Заголовки без скобок)', 'AI Formatting Instructions (clean ## Headings)'))}</label>
+                <label class="nmf-label">${esc(tx('Промпт структуры анкеты для ИИ', 'AI Template Structure Prompt'))}</label>
                 <textarea class="nmf-textarea" style="min-height:130px;font-family:var(--nmf-font-mono);font-size:11px" data-custom-tpl-field="instructions" data-fmt="${esc(curFmt.id)}" ${sess.frozen ? 'disabled' : ''}>${esc(curFmt.instructions || '')}</textarea>
             </div>` : `
             <div class="nmf-field">

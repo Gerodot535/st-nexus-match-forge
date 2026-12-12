@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxgpepup';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxknll50';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxgpepup';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxknll50';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxgpepup';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxknll50';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -32,12 +32,12 @@ import {
     listConceptSelectableCandidates,
     checkIntakeNsfwAgeViolation,
     checkGachaNsfwMinorAgeGuard,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxgpepup';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxknll50';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxgpepup';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxknll50';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -45,7 +45,7 @@ import {
     enforceEmergencyInlineBudget,
     migrateInlineSessionMediaToVault,
     listCardBackups,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxgpepup';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 
@@ -1011,9 +1011,16 @@ export function syncAutoGrowTextarea(ta) {
 
 export function syncAllAutoGrowTextareas(root) {
     if (!root || typeof root.querySelectorAll !== 'function') return;
-    const list = root.querySelectorAll('textarea.nmf-textarea');
-    for (const ta of list) {
-        syncAutoGrowTextarea(ta);
+    const run = () => {
+        if (!root || typeof root.querySelectorAll !== 'function') return;
+        const list = root.querySelectorAll('textarea.nmf-textarea');
+        for (const ta of list) {
+            syncAutoGrowTextarea(ta);
+        }
+    };
+    run();
+    if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(run);
     }
 }
 

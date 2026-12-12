@@ -1932,8 +1932,15 @@ body:has(#nmf-dialog[open]) #toast-container > div {
     font-size: 13px !important;
     line-height: 1.48 !important;
     min-height: 84px;
+    max-height: none !important;
     resize: none !important;
-    overflow-y: hidden;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+}
+#nmf-window textarea {
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
 }
 #nmf-window textarea.nmf-textarea::-webkit-resizer,
 #nmf-window textarea::-webkit-resizer {

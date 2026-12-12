@@ -46,7 +46,7 @@ import {
     parseBlitzQuestionsResponse,
     buildAuReworkQuestionsRequest,
     buildReworkCardRequest,
-} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxgpepup';
+} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxknll50';
 
 import {
     setTestTavernContext,
@@ -80,7 +80,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxgpepup';
+} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxknll50';
 
 import {
     saveMediaDataUrl,
@@ -95,7 +95,7 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     clearMemoryVaultForTests,
-} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mxgpepup';
+} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
 
 import {
     REVEAL_ASSET_URLS,
@@ -2224,7 +2224,9 @@ test('v1.7.0 Dual Languages (User Preview/Notes vs AI Card) & Strict Card Meta-P
     assert.ok(fullReq.user.includes('Target Language for Human-Facing Previews & Quizzes: Русский'));
     assert.ok(fullReq.user.includes('Write Creator Notes (creator_notes / [[NMF_CREATOR_NOTES]]) strictly in English'));
     assert.equal(fullReq.user.includes('[[NMF_DESC]]Full Description[[/NMF_DESC]]'), true);
-    assert.ok(fullReq.user.includes('CLEAN HEADINGS RULE'));
+    assert.equal(fullReq.user.includes('CLEAN HEADINGS RULE'), false, 'Global CLEAN HEADINGS RULE must not be forced on arbitrary templates');
+    assert.equal(fullReq.user.includes('[[NMF_SYS_PROMPT]]'), false, 'V2 generation must never emit NMF_SYS_PROMPT');
+    assert.equal(fullReq.user.includes('[[NMF_POST_HISTORY]]'), false, 'V2 generation must never emit NMF_POST_HISTORY');
     assert.equal(fullReq.user.includes('META-PURITY LAW'), false);
 
     const pollutedLlmOutput = [
@@ -4840,7 +4842,9 @@ test('v1.0.0-beta.2: Deep Prompt Migration Seal (Variant 1A: Runner substitutePa
         useIntake: false,
         isolatedOriginType: 'world_sandbox',
     }).user;
-    assert.ok(worldConceptV2.includes('WORLD / RPG CARD SPECIAL REQUIREMENT'), 'Standalone Concept World keeps World/RPG mode on V2 build');
+    assert.ok(worldConceptV2.includes('[[NMF_NAME]]World / Campaign Title[[/NMF_NAME]]'), 'Standalone Concept World keeps World/RPG mode on V2 build');
+    assert.equal(worldConceptV2.includes('[[NMF_SYS_PROMPT]]'), false, 'World/RPG V2 build must never generate system_prompt');
+    assert.equal(worldConceptV2.includes('[[NMF_POST_HISTORY]]'), false, 'World/RPG V2 build must never generate post_history_instructions');
 
     const worldConceptRegen = tMod.buildFullCardRegenerateRequest(
         cleanCharSess,
@@ -4848,7 +4852,9 @@ test('v1.0.0-beta.2: Deep Prompt Migration Seal (Variant 1A: Runner substitutePa
         'Add sky pirates',
         { originKind: 'concept', mode: 'prefill_user_msg' },
     ).user;
-    assert.ok(worldConceptRegen.includes('WORLD / RPG CARD SPECIAL REQUIREMENT'), 'Standalone Concept World keeps World/RPG mode on V2 regenerate');
+    assert.ok(worldConceptRegen.includes('[[NMF_NAME]]World / Campaign Title[[/NMF_NAME]]'), 'Standalone Concept World keeps World/RPG mode on V2 regenerate');
+    assert.equal(worldConceptRegen.includes('[[NMF_SYS_PROMPT]]'), false, 'World/RPG V2 regenerate must never generate system_prompt');
+    assert.equal(worldConceptRegen.includes('[[NMF_POST_HISTORY]]'), false, 'World/RPG V2 regenerate must never generate post_history_instructions');
 
     cleanCharSess.blitz.sourceMode = 'hero';
     cleanCharSess.blitz.selectedCandidateRef = 'concept:cv_world_9';
