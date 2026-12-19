@@ -1,10 +1,10 @@
 import {
     resolveSimpleLangScenarioId,
     importTagsFromExternalText,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     setActiveBuiltinPromptOverrides,
     getBuiltinFormatDefaultInstructions,
@@ -20,7 +20,7 @@ import {
     createDefaultMusicLabState,
     buildAudioVibeExtractionRequest,
     parseAudioVibeExtractionResponse,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     markCardFieldDirty,
     createCardStateFromImportedJson,
@@ -29,13 +29,13 @@ import {
     coerceAspectToSupported,
     runLlmGeneration,
     uploadAudioDataUrlToTavernDisk,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     resolveEntityAvatarUrl,
     assignEntityMediaWithFallback,
     saveAudioDataUrl,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     state,
     esc,
@@ -52,34 +52,36 @@ import {
     readAudioFileAsCanonicalDataUrl,
     probeImageDimensionsFromDataUrl,
     refreshLiveTagAssistBoxInDom,
+    refreshRosterData,
+    ensureSessionIntakeLorebookLoaded,
     resolveEntityFromPoolRef,
     syncExtSettingsPanel,
     syncAutoGrowTextarea,
     syncAllAutoGrowTextareas,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     buildTranslatedAltHintText,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     syncLiveCropperDom,
     summarizeProfileFieldSub,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     upsertConceptVaultEntry,
     resetConceptLabDesk,
     loadConceptVaultItemIntoWorkspace,
     finalizeSwipeRejectModal,
     withBusy,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     handleStudioAndGachaClick,
-} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     handleLabsAndCardsClick,
-} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mxt87kwh';
 
 const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
     'save-translation-to-vault',
@@ -214,6 +216,7 @@ export function bindWindowDelegation(win) {
 
     win.addEventListener('input', (e) => {
         const el = e.target;
+        const cfg = getSettings();
         const sess = getActiveSession();
         if (!el || !sess) return;
         // Let <select> be handled exclusively by 'change' so conditional inputs (e.g. Custom Gender!) ALWAYS render!
@@ -280,6 +283,19 @@ export function bindWindowDelegation(win) {
         }
         if (el.dataset.trCustom) {
             state.translateTargetLang = stripAccidentalLanguageBraces(el.value);
+            return;
+        }
+        if (el.dataset.intakeLoreSearch) {
+            state.intakeLorebookSearchQuery = String(el.value || '');
+            const q = state.intakeLorebookSearchQuery.trim().toLowerCase();
+            const host = el.closest('.nmf-intake-lore-panel') || win;
+            const rows = host && typeof host.querySelectorAll === 'function'
+                ? host.querySelectorAll('.nmf-lore-entry-row')
+                : [];
+            for (const r of rows) {
+                const hay = String(r.dataset?.loreHay || '').toLowerCase();
+                r.style.display = (!q || hay.includes(q)) ? '' : 'none';
+            }
             return;
         }
         if (el.dataset.altCustomIdx !== undefined && sess) {
@@ -838,6 +854,23 @@ export function bindWindowDelegation(win) {
             }
             saveSettings();
             renderWindow();
+            return;
+        }
+        if (el.dataset.intakeLorebookSelect && sess) {
+            const nextBook = String(el.value || '').trim();
+            sess.intake.lorebookName = nextBook;
+            state.intakeLorebookSearchQuery = '';
+            state.intakeLorebookSpoilerOpen = true;
+            if (nextBook) {
+                sess.intake.lorebookEnabled = true;
+                saveSettings();
+                renderWindow();
+                ensureSessionIntakeLorebookLoaded(sess).then(() => renderWindow()).catch(() => {});
+            } else {
+                sess.intake.lorebookEnabled = false;
+                saveSettings();
+                renderWindow();
+            }
             return;
         }
         if (el.dataset.intake && sess) {
@@ -1519,6 +1552,21 @@ export function bindWindowDelegation(win) {
             state.intakeCoreSpoilerOpen = Boolean(det.open);
         } else if (det.dataset?.intakePrefsSpoiler) {
             state.intakePrefsSpoilerOpen = Boolean(det.open);
+        } else if (det.dataset?.intakeLorebookSpoiler) {
+            state.intakeLorebookSpoilerOpen = Boolean(det.open);
+            if (det.open) {
+                const curSess = getActiveSession();
+                const tasks = [];
+                if (!Array.isArray(state.worldNames) || state.worldNames.length === 0) {
+                    tasks.push(refreshRosterData());
+                }
+                if (String(curSess?.intake?.lorebookName || '').trim()) {
+                    tasks.push(ensureSessionIntakeLorebookLoaded(curSess));
+                }
+                if (tasks.length > 0) {
+                    Promise.all(tasks).then(() => renderWindow()).catch(() => {});
+                }
+            }
         } else if (det.dataset?.homeLangStyleSpoiler) {
             state.homeLangStyleSpoilerOpen = Boolean(det.open);
         } else if (det.dataset?.gachaCoreSpoiler) {

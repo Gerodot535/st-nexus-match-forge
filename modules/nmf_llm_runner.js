@@ -2,7 +2,7 @@ import {
     getTavernContext,
     lastRequestDiagnostics,
     sanitizePayloadStringForLog,
-} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mxt87kwh';
 
 const CHAT_LEAK_MACRO_RE = /\{\{\s*(?:description|charPrompt|char_prompt|personality|scenario|mesExamples|mesExamplesRaw|worldInfoBefore|worldInfoAfter|wiBefore|wiAfter|charDepthPrompt|depth_prompt|charJailbreak|char_version|persona|personaDescription|summary|authorsNote|char_GlobalNote|iig-book|iig_book|char_appearance|user_appearance|lastMessage|lastCharMessage|lastUserMessage|lastMessageId|group|charIfNotGroup|systemPrompt|jailbreak|example_dialogue|lorebook|memories|notebook)\s*\}\}/gi;
 const PRESET_IDENTITY_MACRO_RE = /\{\{\s*(char|char_name|чар|user|user_name|юзер)\s*\}\}/gi;
@@ -402,6 +402,7 @@ export async function runLlmGeneration({
     visionOptional = false,
     audioDataUrls = [],
     signal = null,
+    timeoutMs = 180000,
 }) {
     const ctx = getTavernContext();
     if (!ctx) throw new Error('Контекст SillyTavern ещё не готов.');
@@ -471,7 +472,9 @@ export async function runLlmGeneration({
     } else {
         promptPayload = user;
         sysPayload = system;
-        schemaPayload = isChatCompletion && jsonSchema ? jsonSchema : null;
+        schemaPayload = (isChatCompletion && jsonSchema && typeof jsonSchema === 'object')
+            ? (jsonSchema.returnInvalid === false ? jsonSchema : { ...jsonSchema, returnInvalid: true })
+            : (isChatCompletion && jsonSchema ? jsonSchema : null);
     }
 
     const mediaParts = [
@@ -734,9 +737,45 @@ export async function runLlmGeneration({
 
             const safeDirectPrompt = scrubDirectPayloadLeakMacros(cleanPromptPayload, stripActiveCharFromPreset !== false);
             const safeDirectSys = scrubDirectPayloadLeakMacros(sysPayload, stripActiveCharFromPreset !== false);
+            const effectiveTimeoutMs = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+                ? Number(timeoutMs)
+                : 180000;
+            const raceWithLlmTimeout = async (promiseFactory) => {
+                let timerId = null;
+                const timeoutPromise = new Promise((_, reject) => {
+                    timerId = setTimeout(() => {
+                        cancelledLocally = true;
+                        reject(new Error('Превышено время ожидания ответа модели в режиме JSON Schema (прокси не завершил соединение). Попробуйте ещё раз или переключите способ отправки.'));
+                    }, effectiveTimeoutMs);
+                });
+                try {
+                    return await Promise.race([promiseFactory(), timeoutPromise]);
+                } finally {
+                    if (timerId) clearTimeout(timerId);
+                }
+            };
+            const consumeIfStreamGenerator = async (maybeGen) => {
+                if (typeof maybeGen !== 'function') return { isStream: false, text: '', reasoning: '' };
+                let streamedText = '';
+                let streamedReasoning = '';
+                const allowThoughts = Boolean(ctx?.chatCompletionSettings?.show_thoughts);
+                for await (const chunk of maybeGen()) {
+                    if (cancelledLocally || signal?.aborted) return { isStream: true, text: '', reasoning: '' };
+                    if (typeof chunk?.text === 'string') streamedText = chunk.text;
+                    if (allowThoughts && chunk?.state?.reasoning) {
+                        streamedReasoning = String(chunk.state.reasoning);
+                    }
+                }
+                const cleaned = extractUniversalReasoningAndText(ctx, null, streamedText);
+                return {
+                    isStream: true,
+                    text: cleaned.text,
+                    reasoning: allowThoughts ? [streamedReasoning, cleaned.reasoning].filter(Boolean).join('\n\n').trim() : '',
+                };
+            };
             try {
                 if (typeof rawDataFn === 'function') {
-                    const data = await rawDataFn({
+                    const data = await raceWithLlmTimeout(() => rawDataFn({
                         prompt: safeDirectPrompt,
                         api: activeApi,
                         systemPrompt: safeDirectSys,
@@ -745,9 +784,12 @@ export async function runLlmGeneration({
                         quietToLoud: false,
                         jsonSchema: schemaPayload,
                         signal, // Forwarded harmlessly now; automatically picked up if Core adds request-scoped signal support
-                    });
+                    }));
                     if (cancelledLocally || signal?.aborted) return '';
-                    const { text, reasoning } = extractUniversalReasoningAndText(ctx, data);
+                    const streamCheck = await consumeIfStreamGenerator(data);
+                    const { text, reasoning } = streamCheck.isStream
+                        ? streamCheck
+                        : extractUniversalReasoningAndText(ctx, data);
                     lastGenerationReasoning = reasoning;
                     llmDiag.finishedAt = Date.now();
                     llmDiag.ok = true;
@@ -756,7 +798,7 @@ export async function runLlmGeneration({
                     return text;
                 }
 
-                const fallbackTxt = await rawFn({
+                const fallbackTxt = await raceWithLlmTimeout(() => rawFn({
                     prompt: safeDirectPrompt,
                     api: activeApi,
                     systemPrompt: safeDirectSys,
@@ -764,9 +806,12 @@ export async function runLlmGeneration({
                     instructOverride: false,
                     quietToLoud: false,
                     jsonSchema: schemaPayload,
-                });
+                }));
                 if (cancelledLocally || signal?.aborted) return '';
-                const { text, reasoning } = extractUniversalReasoningAndText(ctx, null, String(fallbackTxt || ''));
+                const streamCheckFallback = await consumeIfStreamGenerator(fallbackTxt);
+                const { text, reasoning } = streamCheckFallback.isStream
+                    ? streamCheckFallback
+                    : extractUniversalReasoningAndText(ctx, null, String(fallbackTxt || ''));
                 lastGenerationReasoning = reasoning;
                 llmDiag.finishedAt = Date.now();
                 llmDiag.ok = true;

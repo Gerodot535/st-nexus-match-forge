@@ -3,10 +3,10 @@ import {
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
     splitCommaFieldItems,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     MAX_LIKED_CANDIDATES,
     setActiveBuiltinPromptOverrides,
@@ -49,7 +49,8 @@ import {
     parseMusicVibeTranslationResponse,
     buildSceneIllustPromptFromGreetingRequest,
     parseSceneIllustPromptResponse,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxknll50';
+    maybeAutoAttachIntakeLorebookToCard,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -73,7 +74,7 @@ import {
     runLlmGeneration,
     uploadImageDataUrlToTavernDisk,
     buildSillyImagesPersistedImgTag,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -81,7 +82,7 @@ import {
     deleteMediaById,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     state,
     getSettings,
@@ -99,11 +100,11 @@ import {
     resolveConceptVisionImageUrls,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     syncLiveIntakeIndicatorsInDom,
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     buildPortraitRefOptions,
     upsertConceptVaultEntry,
@@ -125,7 +126,7 @@ import {
     cancelPreBuildCardModal,
     executePreBuildCardModal,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxt87kwh';
 
 export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'prebuild-cancel') {
@@ -502,6 +503,10 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                     if (usedPhotoMusic) {
                         cardDraft.musicVibe = usedPhotoMusic;
                     }
+                    maybeAutoAttachIntakeLorebookToCard(cardDraft, sess, {
+                        modeContext: 'architect',
+                        useIntake: Boolean(sess.photoLab?.useIntake),
+                    });
 
                     const stripMdHeadings = (txt) => String(txt || '')
                         .replace(/^#+\s+.*$/gm, '')
@@ -516,7 +521,7 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                     const draftEntry = {
                         id: 'photo_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
                         name: cardDraft.name || 'Герой из образа',
-                        archetype: (parsed.previewArchetype || (cardDraft.personality || '').split(/[.\n]/)[0] || '').trim().slice(0, 90),
+                        archetype: (parsed.previewArchetype || (cardDraft.personality || '').split(/[.\n]/)[0] || '').trim().slice(0, 1000),
                         pitch: (parsed.previewPitch || fallbackPitch).trim().slice(0, 650),
                         appearance: fallbackLooks,
                         quote: String(parsed.previewQuote || '').trim().slice(0, 260),
@@ -1795,6 +1800,7 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                             : (seedHit?.source === 'concept'
                                 ? 'concept'
                                 : (seedHit?.source === 'photo' ? 'photo' : 'blitz')));
+                    maybeAutoAttachIntakeLorebookToCard(built, sess, { modeContext: 'blitz', useIntake: true });
                     assignCardIntoSessionSlot(sess, targetSlot, built);
                     if (targetSlot !== 'blitz' && sess.cardSlots) {
                         const blitzClone = structuredClone(built);
@@ -2076,6 +2082,10 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                     const directBuilt = createCardStateFromGeneratedDraft(parsed);
                     const usedDirectMusic = normalizeAttachedMusicVibe(sess?.pinnedMusicVibe);
                     if (usedDirectMusic) directBuilt.musicVibe = usedDirectMusic;
+                    maybeAutoAttachIntakeLorebookToCard(directBuilt, sess, {
+                        modeContext: 'architect',
+                        useIntake: sess.architect?.useIntake !== false,
+                    });
                     assignCardIntoSessionSlot(sess, 'architect', directBuilt);
                     state.lastOverwriteAlert = null;
                     await pruneOrphanedMedia(liveCfg.sessions, [], liveCfg.savedVault || []);
@@ -2320,6 +2330,10 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                 if (rwNaturalRatio > 0) reBuilt.artNaturalRatio = rwNaturalRatio;
                 const effectiveAuMusic = attachedAuMusic || normalizeAttachedMusicVibe(sess?.pinnedMusicVibe);
                 if (effectiveAuMusic) reBuilt.musicVibe = effectiveAuMusic;
+                maybeAutoAttachIntakeLorebookToCard(reBuilt, sess, {
+                    modeContext: 'rework',
+                    useIntake: sess.rework?.useIntake !== false,
+                });
                 assignCardIntoSessionSlot(sess, 'architect', reBuilt);
                 state.lastOverwriteAlert = null;
                 await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
@@ -2402,7 +2416,7 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                     imageSource: cfg.imageSource,
                     imageProfileId: cfg.imageProfileId,
                     imageStyleId: cfg.imageStyleId,
-                    styleWrapMode: cfg.styleWrapMode || 'plain_prefix',
+                    styleWrapMode: cfg.styleWrapMode || 'sillyimages_tag',
                     imageNegativeId: cfg.imageNegativeId || '',
                     imageCustomNegative: cfg.imageCustomNegative || '',
             stSdCustomStyle: cfg.stSdCustomStyle || '',
@@ -3200,6 +3214,10 @@ export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
                                 : (target?.source === 'photo'
                                     ? 'photo'
                                     : (target?.source === 'concept' ? 'concept' : 'architect')));
+                        maybeAutoAttachIntakeLorebookToCard(builtCard, sess, {
+                            modeContext: target?.source === 'gacha' ? 'gacha' : 'architect',
+                            useIntake: target?.source === 'gacha' ? false : (sess.musicLab?.useIntake !== false),
+                        });
                         assignCardIntoSessionSlot(sess, targetSlot, builtCard);
                         state.lastOverwriteAlert = null;
                         await pruneOrphanedMedia(liveCfg.sessions, [], liveCfg.savedVault || []);

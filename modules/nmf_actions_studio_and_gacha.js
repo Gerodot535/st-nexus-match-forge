@@ -7,14 +7,14 @@ import {
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     MAX_GACHA_COLLECTION,
     MAX_SAVED_VAULT,
@@ -56,7 +56,10 @@ import {
     parseCardTranslationResponse,
     getDefaultAntiSlopPreset,
     resolveBlitzEffectiveSourceMode,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxknll50';
+    resolveSelectedIntakeLorebookEntries,
+    syncIntakeLorebookDefaultSelection,
+    getIntakeLorebookCatalog,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -78,7 +81,7 @@ import {
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -90,7 +93,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -108,6 +111,7 @@ import {
     notifySuccessToast,
     ensureGachaNsfwAgeAllowed,
     refreshRosterData,
+    ensureSessionIntakeLorebookLoaded,
     refreshBackupsList,
     probeImageDimensionsFromDataUrl,
     resetSessionStoryIntake,
@@ -122,16 +126,16 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
@@ -147,7 +151,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxt87kwh';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
@@ -843,8 +847,89 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
         if (act === 'clear-session-intake') {
             if (sess.frozen) return;
             resetSessionStoryIntake(sess);
+            state.intakeLorebookSearchQuery = '';
             saveSettings();
             notifySuccessToast('Сюжетная Анкета сессии очищена!');
+            return renderWindow();
+        }
+        if (act === 'toggle-intake-lorebook-enabled') {
+            if (sess.frozen) return;
+            sess.intake.lorebookEnabled = !Boolean(sess.intake.lorebookEnabled);
+            state.intakeLorebookSpoilerOpen = true;
+            saveSettings();
+            renderWindow();
+            if (sess.intake.lorebookEnabled) {
+                const tasks = [];
+                if (!Array.isArray(state.worldNames) || state.worldNames.length === 0) {
+                    tasks.push(refreshRosterData());
+                }
+                if (String(sess.intake.lorebookName || '').trim()) {
+                    tasks.push(ensureSessionIntakeLorebookLoaded(sess));
+                }
+                if (tasks.length > 0) {
+                    Promise.all(tasks).then(() => renderWindow()).catch(() => {});
+                }
+            }
+            return;
+        }
+        if (act === 'toggle-intake-lorebook-attach') {
+            if (sess.frozen) return;
+            sess.intake.lorebookAutoAttach = !(sess.intake.lorebookAutoAttach !== false);
+            state.intakeLorebookSpoilerOpen = true;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'refresh-intake-lorebooks') {
+            state.intakeLorebookSpoilerOpen = true;
+            await refreshRosterData();
+            if (String(sess.intake?.lorebookName || '').trim()) {
+                await ensureSessionIntakeLorebookLoaded(sess, { force: true });
+            }
+            notifyToast(tx('Список Лорбуков обновлён', 'Lorebook list synced'));
+            return renderWindow();
+        }
+        if (act === 'intake-lorebook-select-mode') {
+            if (sess.frozen) return;
+            const bookName = String(sess.intake?.lorebookName || '').trim();
+            if (!bookName) return;
+            state.intakeLorebookSpoilerOpen = true;
+            let cat = getIntakeLorebookCatalog(bookName);
+            if (!Array.isArray(cat)) {
+                cat = await ensureSessionIntakeLorebookLoaded(sess);
+            }
+            const lmode = String(btn.dataset.lmode || 'active');
+            if (lmode === 'none') {
+                sess.intake.lorebookSelectedUids = [];
+            } else if (lmode === 'constant') {
+                sess.intake.lorebookSelectedUids = cat
+                    .filter((e) => e.constant && !e.disable && e.content)
+                    .map((e) => String(e.uid));
+            } else {
+                sess.intake.lorebookSelectedUids = cat
+                    .filter((e) => !e.disable && e.content)
+                    .map((e) => String(e.uid));
+            }
+            sess.intake.lorebookSelectionInitBook = bookName;
+            saveSettings();
+            return renderWindow();
+        }
+        if (act === 'toggle-intake-lorebook-entry') {
+            if (sess.frozen) return;
+            const bookName = String(sess.intake?.lorebookName || '').trim();
+            const uid = String(btn.dataset.uid ?? '').trim();
+            if (!bookName || !uid) return;
+            state.intakeLorebookSpoilerOpen = true;
+            syncIntakeLorebookDefaultSelection(sess.intake);
+            const info = resolveSelectedIntakeLorebookEntries(sess.intake);
+            const nextSet = new Set(info.selectedUidsSet);
+            if (nextSet.has(uid)) {
+                nextSet.delete(uid);
+            } else {
+                nextSet.add(uid);
+            }
+            sess.intake.lorebookSelectedUids = [...nextSet];
+            sess.intake.lorebookSelectionInitBook = bookName;
+            saveSettings();
             return renderWindow();
         }
         if (act === 'launch-mode-from-home') {
@@ -2194,7 +2279,12 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                             saveSettingsImmediate();
                         } catch (artStepErr) {
                             if (signal.aborted) break;
-                            throw artStepErr;
+                            console.warn('[NexusMatch Forge] Gacha auto-art skipped due to error:', artStepErr);
+                            notifyToast(tx(
+                                `Карты призыва получены, но иллюстрацию не удалось отрисовать: ${artStepErr?.message || artStepErr}`,
+                                `Summon cards received, but artwork failed: ${artStepErr?.message || artStepErr}`,
+                            ), true);
+                            break;
                         }
                     }
                 }

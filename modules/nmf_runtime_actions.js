@@ -2,10 +2,10 @@ import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     MAX_LIKED_CANDIDATES,
     MAX_PASSED_CANDIDATES,
@@ -24,7 +24,8 @@ import {
     buildConceptInspirationBlock,
     createDefaultConceptLabState,
     normalizeAttachedMusicVibe,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxknll50';
+    maybeAutoAttachIntakeLorebookToCard,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     createCardStateFromGeneratedDraft,
     computeCardDiff,
@@ -35,13 +36,13 @@ import {
     detectImageExtensions,
     generateCharacterPortrait,
     runLlmGeneration,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     resolveEntityAvatarUrl,
     loadMediaDataUrl,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     state,
     getSettings,
@@ -56,6 +57,7 @@ import {
     ensureIntakeNsfwAgeAllowed,
     ensureGachaNsfwAgeAllowed,
     refreshRosterData,
+    ensureSessionIntakeLorebookLoaded,
     refreshBackupsList,
     probeImageDimensionsFromDataUrl,
     openMatchSignalReveal,
@@ -66,10 +68,10 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 
 let nextBusyRunId = 1;
 
@@ -387,7 +389,7 @@ export async function generateImmediateArtForEntity(cand, {
             imageSource: cfg.imageSource,
             imageProfileId: cfg.imageProfileId,
             imageStyleId: cfg.imageStyleId,
-            styleWrapMode: cfg.styleWrapMode || 'plain_prefix',
+            styleWrapMode: cfg.styleWrapMode || 'sillyimages_tag',
             imageNegativeId: cfg.imageNegativeId || '',
             imageCustomNegative: cfg.imageCustomNegative || '',
             stSdCustomStyle: cfg.stSdCustomStyle || '',
@@ -504,7 +506,7 @@ export async function triggerCandidateArtInBackground(cand, isManual = false, ex
             imageSource: cfg.imageSource,
             imageProfileId: cfg.imageProfileId,
             imageStyleId: cfg.imageStyleId,
-            styleWrapMode: cfg.styleWrapMode || 'plain_prefix',
+            styleWrapMode: cfg.styleWrapMode || 'sillyimages_tag',
             imageNegativeId: cfg.imageNegativeId || '',
             imageCustomNegative: cfg.imageCustomNegative || '',
             stSdCustomStyle: cfg.stSdCustomStyle || '',
@@ -708,7 +710,12 @@ export async function triggerTinderBatchGeneration(sess, cfg) {
                     saveSettingsImmediate();
                 } catch (artStepErr) {
                     if (signal.aborted) break;
-                    throw artStepErr;
+                    console.warn('[NexusMatch Forge] Swipe auto-art skipped due to error:', artStepErr);
+                    notifyToast(tx(
+                        `Анкеты получены, но иллюстрацию не удалось отрисовать: ${artStepErr?.message || artStepErr}`,
+                        `Profiles received, but artwork failed: ${artStepErr?.message || artStepErr}`,
+                    ), true);
+                    break;
                 }
             }
         }
@@ -992,6 +999,12 @@ export async function withBusy(taskLabel, fn, { taskType = 'llm', cancellable = 
     state.busyTimerId = timerId;
 
     try {
+        if (taskType === 'llm') {
+            const curSess = getActiveSession();
+            if (curSess?.intake?.lorebookEnabled && String(curSess?.intake?.lorebookName || '').trim()) {
+                await ensureSessionIntakeLorebookLoaded(curSess, { signal: abortCtl.signal });
+            }
+        }
         await fn(abortCtl.signal, runId);
         if (state.activeRunId === runId && state.busyMinimized && !abortCtl.signal.aborted) {
             notifyToast(`Готово в фоне: ${taskLabel}!`);
@@ -1275,6 +1288,11 @@ export async function expandCandidateIntoFullCard(sess, cand, transportMode, slo
                 if (portraitEnt?.croppedAspect) built.croppedAspect = portraitEnt.croppedAspect;
                 if (portraitEnt?.artNaturalRatio) built.artNaturalRatio = portraitEnt.artNaturalRatio;
             }
+            maybeAutoAttachIntakeLorebookToCard(built, sess, {
+                modeContext: effectiveModeCtx,
+                useIntake: effectiveUseIntake,
+                isolatedOriginType: isolatedOrig,
+            });
             assignCardIntoSessionSlot(sess, resolvedSlot, built);
             state.lastOverwriteAlert = null;
             await pruneOrphanedMedia(liveCfg.sessions, [], liveCfg.savedVault || []);

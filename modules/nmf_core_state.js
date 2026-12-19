@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -32,12 +32,17 @@ import {
     listConceptSelectableCandidates,
     checkIntakeNsfwAgeViolation,
     checkGachaNsfwMinorAgeGuard,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxknll50';
+    registerIntakeLorebookCatalog,
+    getIntakeLorebookCatalog,
+    syncIntakeLorebookDefaultSelection,
+    clearIntakeLorebookCatalogCache,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
+    fetchTavernLorebookCatalog,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -45,7 +50,7 @@ import {
     enforceEmergencyInlineBudget,
     migrateInlineSessionMediaToVault,
     listCardBackups,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 
@@ -139,6 +144,9 @@ export const state = {
     openTagSpoilers: {},
     intakeCoreSpoilerOpen: false,
     intakePrefsSpoilerOpen: false,
+    intakeLorebookSpoilerOpen: false,
+    intakeLorebookLoadingBook: '',
+    intakeLorebookSearchQuery: '',
     homeLangStyleSpoilerOpen: false,
     gachaCoreSpoilerOpen: false,
     editingVibeId: '',
@@ -680,6 +688,37 @@ export async function refreshRosterData(signal = null) {
     } catch (err) {
         if (!signal?.aborted) {
             console.warn('[NexusMatch Forge] Roster fetch warning:', err);
+        }
+    }
+}
+
+export async function ensureSessionIntakeLorebookLoaded(sess, { force = false, signal = null } = {}) {
+    const bookName = String(sess?.intake?.lorebookName || '').trim();
+    if (!bookName) return [];
+    if (force) {
+        clearIntakeLorebookCatalogCache(bookName);
+    }
+    const existing = getIntakeLorebookCatalog(bookName);
+    if (Array.isArray(existing)) {
+        const changed = syncIntakeLorebookDefaultSelection(sess.intake, existing);
+        if (changed) saveSettings();
+        return existing;
+    }
+    state.intakeLorebookLoadingBook = bookName;
+    try {
+        const entries = await fetchTavernLorebookCatalog(bookName, { signal });
+        if (signal?.aborted) return [];
+        const normalized = registerIntakeLorebookCatalog(bookName, entries);
+        if (sess?.intake && String(sess.intake.lorebookName || '').trim() === bookName) {
+            const changed = syncIntakeLorebookDefaultSelection(sess.intake, normalized);
+            if (changed) saveSettings();
+        }
+        return normalized;
+    } catch {
+        return [];
+    } finally {
+        if (state.intakeLorebookLoadingBook === bookName) {
+            state.intakeLorebookLoadingBook = '';
         }
     }
 }

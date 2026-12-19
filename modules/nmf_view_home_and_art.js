@@ -1,13 +1,13 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
     PRESET_SESSION_TEMPLATES,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     getUiLang,
     isEn,
@@ -18,7 +18,7 @@ import {
     localizeGenreTag,
     localizeOptionLabel,
     HELP_TOPICS_EN,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     STORY_DYNAMIC_OPTIONS,
     getEffectiveGreetingStylePrompt,
@@ -52,7 +52,8 @@ import {
     createDefaultSession,
     resolveCardFormat,
     getDefaultAntiSlopPreset,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxknll50';
+    resolveSelectedIntakeLorebookEntries,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     getSupportedAspectRatiosForImageConfig,
     getRandomAspectPoolForSupported,
@@ -65,14 +66,14 @@ import {
     resolveAutoImageSourceSummary,
     getTavernContext,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     renderTemplateManagerWidgetHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     state,
     esc,
@@ -88,7 +89,7 @@ import {
     renderStudioRoomBar,
     HELP_TOPICS,
     helpBtn,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxt87kwh';
 
 export function humanizeImageSourceLabel(autoSummary) {
     if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');
@@ -464,7 +465,7 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
                 <div class="nmf-field">
                     <label class="nmf-label">${esc(tx('Как прикреплять стиль к описанию кадра', 'How to Attach Style to Scene Prompt'))}</label>
                     <select class="nmf-select" data-cfg="styleWrapMode">
-                        ${STYLE_WRAP_OPTIONS.map((sw) => `<option value="${sw.id}" ${(cfg.styleWrapMode || 'plain_prefix') === sw.id ? 'selected' : ''}>${esc(localizeOptionLabel('styleWrap', sw.id, sw.label))}</option>`).join('')}
+                        ${STYLE_WRAP_OPTIONS.map((sw) => `<option value="${sw.id}" ${(cfg.styleWrapMode || 'sillyimages_tag') === sw.id ? 'selected' : ''}>${esc(localizeOptionLabel('styleWrap', sw.id, sw.label))}</option>`).join('')}
                     </select>
                 </div>` : ''}
                 <div class="nmf-field">
@@ -645,7 +646,8 @@ export function isSessionStoryQuestionnaireFilled(it = {}) {
         || (it.userOrientation && it.userOrientation !== 'any')
         || it.userOrientationCustom?.trim()
         || (it.originType && it.originType !== 'oc')
-        || (it.rating && it.rating !== 'sfw'),
+        || (it.rating && it.rating !== 'sfw')
+        || Boolean(it.lorebookEnabled && String(it.lorebookName || '').trim()),
     );
 }
 
@@ -656,8 +658,12 @@ export function computeSessionIntakeSummaryText(it = {}) {
             ? it.targetGenderCustom?.trim()
             : localizeOptionLabel('targetGender', it.targetGender, TARGET_GENDER_OPTIONS.find((g) => g.id === it.targetGender)?.label || ''))
         : '';
+    const lorePreview = (it.lorebookEnabled && String(it.lorebookName || '').trim())
+        ? `${tx('Лорбук:', 'Lorebook:')} ${String(it.lorebookName).trim()}`
+        : '';
     return hasStoryFilled
         ? [
+            lorePreview,
             it.fandomName?.trim(),
             it.settingEra?.trim(),
             targetGenderPreview,
@@ -1152,7 +1158,134 @@ export function renderUnifiedStoryIntakeFieldsHtml(sess, cfg) {
                 </div>
             </div>
         </details>
+
+        ${renderIntakeLorebookSpoilerHtml(sess)}
     </div>`;
+}
+
+function renderIntakeLorebookSpoilerHtml(sess) {
+    const it = sess?.intake || {};
+    const loreOpen = Boolean(state.intakeLorebookSpoilerOpen);
+    const loreInfo = resolveSelectedIntakeLorebookEntries(it);
+    const selectedBook = loreInfo.bookName;
+    const isLoadingBook = Boolean(selectedBook && state.intakeLorebookLoadingBook === selectedBook);
+    const worldPool = Array.isArray(state.worldNames) ? [...state.worldNames] : [];
+    if (selectedBook && !worldPool.includes(selectedBook)) {
+        worldPool.unshift(selectedBook);
+    }
+
+    let loreSummaryBadge = tx('Выкл.', 'Off');
+    if (it.lorebookEnabled) {
+        if (!selectedBook) {
+            loreSummaryBadge = tx('Вкл. · выберите книгу', 'On · pick book');
+        } else if (isLoadingBook && !loreInfo.catalogLoaded) {
+            loreSummaryBadge = `${selectedBook} · ${tx('загрузка...', 'loading...')}`;
+        } else if (loreInfo.catalogLoaded) {
+            loreSummaryBadge = `${selectedBook} (${loreInfo.selectedEntries.length}/${loreInfo.entries.length})`;
+        } else {
+            loreSummaryBadge = selectedBook;
+        }
+    }
+
+    const searchQ = String(state.intakeLorebookSearchQuery || '').trim().toLowerCase();
+
+    return `
+        <details class="nmf-spoiler" data-intake-lorebook-spoiler="1" data-spoiler-key="intake-lorebook" ${loreOpen ? 'open' : ''}>
+            <summary>
+                <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1">
+                    <span style="color:var(--nmf-accent);display:inline-flex;flex-shrink:0">${NMF_ICONS.book}</span>
+                    <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(tx('Лорбук мира (канон вселенной)', 'World Lorebook (Universe Canon)'))} · <strong id="nmf-intake-lore-summary" style="color:var(--nmf-accent);font-weight:600">${esc(loreSummaryBadge)}</strong></span>
+                </span>
+                ${NMF_ICONS.chevronDown}
+            </summary>
+            <div class="nmf-spoiler-body">
+                <div class="nmf-toggle-line" data-act="toggle-intake-lorebook-enabled">
+                    <div class="nmf-toggle-copy">
+                        <strong>${esc(tx('Читать Лорбук мира в Сюжетной анкете', 'Read World Lorebook in Story Questionnaire'))}</strong>
+                        <small>${esc(tx('Передаёт отмеченные записи как канон вселенной строго в режимах с Сюжетной анкетой. Выключите, чтобы не отправлять лор.', 'Sends checked entries as universe canon strictly in Story Questionnaire modes. Turn off to send zero lore.'))}</small>
+                    </div>
+                    <div class="nmf-switch ${it.lorebookEnabled ? 'nmf-on' : ''}"></div>
+                </div>
+
+                <div class="nmf-field">
+                    <div class="nmf-label">
+                        <span>${esc(tx('Выберите Лорбук из SillyTavern', 'Select Tavern Lorebook'))}</span>
+                        <button type="button" class="nmf-chip" data-act="refresh-intake-lorebooks" ${sess.frozen ? 'disabled' : ''}>${esc(tx('Обн.', 'Sync'))}</button>
+                    </div>
+                    <select class="nmf-select" data-intake-lorebook-select="1" ${sess.frozen ? 'disabled' : ''}>
+                        <option value="">${esc(tx('— Без Лорбука —', '— No Lorebook —'))}</option>
+                        ${worldPool.map((wName) => `<option value="${esc(wName)}" ${selectedBook === wName ? 'selected' : ''}>${esc(wName)}</option>`).join('')}
+                    </select>
+                </div>
+
+                ${selectedBook ? `
+                <div class="nmf-toggle-line" style="padding:7px 9px" data-act="toggle-intake-lorebook-attach">
+                    <div class="nmf-toggle-copy">
+                        <strong style="font-size:11.5px">${esc(tx('Автоматически прикреплять этот Лорбук к собранной V2-карточке', 'Auto-attach this Lorebook to built V2 cards'))}</strong>
+                    </div>
+                    <div class="nmf-switch ${it.lorebookAutoAttach !== false ? 'nmf-on' : ''}"></div>
+                </div>
+
+                <div class="nmf-intake-lore-panel ${!it.lorebookEnabled ? 'nmf-lore-muted' : ''}">
+                    ${!it.lorebookEnabled ? `
+                    <div style="font-size:11px;color:var(--nmf-text-muted);line-height:1.38">
+                        ${esc(tx('Переключатель выше выключен: отмеченные галочки сохранены, но записи сейчас не отправляются в ИИ.', 'Master toggle above is off: your entry checkmarks are preserved, but zero lore is sent right now.'))}
+                    </div>` : ''}
+
+                    ${(isLoadingBook && !loreInfo.catalogLoaded) ? `
+                    <div style="font-size:11.5px;color:var(--nmf-text-muted);padding:6px 2px">
+                        ${esc(tx('Читаем карточки Лорбука из SillyTavern...', 'Reading Lorebook entries from SillyTavern...'))}
+                    </div>` : (!loreInfo.catalogLoaded ? `
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                        <span style="font-size:11.5px;color:var(--nmf-text-muted)">${esc(tx('Список записей ещё не подгружен.', 'Entry list not loaded yet.'))}</span>
+                        <button type="button" class="nmf-chip" data-act="refresh-intake-lorebooks" ${sess.frozen ? 'disabled' : ''}>${esc(tx('Загрузить записи', 'Load Entries'))}</button>
+                    </div>` : (loreInfo.entries.length === 0 ? `
+                    <div style="font-size:11.5px;color:var(--nmf-text-muted);padding:4px 2px">
+                        ${esc(tx('В этом Лорбуке нет заполненных текстовых записей.', 'This Lorebook has no non-empty text entries.'))}
+                    </div>` : `
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+                        <span style="font-size:11.5px;font-weight:600;color:var(--nmf-text)">
+                            ${esc(tx('Фильтр записей (0 ток.)', 'Entry Filter (0 tok.)'))}: <span style="color:var(--nmf-accent)">${loreInfo.selectedEntries.length}/${loreInfo.entries.length}</span>${loreInfo.approxTokens > 0 ? ` <span style="font-weight:400;color:var(--nmf-text-muted)">(~${loreInfo.approxTokens} ${esc(tx('ток.', 'tok.'))})</span>` : ''}
+                        </span>
+                        <div style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap">
+                            <button type="button" class="nmf-chip" data-act="intake-lorebook-select-mode" data-lmode="active" ${sess.frozen ? 'disabled' : ''}>${esc(tx('Все активные', 'All Active'))}</button>
+                            <button type="button" class="nmf-chip" data-act="intake-lorebook-select-mode" data-lmode="constant" ${sess.frozen ? 'disabled' : ''}>${esc(tx('Постоянные', 'Constant Only'))}</button>
+                            <button type="button" class="nmf-chip" data-act="intake-lorebook-select-mode" data-lmode="none" ${sess.frozen ? 'disabled' : ''}>${esc(tx('Снять все', 'Clear All'))}</button>
+                        </div>
+                    </div>
+
+                    ${loreInfo.entries.length > 6 ? `
+                    <input type="text" class="nmf-input" style="padding:6px 9px;font-size:11.5px" data-intake-lore-search="1" value="${esc(state.intakeLorebookSearchQuery || '')}" placeholder="${esc(tx('Быстрый поиск по названиям и ключам записей...', 'Quick filter by entry title or keywords...'))}"/>` : ''}
+
+                    <div class="nmf-intake-lore-list">
+                        ${loreInfo.entries.map((entry) => {
+                            const checked = loreInfo.selectedUidsSet.has(String(entry.uid));
+                            const badgeText = entry.disable
+                                ? tx('Выкл. в книге', 'Disabled')
+                                : (entry.constant ? tx('Постоянная', 'Constant') : tx('По ключам', 'Keyword'));
+                            const approxEntryTok = Math.max(1, Math.ceil((entry.charCount || 1) / 3.8));
+                            const hay = `${entry.title} ${entry.keysPreview}`.toLowerCase();
+                            const hiddenBySearch = searchQ && !hay.includes(searchQ);
+                            const subParts = [
+                                `~${approxEntryTok} ${tx('ток.', 'tok.')}`,
+                                entry.keysPreview ? `${tx('ключи:', 'keys:')} ${entry.keysPreview}` : '',
+                            ].filter(Boolean).join(' · ');
+                            return `
+                            <button type="button" class="nmf-lore-entry-row ${checked ? 'nmf-on' : ''}" data-act="toggle-intake-lorebook-entry" data-uid="${esc(entry.uid)}" data-lore-hay="${esc(hay)}" style="${hiddenBySearch ? 'display:none' : ''}" ${sess.frozen ? 'disabled' : ''}>
+                                <span class="nmf-lore-entry-check">${checked ? NMF_ICONS.check : ''}</span>
+                                <span class="nmf-lore-entry-copy">
+                                    <span class="nmf-lore-entry-title-line">
+                                        <span class="nmf-lore-entry-title">${esc(entry.title)}</span>
+                                        <span class="nmf-lore-entry-badge ${entry.constant && !entry.disable ? 'nmf-const' : ''}">${esc(badgeText)}</span>
+                                    </span>
+                                    <span class="nmf-lore-entry-sub">${esc(subParts)}</span>
+                                </span>
+                            </button>`;
+                        }).join('')}
+                    </div>`))}
+                </div>` : ''}
+            </div>
+        </details>`;
 }
 
 export function renderHomeTab(sess) {

@@ -3,7 +3,7 @@ import {
     getCardBackupById,
     base64ToBytes,
     isValidNonEmptyPngBytes,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
 
 // CRC32 table for valid PNG tEXt ('chara') chunk embedding & verification
 const CRC_TABLE = (() => {
@@ -2155,6 +2155,61 @@ export async function fetchTavernRosterAndWorlds({ signal = null } = {}) {
         characters: Array.isArray(characters) ? characters : [],
         worlds,
     };
+}
+
+export async function fetchTavernLorebookCatalog(bookName, { signal = null } = {}) {
+    const cleanName = String(bookName || '').trim();
+    if (!cleanName) return [];
+    const headers = getTavernHeaders();
+    try {
+        const res = await fetch('/api/worldinfo/get', {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ name: cleanName }),
+            signal,
+        });
+        if (!res.ok) return [];
+        const data = await res.json();
+        const rawEntries = data?.entries && typeof data.entries === 'object'
+            ? Object.entries(data.entries)
+            : [];
+        const parsed = [];
+        for (const [mapKey, entry] of rawEntries) {
+            if (!entry || typeof entry !== 'object') continue;
+            const content = String(entry.content ?? '').trim();
+            if (!content) continue;
+            const uid = String(entry.uid !== undefined && entry.uid !== null ? entry.uid : mapKey).trim();
+            if (!uid) continue;
+            const keys = Array.isArray(entry.key)
+                ? entry.key.map((k) => String(k ?? '').trim()).filter(Boolean)
+                : [];
+            const rawComment = String(entry.comment ?? '').trim();
+            const title = rawComment || keys.slice(0, 3).join(', ') || `Entry #${uid}`;
+            parsed.push({
+                uid,
+                title,
+                keys,
+                keysPreview: keys.slice(0, 5).join(', '),
+                content,
+                constant: Boolean(entry.constant),
+                disable: Boolean(entry.disable),
+                displayIndex: Number.isFinite(Number(entry.displayIndex)) ? Number(entry.displayIndex) : 999999,
+                order: Number.isFinite(Number(entry.order)) ? Number(entry.order) : 100,
+                charCount: content.length,
+            });
+        }
+        parsed.sort((a, b) => {
+            const rankA = a.disable ? 2 : (a.constant ? 0 : 1);
+            const rankB = b.disable ? 2 : (b.constant ? 0 : 1);
+            if (rankA !== rankB) return rankA - rankB;
+            if (a.displayIndex !== b.displayIndex) return a.displayIndex - b.displayIndex;
+            if (a.order !== b.order) return b.order - a.order;
+            return String(a.uid).localeCompare(String(b.uid), undefined, { numeric: true });
+        });
+        return parsed;
+    } catch {
+        return [];
+    }
 }
 
 // Network helper with unified per-request timeout & combined AbortSignal (fixes NMF-016)

@@ -10,7 +10,7 @@ import {
     sanitizeUrlForLog,
     fetchWithTimeout,
     urlToDataUrl,
-} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mxt87kwh';
 
 // ── SILLYIMAGES & PROVIDER ADAPTER (fixes NMF-007, NMF-008, NMF-009, NMF-016) ──
 
@@ -2193,7 +2193,7 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
     const sourcePref = typeof options === 'string' ? options : (options.imageSource || 'auto');
     const profileId = typeof options === 'object' ? (options.imageProfileId || '') : '';
     const styleId = typeof options === 'object' ? (options.imageStyleId || '') : '';
-    const styleWrapMode = typeof options === 'object' ? (options.styleWrapMode || 'plain_prefix') : 'plain_prefix';
+    const styleWrapMode = typeof options === 'object' ? (options.styleWrapMode || 'sillyimages_tag') : 'sillyimages_tag';
     const negativePromptId = typeof options === 'object' ? (options.imageNegativeId || '') : '';
     const customNegativePrompt = typeof options === 'object' ? (options.imageCustomNegative || '') : '';
     const stSdCustomStyle = typeof options === 'object' ? (options.stSdCustomStyle || '') : '';
@@ -2357,7 +2357,7 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
         } else if (styleWrapMode === 'suffix') {
             baseStyledPrompt = `${mediumNeutralScenePrompt}\n\n${styleText}`;
         } else {
-            // 'plain_prefix' (default): clean direct style direction at the very top without bracket noise
+            // 'plain_prefix': clean direct style direction at the very top without bracket noise
             baseStyledPrompt = `${styleText}\n\n${mediumNeutralScenePrompt}`;
         }
     }
@@ -2514,8 +2514,16 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
                 } else if (supportsDedicatedNegative) {
                     delegatedPrompt = promptWithRefOnly;
                 }
+                const bridgeAbort = new AbortController();
+                const onParentAbort = () => {
+                    try { bridgeAbort.abort(signal?.reason || new Error('Cancelled')); } catch {}
+                };
+                if (signal) {
+                    if (signal.aborted) onParentAbort();
+                    else signal.addEventListener('abort', onParentAbort, { once: true });
+                }
                 const siOptions = {
-                    signal,
+                    signal: bridgeAbort.signal,
                     aspectRatio: aspect !== 'native' ? aspect : undefined,
                     negativePrompt: negativePrompt || '',
                     matchedAdditionalRefs: [],
@@ -2532,14 +2540,24 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
                         referencesFormat: refFmt,
                     }, null, 2);
                 }
+                let bridgeTimerId = null;
                 try {
-                    const generated = await liveReqProv.generate({
-                        prompt: delegatedPrompt,
-                        style: '',
-                        references: siRefs,
-                        settings: providerSettings,
-                        options: siOptions,
-                    });
+                    const effectiveArtTimeoutMs = Math.max(5000, Number(timeoutMs) || 120000);
+                    const generated = await Promise.race([
+                        liveReqProv.generate({
+                            prompt: delegatedPrompt,
+                            style: '',
+                            references: siRefs,
+                            settings: providerSettings,
+                            options: siOptions,
+                        }),
+                        new Promise((_, reject) => {
+                            bridgeTimerId = setTimeout(() => {
+                                try { bridgeAbort.abort(new Error('Timeout')); } catch {}
+                                reject(new Error(`${liveReqProv.displayName || apiType}: превышено время ожидания рендера иллюстрации (${Math.round(effectiveArtTimeoutMs / 1000)} сек.).`));
+                            }, effectiveArtTimeoutMs);
+                        }),
+                    ]);
                     let finalDataUrl = '';
                     if (typeof generated === 'string' && generated.startsWith('data:')) {
                         finalDataUrl = generated;
@@ -2576,6 +2594,9 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
                         lastRequestDiagnostics.art.responsePreview = String(liveErr?.message || liveErr || '').slice(0, 600);
                     }
                     throw liveErr;
+                } finally {
+                    if (bridgeTimerId) clearTimeout(bridgeTimerId);
+                    if (signal) signal.removeEventListener('abort', onParentAbort);
                 }
             }
         }

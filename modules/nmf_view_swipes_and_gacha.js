@@ -1,16 +1,16 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     hasPhraseInCommaField,
     splitCommaFieldItems,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     isEn,
     tx,
     getThemeUnpackCopy,
     getRarityLabel,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     SACRIFICE_FAIL_CHANCE_OPTIONS,
     GACHA_LUCK_OPTIONS,
@@ -27,15 +27,15 @@ import {
     createDefaultSession,
     parseGachaPlusTags,
     computeSacrificeWishGain,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     detectImageExtensions,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -60,14 +60,14 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxt87kwh';
 import {
     renderArtSyncTogglesBlock,
     isSessionStoryQuestionnaireFilled,
     consolidateLegacyStoryIntakeFields,
     consolidateLegacyGachaBans,
     renderStoryDynamicFieldHtml,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 
 export function renderFilterSummaryBanner(sess) {
     const it = sess.intake;
@@ -387,11 +387,11 @@ export function renderCandidateDossierModal(sess) {
                         <div class="nmf-hero-scrim">
                             ${cand.epithet ? `<div style="font-family:var(--nmf-font-mono);font-size:10px;text-transform:uppercase;letter-spacing:0.8px;color:${cand.stars >= 5 ? '#f5c25b' : 'var(--nmf-accent-2)'}">${esc(cand.epithet)}</div>` : ''}
                             <div class="nmf-hero-name">${esc(cand.name)}</div>
-                            ${cand.archetype ? `<div class="nmf-hero-arch">${esc(cand.archetype)}</div>` : ''}
                         </div>
                     </div>
 
                     <div class="nmf-profile-body">
+                        ${cand.archetype ? `<div class="nmf-hero-arch">${esc(cand.archetype)}</div>` : ''}
                         ${(!isLoading && artErrText) ? `
                         <div class="nmf-warn-box" style="border-color:#ff5c77;font-size:11px">
                             ${NMF_ICONS.warn}
@@ -498,7 +498,7 @@ export function renderCandidateEditModal(sess) {
                     </div>
                     <div class="nmf-field">
                         <label class="nmf-label">Архетип / Подзаголовок</label>
-                        <input type="text" class="nmf-input" id="nmf-ce-arch" value="${esc(cand.archetype || '')}"/>
+                        <textarea class="nmf-textarea" style="min-height:62px" id="nmf-ce-arch">${esc(cand.archetype || '')}</textarea>
                     </div>
                     <div class="nmf-field">
                         <label class="nmf-label">Описание / Завязка (можно переписать под себя)</label>
@@ -762,7 +762,7 @@ export function renderGachaSummonSubScreen(sess) {
                     <div class="nmf-toggle-line" data-act="toggle-gacha-same-archetypes">
                         <div class="nmf-toggle-copy">
                             <strong>${esc(tx('Разные архетипы (новые роли и миры)', 'Unique Archetypes (Fresh Roles & Worlds)'))}</strong>
-                            <small>${esc(tx('Каждый раз новое амплуа и вселенная (даже для одного имени)', 'Fresh roles & AU concepts every pull (even for the same name)'))}</small>
+                            <small>${esc(tx('Каждый раз новое амплуа и вселенная — ИИ видит до 25 прошлых архетипов (даже для одного имени)', 'Fresh roles & AU concepts — AI sees up to 25 recent archetypes (even for the same name)'))}</small>
                         </div>
                         <div class="nmf-switch ${!(typeof gc.allowSameArchetypes === 'boolean' ? gc.allowSameArchetypes : Boolean(gc.allowSameNames)) ? 'nmf-on' : ''}"></div>
                     </div>
@@ -1048,11 +1048,11 @@ export function renderWishRevealOverlay(sess) {
                             <div class="nmf-hero-scrim">
                                 ${colItem.epithet ? `<div style="font-family:var(--nmf-font-mono);font-size:10px;text-transform:uppercase;letter-spacing:0.8px;color:${colItem.stars >= 5 ? '#f5c25b' : 'var(--nmf-accent-2)'}">${esc(colItem.epithet)}</div>` : ''}
                                 <div class="nmf-hero-name">${esc(colItem.name)}</div>
-                                <div class="nmf-hero-arch">${esc(colItem.archetype)}</div>
                             </div>
                         </div>
 
                         <div class="nmf-profile-body">
+                            ${colItem.archetype ? `<div class="nmf-hero-arch">${esc(colItem.archetype)}</div>` : ''}
                             ${canArt ? (() => {
                                 const cardAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
                                 const curCardOv = colItem.gachaAspectOverride
@@ -1186,11 +1186,11 @@ export function renderSwipeTab(sess) {
             })()}
                 <div class="nmf-hero-scrim">
                     <div class="nmf-hero-name">${esc(current.name)}</div>
-                    <div class="nmf-hero-arch">${esc(current.archetype)}</div>
                 </div>
             </div>
 
             <div class="nmf-profile-body">
+                ${current.archetype ? `<div class="nmf-hero-arch">${esc(current.archetype)}</div>` : ''}
                 ${(!isArtLoading && artErrText) ? `
                 <div class="nmf-warn-box" style="border-color:#ff5c77;font-size:11px">
                     ${NMF_ICONS.warn}
@@ -1315,7 +1315,7 @@ export function renderSwipeStartModal(sess) {
                 <div class="nmf-toggle-line" data-act="toggle-swipe-same-archetypes">
                     <div class="nmf-toggle-copy">
                         <strong>${esc(tx('Разные архетипы (новые роли и миры)', 'Unique Archetypes (Fresh Roles & Worlds)'))}</strong>
-                        <small>${esc(tx('Каждый раз новые роли и вселенные (даже с одним именем)', 'Fresh roles & AU worlds every time (even with the same name)'))}</small>
+                        <small>${esc(tx('Каждый раз новые роли и вселенные — ИИ видит до 25 прошлых архетипов (даже с одним именем)', 'Fresh roles & AU worlds — AI sees up to 25 recent archetypes (even with the same name)'))}</small>
                     </div>
                     <div class="nmf-switch ${!(typeof td.allowSameArchetypes === 'boolean' ? td.allowSameArchetypes : Boolean(td.allowSameNames)) ? 'nmf-on' : ''}"></div>
                 </div>

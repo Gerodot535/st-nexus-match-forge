@@ -47,8 +47,6 @@ export const NMF_ICONS = {
     gear: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1-2 3.4-.2-.1a1.7 1.7 0 0 0-1.9.3l-.1.1H8.4l-.1-.1a1.7 1.7 0 0 0-1.9-.3l-.2.1-2-3.4.1-.1a1.7 1.7 0 0 0 .3-1.8v-.2a1.7 1.7 0 0 0-1.1-1.5H3.4v-4h.1a1.7 1.7 0 0 0 1.1-1.5V8.8a1.7 1.7 0 0 0-.3-1.8l-.1-.1 2-3.4.2.1a1.7 1.7 0 0 0 1.9-.3l.1-.1h7.2l.1.1a1.7 1.7 0 0 0 1.9.3l.2-.1 2 3.4-.1.1a1.7 1.7 0 0 0-.3 1.8v.2a1.7 1.7 0 0 0 1.1 1.5h.1v4h-.1a1.7 1.7 0 0 0-1.1 1.5z"/></svg>`,
     close: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
     plus: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
-    pause: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>`,
-    play: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square"><polygon points="6,4 20,12 6,20"/></svg>`,
     trash: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"><polyline points="3,6 5,6 21,6"/><path d="M19 6l-1 14H6L5 6"/><path d="M9 6V4h6v2"/></svg>`,
     dislike: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
     image: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"><rect x="3" y="3" width="18" height="18"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21,15 16,10 5,21"/></svg>`,
@@ -621,13 +619,15 @@ body:has(#nmf-dialog[open]) #toast-container > div {
     color: #ffffff;
 }
 .nmf-hero-arch {
-    margin-top: 3px;
-    font-family: var(--nmf-font-mono);
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
+    font-family: var(--nmf-font-body, inherit);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.48;
+    letter-spacing: 0.1px;
     color: var(--nmf-accent-2);
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--nmf-border);
+    word-break: break-word;
 }
 
 .nmf-profile-body {
@@ -2533,6 +2533,111 @@ details.nmf-spoiler[open] > summary {
     display: flex;
     flex-direction: column;
     gap: 9px;
+}
+
+.nmf-intake-lore-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px 9px;
+    border: 1px solid var(--nmf-border);
+    border-radius: var(--nmf-radius);
+    background: var(--nmf-surface-2);
+    transition: opacity 0.16s ease;
+}
+.nmf-intake-lore-panel.nmf-lore-muted {
+    opacity: 0.58;
+}
+.nmf-intake-lore-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 228px;
+    overflow-y: auto;
+    padding-right: 2px;
+}
+.nmf-lore-entry-row {
+    width: 100%;
+    text-align: left;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 7px 8px;
+    border: 1px solid var(--nmf-border);
+    border-radius: var(--nmf-radius);
+    background: var(--nmf-bg-card);
+    color: var(--nmf-text);
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease;
+}
+.nmf-lore-entry-row:hover {
+    border-color: var(--nmf-border-active);
+}
+.nmf-lore-entry-row.nmf-on {
+    border-color: var(--nmf-border-active);
+    background: rgba(128, 128, 128, 0.09);
+}
+.nmf-lore-entry-check {
+    width: 18px;
+    height: 18px;
+    min-width: 18px;
+    margin-top: 1px;
+    border-radius: 4px;
+    border: 1px solid var(--nmf-border-active);
+    background: rgba(128, 128, 128, 0.08);
+    color: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+.nmf-lore-entry-row.nmf-on .nmf-lore-entry-check {
+    background: var(--nmf-accent);
+    border-color: var(--nmf-accent);
+    color: var(--nmf-bg);
+}
+.nmf-lore-entry-copy {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.nmf-lore-entry-title-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.nmf-lore-entry-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--nmf-text);
+    line-height: 1.32;
+    word-break: break-word;
+}
+.nmf-lore-entry-badge {
+    font-family: var(--nmf-font-mono);
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid var(--nmf-border);
+    color: var(--nmf-text-muted);
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.nmf-lore-entry-badge.nmf-const {
+    border-color: var(--nmf-border-active);
+    color: var(--nmf-accent);
+}
+.nmf-lore-entry-sub {
+    font-size: 10.5px;
+    color: var(--nmf-text-muted);
+    line-height: 1.34;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .nmf-help-q {

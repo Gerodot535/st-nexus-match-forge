@@ -46,7 +46,12 @@ import {
     parseBlitzQuestionsResponse,
     buildAuReworkQuestionsRequest,
     buildReworkCardRequest,
-} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxknll50';
+    summarizeIntakeBlock,
+    registerIntakeLorebookCatalog,
+    clearIntakeLorebookCatalogCache,
+    syncIntakeLorebookDefaultSelection,
+    maybeAutoAttachIntakeLorebookToCard,
+} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
 
 import {
     setTestTavernContext,
@@ -80,7 +85,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxknll50';
+} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
 
 import {
     saveMediaDataUrl,
@@ -95,7 +100,7 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     clearMemoryVaultForTests,
-} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mxknll50';
+} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
 
 import {
     REVEAL_ASSET_URLS,
@@ -4420,9 +4425,9 @@ test('v1.0.0-beta.2: Optional Swipe Anti-Matches toggle (3..10, default off & 3,
     assert.equal(tMod.normalizeSession(sess, 1).tinder.passedAntiMatchesCount, 3);
     sess.tinder.passedAntiMatchesCount = 3;
 
-    // Populate 20 passed cards in real unshift order: index 0 is NEWEST (Герой_20), index 19 is OLDEST (Герой_1)
+    // Populate 30 passed cards in real unshift order: index 0 is NEWEST (Герой_30), index 29 is OLDEST (Герой_1)
     sess.tinder.passed = [];
-    for (let i = 1; i <= 20; i++) {
+    for (let i = 1; i <= 30; i++) {
         sess.tinder.passed.unshift({
             id: `p_${i}`,
             name: `Герой_${i}, 25`,
@@ -4432,7 +4437,7 @@ test('v1.0.0-beta.2: Optional Swipe Anti-Matches toggle (3..10, default off & 3,
         });
     }
 
-    // 1. Toggle explicitly OFF -> zero anti-match block in both Preset and JSON modes, seen names capped at 15 newest, and seen archetypes paired with names everywhere
+    // 1. Toggle explicitly OFF -> zero anti-match block in both Preset and JSON modes, seen names capped at 15 newest, and seen archetypes expanded to 25 newest everywhere
     sess.tinder.sendPassedAntiMatches = false;
     sess.gacha.collection = [
         { id: 'g_new', name: 'Маттео, 25', stars: 4, archetype: 'Флорентийский алхимик' },
@@ -4444,11 +4449,11 @@ test('v1.0.0-beta.2: Optional Swipe Anti-Matches toggle (3..10, default off & 3,
     const gachaJs = tMod.buildGachaSummonRequest(sess, ['ночь', 'тайна'], [4], 'json_schema').system;
     assert.equal(offPreset.includes('UNSELECTED ANTI-MATCHES'), false);
     assert.equal(offJson.user.includes('UNSELECTED ANTI-MATCHES'), false);
-    assert.equal(offPreset.includes('Герой_1,') || offPreset.includes('Герой_5'), false, 'Oldest names beyond newest 15 trimmed');
-    assert.ok(offPreset.includes('Герой_20') && offPreset.includes('Герой_6'), 'Newest 15 names from top of unshift list included');
-    assert.ok(offPreset.includes('ALREADY SEEN ARCHETYPES IN THIS SESSION') && offPreset.includes('Роль_20'));
-    assert.equal(offPreset.includes('Роль_10'), false, 'Oldest archetypes beyond newest 10 trimmed');
-    assert.ok(offJson.system.includes('ALREADY SEEN ARCHETYPES IN THIS SESSION') && offJson.system.includes('Роль_20'));
+    assert.equal(offPreset.includes('Герой_1,') || offPreset.includes('Герой_15,'), false, 'Oldest names beyond newest 15 trimmed');
+    assert.ok(offPreset.includes('Герой_30') && offPreset.includes('Герой_16'), 'Newest 15 names from top of unshift list included');
+    assert.ok(offPreset.includes('ALREADY SEEN ARCHETYPES IN THIS SESSION') && offPreset.includes('Роль_30') && offPreset.includes('Роль_6'));
+    assert.equal(offPreset.includes('Роль_5 |') || offPreset.endsWith('Роль_5.'), false, 'Oldest archetypes beyond newest 25 trimmed');
+    assert.ok(offJson.system.includes('ALREADY SEEN ARCHETYPES IN THIS SESSION') && offJson.system.includes('Роль_30') && offJson.system.includes('Роль_6'));
     assert.ok(gachaPre.includes('ALREADY SUMMONED ARCHETYPES IN THIS SESSION') && gachaPre.includes('Флорентийский алхимик'));
     assert.ok(gachaJs.includes('ALREADY SUMMONED ARCHETYPES IN THIS SESSION') && gachaJs.includes('Флорентийский алхимик'));
 
@@ -4467,10 +4472,10 @@ test('v1.0.0-beta.2: Optional Swipe Anti-Matches toggle (3..10, default off & 3,
     const onJson = tMod.buildTinderPreviewRequest(sess, 1, 'json_schema').user;
     for (const txt of [onPreset, onJson]) {
         assert.ok(txt.includes('[UNSELECTED ANTI-MATCHES SKIPPED BY USER'));
-        assert.equal(txt.includes('Имя: Герой_17'), false, '4th newest omitted when count=3');
+        assert.equal(txt.includes('Имя: Герой_27'), false, '4th newest omitted when count=3');
         assert.equal(txt.includes('Имя: Герой_1,'), false, 'Oldest tail cards never picked!');
-        assert.ok(txt.includes('1. Имя: Герой_20, 25\n   Архетип: Роль_20\n   Описание: Описание_20'));
-        assert.ok(txt.includes('3. Имя: Герой_18, 25\n   Архетип: Роль_18\n   Описание: Описание_18'));
+        assert.ok(txt.includes('1. Имя: Герой_30, 25\n   Архетип: Роль_30\n   Описание: Описание_30'));
+        assert.ok(txt.includes('3. Имя: Герой_28, 25\n   Архетип: Роль_28\n   Описание: Описание_28'));
         assert.equal(txt.includes('СЕКРЕТНЫЙ_ТЕГ_'), false, 'Tags strictly excluded from anti-match block');
     }
 
@@ -5154,11 +5159,13 @@ test('Gacha v2 Overhaul: Originality without examples, compact archetypes, neutr
     const tMod = await import('../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxaktzs1');
     const rMod = await import('../modules/nmf_runtime_actions.js?v=1.0.0-beta.2-mxaktzs1');
 
-    // 1. Giant bloated archetypes are cleanly compacted in both summon and ascension
-    const bloatedArch = 'Древний мастер теневого ордена с трагическим прошлым. Он провёл двадцать лет в изгнании среди горных туманов и теперь ищет ответы.';
-    const compacted = tMod.compactArchetypeField(bloatedArch);
-    assert.ok(compacted.length <= 86);
-    assert.equal(compacted.includes('Он провёл'), false);
+    // 1. Expressive multi-word archetypes are preserved intact (no 6-word / 86-char cut), while huge runaway blobs stay safely bounded at MAX_ARCHETYPE_CHARS
+    const richArch = 'Древний мастер теневого ордена с трагическим прошлым. Он провёл двадцать лет в изгнании среди горных туманов и теперь ищет ответы.';
+    const preserved = tMod.compactArchetypeField(richArch);
+    assert.equal(preserved, richArch, 'Rich expressive archetype (>6 words / >86 chars) must remain intact');
+    const runawayArch = 'Слово '.repeat(80).trim();
+    const bounded = tMod.compactArchetypeField(runawayArch);
+    assert.ok(bounded.length <= tMod.MAX_ARCHETYPE_CHARS, 'Runaway multi-paragraph blobs stay safely bounded');
 
     // 2. Gacha Age (digits only) + NSFW <18 minor guard
     const sess = tMod.createDefaultSession(1);
@@ -5478,4 +5485,273 @@ test('Live SillyImages Runtime Bridge: Direct delegation of reference limits, as
         aMod.__setLiveSillyImagesBridgeForTests(null);
         aMod.setTestTavernContext(null);
     }
+});
+
+test('Expanded Expressive Archetypes (Zero 6-Word Cap) & 25-Item Anti-Repeat History Window in Swipes and Gacha', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-arch25');
+    assert.equal(tMod.MAX_SEEN_ARCHETYPES, 25);
+    assert.ok(tMod.MAX_ARCHETYPE_CHARS >= 240);
+
+    const sess = tMod.createDefaultSession(72);
+    const longArchPrefix = 'Непредсказуемый картограф заброшенных подземных акведуков, который торгует старинными маршрутами';
+
+    // Populate 30 swipe cards (newest = 30, oldest = 1) and 30 gacha cards (newest = 30, oldest = 1)
+    sess.tinder.passed = [];
+    sess.gacha.collection = [];
+    for (let i = 1; i <= 30; i++) {
+        sess.tinder.passed.unshift({
+            id: `sw_${i}`,
+            name: `Свайп_${i}, 27`,
+            archetype: i === 30 ? `${longArchPrefix} #30` : `СвайпАрхетип_${i} с развёрнутым сюжетом и динамикой мира`,
+            pitch: `Сюжет ${i}`,
+        });
+        sess.gacha.collection.unshift({
+            id: `gc_${i}`,
+            name: `Гача_${i}, 28`,
+            stars: 4,
+            archetype: i === 30 ? `${longArchPrefix} #30` : `ГачаАрхетип_${i} с особой ролью и напряжением сеттинга`,
+            pitch: `История ${i}`,
+        });
+    }
+
+    // 1. Swipes send up to 25 newest archetypes WITHOUT truncating at 60 chars, in both Preset and JSON modes
+    const swipePreset = tMod.buildTinderPreviewRequest(sess, 1, 'prefill_user_msg').user;
+    const swipeJson = tMod.buildTinderPreviewRequest(sess, 1, 'json_schema').system;
+    for (const txt of [swipePreset, swipeJson]) {
+        assert.ok(txt.includes(`${longArchPrefix} #30`), 'Long expressive swipe archetype (>60 chars) must not be truncated');
+        assert.ok(txt.includes('СвайпАрхетип_6 с развёрнутым'), '25th newest swipe archetype must be included');
+        assert.equal(txt.includes('СвайпАрхетип_5 с развёрнутым'), false, '26th oldest swipe archetype must be trimmed');
+        assert.ok(txt.includes('Write a detailed archetype.'), 'Simple detailed archetype directive must be present in Swipes');
+        assert.equal(/2[-– ]to[-– ]6|2-6 word|CONCISE ARCHETYPE LAW/i.test(txt), false, 'No 6-word cap in Swipes');
+    }
+
+    // 2. Gacha sends up to 25 newest archetypes in both Preset and JSON modes, and removes 2-6 word cap from Summon, Alchemy & Ascension
+    const gachaPreset = tMod.buildGachaSummonRequest(sess, ['тайна', 'море'], [4], 'prefill_user_msg').user;
+    const gachaJson = tMod.buildGachaSummonRequest(sess, ['тайна', 'море'], [4], 'json_schema');
+    for (const txt of [gachaPreset, gachaJson.system]) {
+        assert.ok(txt.includes(`${longArchPrefix} #30`), 'Long expressive gacha archetype must remain intact in history');
+        assert.ok(txt.includes('ГачаАрхетип_6 с особой'), '25th newest gacha archetype must be included');
+        assert.equal(txt.includes('ГачаАрхетип_5 с особой'), false, '26th oldest gacha archetype must be trimmed');
+        assert.equal(/2[-– ]to[-– ]6|2-6 word|CONCISE ARCHETYPE LAW/i.test(txt), false, 'No 6-word cap in Gacha Summon');
+    }
+    assert.equal(/2-6 word/i.test(gachaJson.jsonSchema.value.properties.drops.items.properties.archetype.description), false);
+
+    const alchemyPreset = tMod.buildGachaFusionRequest(sess, sess.gacha.collection.slice(0, 2), '', 'prefill_user_msg').user;
+    const alchemyJson = tMod.buildGachaFusionRequest(sess, sess.gacha.collection.slice(0, 2), '', 'json_schema').system;
+    const ascendPreset = tMod.buildGachaStarAscensionRequest(sess, sess.gacha.collection[0], 5, 'prefill_user_msg').user;
+    const ascendJson = tMod.buildGachaStarAscensionRequest(sess, sess.gacha.collection[0], 5, 'json_schema');
+    for (const txt of [alchemyPreset, alchemyJson, ascendPreset, ascendJson.system, ascendJson.jsonSchema.value.properties.archetype.description]) {
+        assert.equal(/2[-– ]to[-– ]6|2-6 word|CONCISE ARCHETYPE LAW/i.test(txt), false, 'No 6-word cap in Alchemy or Ascension');
+    }
+
+    // 3. Preset mode remains 100% pure (no JSON originality engine leak)
+    assert.equal(gachaPreset.includes('ORIGINALITY & DIVERGENCE ENGINE'), false);
+});
+
+test('JSON Schema Weak-Model Resilience, Universal returnInvalid Guards & Anti-Hang Timeouts', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=json_weak_73');
+    const aMod = await import('../modules/nmf_card_io_and_art.js?v=json_weak_73');
+    const sess = tMod.createDefaultSession(1);
+
+    // 1. Every JSON Schema builder explicitly sets returnInvalid: true so SillyTavern Core never wipes markdown/thought-wrapped weak-model replies into "{}"
+    const schemaChecks = [
+        tMod.buildFullCardRequest(sess, 'Idea', 'json_schema').jsonSchema,
+        tMod.buildTinderPreviewRequest(sess, 1, 'json_schema').jsonSchema,
+        tMod.buildBlitzQuestionsRequest(sess, -1, 'json_schema').jsonSchema,
+        tMod.buildVisualPromptRefinementRequest({ name: 'Hero', description: 'Knight' }, '', sess.intake, 'json_schema').jsonSchema,
+        tMod.buildGachaSummonRequest(sess, ['tag'], [3], 'json_schema').jsonSchema,
+        tMod.buildCardTranslationRequest({ name: 'Hero', description: 'Text' }, 'English', 'json_schema').jsonSchema,
+        tMod.buildExtractCardTemplateRequest({ name: 'Hero', description: '## Bio\nText' }, '', sess.intake, 'json_schema').jsonSchema,
+        tMod.buildConceptSinglePlanRequest(sess, null, 'json_schema').jsonSchema,
+        tMod.buildConceptSeriesPlanRequest(sess, null, 'json_schema').jsonSchema,
+        tMod.buildGachaStarAscensionRequest(sess, { name: 'Hero', stars: 2 }, 3, 'json_schema').jsonSchema,
+        tMod.buildAudioVibeExtractionRequest(sess, 'Track', 'json_schema').jsonSchema,
+        tMod.buildMusicVibeTranslationRequest('Song meaning text', 'Russian', 'json_schema').jsonSchema,
+        tMod.buildInsertPhotoIntoGreetingRequest({ greetingText: 'Hello', persistedImgTag: '<img src="x">', mode: 'json_schema' }).jsonSchema,
+        tMod.buildSceneIllustPromptFromGreetingRequest({ greetingText: 'Rainy street at night', mode: 'json_schema' }).jsonSchema,
+    ];
+    for (const sc of schemaChecks) {
+        assert.ok(sc && sc.returnInvalid === true, `Schema ${sc?.name || 'inline'} must include returnInvalid: true`);
+    }
+
+    // 2. Weak-model malformed JSON repairs (raw newlines inside strings + trailing commas) & flexible field aliases
+    const weakSwipeSingle = `Here is the profile:\n\`\`\`json\n{\n  "char_name": "Элиас Вейн",\n  "compatibility": "94%",\n  "role": "Усталый архивариус запретных хроник",\n  "description": "Первая строка описания\nВторая строка без экранирования",\n  "looks": "Тёмное пальто и очки в тонкой оправе",\n  "greeting": "Ты опоздал ровно на три столетия.",\n  "tags": "мистика, архив, тайны",\n  "visual_prompt": "young archivist in dark coat, lantern light",\n}\n\`\`\``;
+    const swipes1 = tMod.parseTinderPreviewResponse(weakSwipeSingle);
+    assert.equal(swipes1.length, 1);
+    assert.equal(swipes1[0].name, 'Элиас Вейн');
+    assert.equal(swipes1[0].compatibility, 94);
+    assert.ok(swipes1[0].pitch.includes('Вторая строка'));
+    assert.equal(swipes1[0].appearance, 'Тёмное пальто и очки в тонкой оправе');
+    assert.ok(swipes1[0].imagePrompt.includes('young archivist'));
+
+    // Partial batch where a weak model left 1 empty stub object inside "characters" wrapper
+    const weakSwipePartialBatch = JSON.stringify({
+        characters: [
+            { title: 'Кира, 24', bio: 'Механик орбитального дока', looks: 'Короткая стрижка' },
+            {},
+            { name: 'Рейн', pitch: 'Навигатор туманных троп' },
+        ],
+    });
+    const swipes2 = tMod.parseTinderPreviewResponse(weakSwipePartialBatch);
+    assert.equal(swipes2.length, 2, 'Valid cards in a batch survive even when one sibling item is empty');
+    assert.equal(swipes2[0].name, 'Кира, 24');
+    assert.equal(swipes2[1].name, 'Рейн');
+
+    // Weak Gacha single object + "pulls" wrapper, Blitz "quiz"/"text"/"choices", Full V2 "character" wrapper + array fields
+    const gachaWeak = tMod.parseGachaSummonResponse('{"pulls":[{"char_name":"Селеста","subtitle":"Голос прилива","bio":"Хранительница маяка","visual":"Серебристый плащ",}, {}]}', [4]);
+    assert.equal(gachaWeak.length, 1);
+    assert.equal(gachaWeak[0].name, 'Селеста');
+    assert.equal(gachaWeak[0].stars, 4);
+
+    const blitzWeak = tMod.parseBlitzQuestionsResponse('{"quiz":[{"text":"Где начинается встреча?","choices":"В старом поезде | На причале | В архиве",}]}');
+    assert.equal(blitzWeak.length, 1);
+    assert.equal(blitzWeak[0].options.length, 3);
+
+    const cardWeak = tMod.parseFullCardResponse(JSON.stringify({
+        character: {
+            char_name: 'Аврелий',
+            personality: ['Спокойный', 'Наблюдательный'],
+            first_message: 'Добро пожаловать в обсерваторию.',
+        },
+    }), 'json_schema');
+    assert.equal(cardWeak.name, 'Аврелий');
+    assert.ok(cardWeak.personality.includes('Спокойный'));
+    assert.equal(cardWeak.first_mes, 'Добро пожаловать в обсерваторию.');
+
+    // Plain-text fallbacks never crash when weak model ignores JSON completely
+    assert.ok(tMod.parseMusicVibeTranslationResponse('Песня о тихой надежде посреди зимней бури.').includes('надежде'));
+    assert.ok(tMod.parseInsertPhotoIntoGreetingResponse('Тёплый свет лампы падал на стол.', '<img src="/test.png">').includes('<img src="/test.png">'));
+
+    // 3. runLlmGeneration enforces returnInvalid: true, unwraps stream generators in generateRawData, and aborts hung sockets via timeoutMs
+    let seenSchema = null;
+    try {
+        aMod.setTestTavernContext({
+            mainApi: 'openai',
+            generateRawData: async ({ jsonSchema }) => {
+                seenSchema = jsonSchema;
+                return async function* () {
+                    yield { text: '{"candidates":[{"name":"Потоковый Герой","pitch":"Из стрима"}]}' };
+                };
+            },
+        });
+        const streamOut = await aMod.runLlmGeneration({
+            system: 'S',
+            user: 'U',
+            jsonSchema: { name: 'custom_inline', strict: true, value: { type: 'object' } },
+            transportMode: 'json_schema',
+        });
+        assert.equal(seenSchema?.returnInvalid, true);
+        assert.equal(tMod.parseTinderPreviewResponse(streamOut)[0].name, 'Потоковый Герой');
+
+        aMod.setTestTavernContext({
+            mainApi: 'openai',
+            generateRawData: () => new Promise(() => {}), // Hung proxy socket
+        });
+        await assert.rejects(
+            () => aMod.runLlmGeneration({
+                system: 'S',
+                user: 'U',
+                jsonSchema: { name: 'hang_test', value: { type: 'object' } },
+                transportMode: 'json_schema',
+                timeoutMs: 45,
+            }),
+            /Превышено время ожидания/,
+        );
+    } finally {
+        aMod.setTestTavernContext(null);
+    }
+});
+
+test('Story Questionnaire World Lorebook Reader (1B): Master Toggle On/Off, Zero-Token Entry Filter, Clear-All Persistence & Strict Gacha/AU Isolation', () => {
+    clearIntakeLorebookCatalogCache();
+    const bookName = '[2.1] SUCC-U-VERSE (RU)';
+    registerIntakeLorebookCatalog(bookName, [
+        { uid: '26', title: 'SETTING [General Modern Fantasy]', content: 'CANON_SETTING_2024_SOLARTON', constant: true, disable: false },
+        { uid: '3', title: 'Campus Locations', content: 'CANON_BASILISK_LIBRARY_WYRM_DORMS', constant: false, disable: false, keys: ['campus', 'кампус'] },
+        { uid: '13', title: 'Disabled NPC Stan', content: 'DISABLED_NPC_STAN_SECRET', constant: false, disable: true, keys: ['Stan'] },
+        { uid: '43', title: 'Active NPC Vincent', content: 'ACTIVE_NPC_VINCENT_HOCKEY', constant: false, disable: false, keys: ['Vincent'] },
+    ]);
+
+    const sess = createDefaultSession(1);
+    assert.equal(sess.intake.lorebookEnabled, false);
+    assert.equal(sess.intake.lorebookName, '');
+
+    // 1. Default state sends zero lore
+    assert.equal(summarizeIntakeBlock(sess, { modeContext: 'swipe' }).includes('CANON_SETTING_2024_SOLARTON'), false);
+
+    // 2. Selecting book & enabling master toggle initializes active entries (26, 3, 43) while excluding disabled (13)
+    sess.intake.lorebookName = bookName;
+    sess.intake.lorebookEnabled = true;
+    syncIntakeLorebookDefaultSelection(sess.intake);
+    assert.deepEqual(sess.intake.lorebookSelectedUids, ['26', '3', '43']);
+
+    const swipePromptOn = summarizeIntakeBlock(sess, { modeContext: 'swipe' });
+    assert.equal(swipePromptOn.includes('CANON_SETTING_2024_SOLARTON'), true);
+    assert.equal(swipePromptOn.includes('CANON_BASILISK_LIBRARY_WYRM_DORMS'), true);
+    assert.equal(swipePromptOn.includes('ACTIVE_NPC_VINCENT_HOCKEY'), true);
+    assert.equal(swipePromptOn.includes('DISABLED_NPC_STAN_SECRET'), false);
+
+    // 3. Unchecking specific NPC entry ('43') removes it from prompt while keeping canon setting ('26', '3')
+    sess.intake.lorebookSelectedUids = ['26', '3'];
+    const filteredPrompt = summarizeIntakeBlock(sess, { modeContext: 'swipe' });
+    assert.equal(filteredPrompt.includes('CANON_BASILISK_LIBRARY_WYRM_DORMS'), true);
+    assert.equal(filteredPrompt.includes('ACTIVE_NPC_VINCENT_HOCKEY'), false);
+
+    // 4. Master toggle OFF strictly disables lorebook output while preserving user's selected UIDs for later re-enable
+    sess.intake.lorebookEnabled = false;
+    const toggledOffPrompt = summarizeIntakeBlock(sess, { modeContext: 'swipe' });
+    assert.equal(toggledOffPrompt.includes('CANON_SETTING_2024_SOLARTON'), false);
+    assert.equal(toggledOffPrompt.includes('ATTACHED WORLD LOREBOOK'), false);
+    assert.deepEqual(sess.intake.lorebookSelectedUids, ['26', '3']);
+
+    // Re-enabling master toggle restores exact filtered entries
+    sess.intake.lorebookEnabled = true;
+    assert.equal(summarizeIntakeBlock(sess, { modeContext: 'swipe' }).includes('CANON_SETTING_2024_SOLARTON'), true);
+    assert.equal(summarizeIntakeBlock(sess, { modeContext: 'swipe' }).includes('ACTIVE_NPC_VINCENT_HOCKEY'), false);
+
+    // 5. Strict isolation: Gacha, Blitz (none / gacha), and AU Rework (without Story Questionnaire) receive ZERO lorebook leakage
+    const gachaReq = buildGachaSummonRequest(sess, 'json_schema', [5]);
+    assert.equal((gachaReq.system + '\n' + gachaReq.user).includes('CANON_SETTING_2024_SOLARTON'), false);
+
+    sess.blitz.sourceMode = 'none';
+    const blitzNonePrompt = summarizeIntakeBlock(sess, { modeContext: 'blitz' });
+    assert.equal(blitzNonePrompt.includes('CANON_SETTING_2024_SOLARTON'), false);
+
+    sess.blitz.sourceMode = 'story';
+    const blitzStoryPrompt = summarizeIntakeBlock(sess, { modeContext: 'blitz' });
+    assert.equal(blitzStoryPrompt.includes('CANON_SETTING_2024_SOLARTON'), true);
+
+    const auIsolatedCard = buildFullCardRequest(sess, 'AU Brief', 'json_schema', { modeContext: 'rework', useIntake: false });
+    assert.equal((auIsolatedCard.system + '\n' + auIsolatedCard.user).includes('CANON_SETTING_2024_SOLARTON'), false);
+
+    const auWithIntakeCard = buildFullCardRequest(sess, 'AU Brief', 'json_schema', { modeContext: 'rework', useIntake: true });
+    assert.equal((auWithIntakeCard.system + '\n' + auWithIntakeCard.user).includes('CANON_SETTING_2024_SOLARTON'), true);
+
+    // 6. Clear-All ([]) persists cleanly without auto-refilling back to defaults, and auto-attach respects toggles
+    const cardA = { name: 'Hero A', world: '' };
+    maybeAutoAttachIntakeLorebookToCard(cardA, sess, { modeContext: 'swipe', useIntake: true });
+    assert.equal(cardA.world, bookName);
+
+    const cardGacha = { name: 'Gacha Hero', world: '' };
+    maybeAutoAttachIntakeLorebookToCard(cardGacha, sess, { modeContext: 'gacha', useIntake: true });
+    assert.equal(cardGacha.world, '');
+
+    sess.intake.lorebookAutoAttach = false;
+    const cardNoAttach = { name: 'Hero B', world: '' };
+    maybeAutoAttachIntakeLorebookToCard(cardNoAttach, sess, { modeContext: 'swipe', useIntake: true });
+    assert.equal(cardNoAttach.world, '');
+
+    sess.intake.lorebookSelectedUids = [];
+    syncIntakeLorebookDefaultSelection(sess.intake);
+    assert.deepEqual(sess.intake.lorebookSelectedUids, []);
+    assert.equal(summarizeIntakeBlock(sess, { modeContext: 'swipe' }).includes('CANON_SETTING_2024_SOLARTON'), false);
+
+    // 7. Normalization preserves fields across reloads
+    const normRes = normalizeAndMigrateSettings({ sessions: [sess], activeSessionId: sess.id });
+    const reloadedIt = normRes.settings.sessions[0].intake;
+    assert.equal(reloadedIt.lorebookEnabled, true);
+    assert.equal(reloadedIt.lorebookName, bookName);
+    assert.equal(reloadedIt.lorebookAutoAttach, false);
+    assert.deepEqual(reloadedIt.lorebookSelectedUids, []);
+    clearIntakeLorebookCatalogCache();
 });

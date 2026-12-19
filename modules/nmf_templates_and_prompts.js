@@ -1,7 +1,7 @@
 // 8 Character, World & RPG Card Formats synthesized from ST / Chub / JanitorAI / GM-Authoring guides
 // Note (NMF-017): World Sandbox and RPG GM Engine are structured content templates packaged inside standard Character Card V2 (chara_card_v2).
-import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=1.0.0-beta.2-mxknll50';
-import { normalizeUserTagLibrary, splitCommaFieldItems } from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxknll50';
+import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
+import { normalizeUserTagLibrary, splitCommaFieldItems } from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
 
 export const SETTINGS_SCHEMA_VERSION = 9;
 export const VALID_REASONING_EFFORTS = Object.freeze(['auto', 'min', 'low', 'medium', 'high', 'max']);
@@ -10,6 +10,9 @@ export const MAX_CUSTOM_STORY_MODES = 30;
 export const MAX_LIKED_CANDIDATES = 100;
 export const MAX_PASSED_CANDIDATES = 50;
 export const MAX_GACHA_COLLECTION = 80;
+export const MAX_SEEN_ARCHETYPES = 25;
+export const MAX_ARCHETYPE_CHARS = 1000;
+const DETAILED_ARCHETYPE_RULE = 'Write a detailed archetype.';
 export const MAX_SAVED_VAULT = 60;
 export const GACHA_CYCLE_LIMIT = 10;
 export const DEFAULT_GACHA_COOLDOWN_MINUTES = 120;
@@ -530,8 +533,8 @@ export const ALT_GREETING_LANG_OPTIONS = Object.freeze([
 ]);
 
 export const STYLE_WRAP_OPTIONS = Object.freeze([
-    { id: 'plain_prefix', label: 'Прямой префикс стиля (чистая подача)' },
     { id: 'sillyimages_tag', label: 'Тег [STYLE: ...] (как в чате SillyImages)' },
+    { id: 'plain_prefix', label: 'Прямой префикс стиля (чистая подача)' },
     { id: 'suffix', label: 'В конце промпта (мягкий акцент)' },
 ]);
 
@@ -1305,9 +1308,9 @@ export const TINDER_PREVIEW_JSON_SCHEMA = Object.freeze({
                     properties: {
                         name: { type: 'string' },
                         compatibility: { type: 'number' },
-                        archetype: { type: 'string' },
-                        pitch: { type: 'string' },
-                        appearance: { type: 'string' },
+                        archetype: { type: 'string', description: 'Detailed archetype' },
+                        pitch: { type: 'string', description: 'Detailed description: who they are, background, personality, stakes, and story hook with the player' },
+                        appearance: { type: 'string', description: 'Detailed visual appearance, features, expression, attire, signature details, and atmosphere' },
                         quote: { type: 'string' },
                         tags: { type: 'array', items: { type: 'string' } },
                         image_prompt: { type: 'string' },
@@ -1372,9 +1375,9 @@ export const GACHA_SUMMON_JSON_SCHEMA = Object.freeze({
                     properties: {
                         name: { type: 'string' },
                         epithet: { type: 'string', description: 'Short 2-4 word card subtitle without star or rarity codes' },
-                        archetype: { type: 'string', description: 'Concise 2-6 word role and core vibe label ONLY — never full sentences' },
-                        pitch: { type: 'string' },
-                        appearance: { type: 'string' },
+                        archetype: { type: 'string', description: 'Detailed archetype' },
+                        pitch: { type: 'string', description: 'Detailed description: who they are, background, personality, stakes, and story hook with the player' },
+                        appearance: { type: 'string', description: 'Detailed visual appearance, features, expression, attire, signature details, and atmosphere' },
                         quote: { type: 'string' },
                         tags: { type: 'array', items: { type: 'string' } },
                         image_prompt: { type: 'string' },
@@ -1913,7 +1916,7 @@ export function isWorldOrRpgMode(intake) {
         || intake?.originType === 'rpg_gm';
 }
 
-export function sanitizeIsolatedCardIntake(baseIntake = {}, { targetOriginType = 'oc' } = {}) {
+export function sanitizeIsolatedCardIntake(baseIntake = {}, { targetOriginType = 'oc', stripStoryLorebook = false } = {}) {
     const safe = baseIntake && typeof baseIntake === 'object' ? baseIntake : {};
     const nextOrigin = targetOriginType || 'oc';
     const specialWorldOrCastFormats = new Set(['world_sandbox', 'rpg_gm_engine', 'cast_hub']);
@@ -1924,11 +1927,158 @@ export function sanitizeIsolatedCardIntake(baseIntake = {}, { targetOriginType =
         else if (nextOrigin === 'duo_group') nextFormat = 'cast_hub';
         else nextFormat = 'dossier_19';
     }
-    return {
+    const result = {
         ...safe,
         originType: nextOrigin,
         cardFormat: nextFormat,
     };
+    if (stripStoryLorebook) {
+        result.lorebookEnabled = false;
+        result.lorebookName = '';
+        result.lorebookSelectedUids = [];
+    }
+    return result;
+}
+
+const intakeLorebookCatalogMap = new Map();
+
+export function registerIntakeLorebookCatalog(bookName, entries = []) {
+    const cleanName = String(bookName || '').trim();
+    if (!cleanName) return [];
+    const normalized = Array.isArray(entries)
+        ? entries
+            .filter((e) => e && typeof e === 'object' && String(e.content ?? '').trim())
+            .map((e, idx) => {
+                const content = String(e.content ?? '').trim();
+                const uid = String(e.uid !== undefined && e.uid !== null ? e.uid : idx).trim();
+                const keys = Array.isArray(e.keys)
+                    ? e.keys.map((k) => String(k ?? '').trim()).filter(Boolean)
+                    : (Array.isArray(e.key) ? e.key.map((k) => String(k ?? '').trim()).filter(Boolean) : []);
+                const title = String(e.title ?? e.comment ?? '').trim() || keys.slice(0, 3).join(', ') || `Entry #${uid}`;
+                return {
+                    uid,
+                    title,
+                    keys,
+                    keysPreview: String(e.keysPreview ?? keys.slice(0, 5).join(', ')).trim(),
+                    content,
+                    constant: Boolean(e.constant),
+                    disable: Boolean(e.disable),
+                    charCount: content.length,
+                };
+            })
+        : [];
+    intakeLorebookCatalogMap.set(cleanName, normalized);
+    return normalized;
+}
+
+export function getIntakeLorebookCatalog(bookName) {
+    const cleanName = String(bookName || '').trim();
+    if (!cleanName || !intakeLorebookCatalogMap.has(cleanName)) return null;
+    return intakeLorebookCatalogMap.get(cleanName) || [];
+}
+
+export function clearIntakeLorebookCatalogCache(bookName = '') {
+    const cleanName = String(bookName || '').trim();
+    if (cleanName) {
+        intakeLorebookCatalogMap.delete(cleanName);
+    } else {
+        intakeLorebookCatalogMap.clear();
+    }
+}
+
+export function syncIntakeLorebookDefaultSelection(intake, entries = null) {
+    if (!intake || typeof intake !== 'object') return false;
+    const bookName = String(intake.lorebookName || '').trim();
+    if (!bookName) return false;
+    const cat = Array.isArray(entries) ? entries : getIntakeLorebookCatalog(bookName);
+    if (!Array.isArray(cat)) return false;
+    if (intake.lorebookSelectionInitBook === bookName && Array.isArray(intake.lorebookSelectedUids)) {
+        const validUids = new Set(cat.map((e) => String(e.uid)));
+        intake.lorebookSelectedUids = intake.lorebookSelectedUids
+            .map((u) => String(u ?? '').trim())
+            .filter((u) => validUids.has(u));
+        return false;
+    }
+    intake.lorebookSelectedUids = cat
+        .filter((e) => !e.disable && e.content)
+        .map((e) => String(e.uid));
+    intake.lorebookSelectionInitBook = bookName;
+    return true;
+}
+
+export function resolveSelectedIntakeLorebookEntries(intake = {}) {
+    const enabled = Boolean(intake?.lorebookEnabled);
+    const bookName = String(intake?.lorebookName || '').trim();
+    const cat = bookName ? getIntakeLorebookCatalog(bookName) : null;
+    const catalogLoaded = Array.isArray(cat);
+    const entries = catalogLoaded ? cat : [];
+    let selectedUidsSet;
+    if (catalogLoaded) {
+        if (intake?.lorebookSelectionInitBook === bookName && Array.isArray(intake?.lorebookSelectedUids)) {
+            selectedUidsSet = new Set(intake.lorebookSelectedUids.map((u) => String(u ?? '').trim()).filter(Boolean));
+        } else {
+            selectedUidsSet = new Set(entries.filter((e) => !e.disable && e.content).map((e) => String(e.uid)));
+        }
+    } else {
+        selectedUidsSet = new Set(
+            Array.isArray(intake?.lorebookSelectedUids)
+                ? intake.lorebookSelectedUids.map((u) => String(u ?? '').trim()).filter(Boolean)
+                : [],
+        );
+    }
+    const selectedEntries = entries.filter((e) => selectedUidsSet.has(String(e.uid)));
+    const totalChars = selectedEntries.reduce((acc, e) => acc + (Number(e.charCount) || e.content.length || 0), 0);
+    const approxTokens = totalChars > 0 ? Math.max(1, Math.ceil(totalChars / 3.8)) : 0;
+    return {
+        enabled,
+        bookName,
+        catalogLoaded,
+        entries,
+        selectedUidsSet,
+        selectedEntries,
+        totalChars,
+        approxTokens,
+    };
+}
+
+export function compileSelectedIntakeLorebookPromptBlock(intake = {}, { maxChars = 24000 } = {}) {
+    if (!intake || !intake.lorebookEnabled) return '';
+    const bookName = String(intake.lorebookName || '').trim();
+    if (!bookName) return '';
+    const info = resolveSelectedIntakeLorebookEntries(intake);
+    if (!info.catalogLoaded || !info.selectedEntries.length) return '';
+
+    const chunks = [];
+    let usedChars = 0;
+    const safeLimit = Math.max(800, Number(maxChars) || 24000);
+    for (const entry of info.selectedEntries) {
+        const chunk = `--- [${entry.title}] ---\n${entry.content}`;
+        if (usedChars + chunk.length > safeLimit) {
+            const remain = safeLimit - usedChars;
+            if (remain > 160) {
+                chunks.push(`${chunk.slice(0, remain).trimEnd()}...`);
+            }
+            break;
+        }
+        chunks.push(chunk);
+        usedChars += chunk.length + 2;
+    }
+    if (!chunks.length) return '';
+    return [
+        `[ATTACHED WORLD LOREBOOK / CANON DATABASE: ${bookName}]`,
+        `Treat the selected worldbook records below as the canonical setting, rules, factions, species, locations, and background lore for this story session. Do NOT copy existing NPC profiles as the generated character unless explicitly requested by the user; ensure new characters and events fit organically into this universe:`,
+        chunks.join('\n\n'),
+    ].join('\n');
+}
+
+export function maybeAutoAttachIntakeLorebookToCard(cardObj, session, { modeContext = 'architect', useIntake = true, isolatedOriginType = '' } = {}) {
+    if (!cardObj || typeof cardObj !== 'object') return cardObj;
+    if (String(cardObj.world || '').trim()) return cardObj;
+    const eff = resolveEffectiveCardIntake(session, { modeContext, useIntake, isolatedOriginType });
+    if (eff?.lorebookEnabled && eff?.lorebookAutoAttach !== false && String(eff?.lorebookName || '').trim()) {
+        cardObj.world = String(eff.lorebookName).trim();
+    }
+    return cardObj;
 }
 
 export function shieldMacrosForPrompt(str) {
@@ -1955,11 +2105,12 @@ export function shieldPromptMacrosByPlayerMode(str, playerNameMode = 'macro') {
 export function resolveEffectiveCardIntake(session, { modeContext = 'architect', useIntake = true, originKind = '', isolatedOriginType = '' } = {}) {
     const baseIntake = session?.intake || createDefaultSession(1).intake;
     if (useIntake === false || originKind === 'standalone') {
-        return sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: isolatedOriginType || 'oc' });
+        return sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: isolatedOriginType || 'oc', stripStoryLorebook: true });
     }
     if (modeContext === 'gacha' || originKind === 'gacha') {
         return sanitizeIsolatedCardIntake(baseIntake, {
             targetOriginType: mapGachaTargetToOriginType(session?.gacha?.wishPrefs?.targetType),
+            stripStoryLorebook: true,
         });
     }
     if (modeContext === 'rework' || originKind === 'au_rework') {
@@ -1972,11 +2123,12 @@ export function resolveEffectiveCardIntake(session, { modeContext = 'architect',
         const bMode = resolveBlitzEffectiveSourceMode(session);
         const seedHit = resolveBlitzSeedCandidate(session);
         if (bMode === 'none') {
-            return sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: 'oc' });
+            return sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: 'oc', stripStoryLorebook: true });
         }
         if (bMode === 'gacha' || seedHit?.source === 'gacha') {
             return sanitizeIsolatedCardIntake(baseIntake, {
                 targetOriginType: mapGachaTargetToOriginType(session?.gacha?.wishPrefs?.targetType),
+                stripStoryLorebook: true,
             });
         }
         if (seedHit?.source === 'photo') {
@@ -1984,25 +2136,26 @@ export function resolveEffectiveCardIntake(session, { modeContext = 'architect',
                 ? sanitizeIsolatedCardIntake(baseIntake, {
                     targetOriginType: isWorldOrRpgMode(baseIntake) ? 'oc' : (baseIntake.originType || 'oc'),
                 })
-                : sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: 'oc' });
+                : sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: 'oc', stripStoryLorebook: true });
         }
         if (seedHit?.source === 'concept') {
             const isConceptWorld = Boolean(seedHit.entity?.subjectKind === 'world');
             return sanitizeIsolatedCardIntake(baseIntake, {
                 targetOriginType: isConceptWorld ? 'world_sandbox' : 'oc',
+                stripStoryLorebook: bMode !== 'story',
             });
         }
     }
     if (originKind === 'idea' && session?.architect?.useIntake === false) {
-        return sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: 'oc' });
+        return sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: 'oc', stripStoryLorebook: true });
     }
     if (originKind === 'photo') {
         return session?.photoLab?.useIntake
             ? baseIntake
-            : sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: 'oc' });
+            : sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: 'oc', stripStoryLorebook: true });
     }
     if (originKind === 'concept') {
-        return sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: 'oc' });
+        return sanitizeIsolatedCardIntake(baseIntake, { targetOriginType: 'oc', stripStoryLorebook: true });
     }
     return baseIntake;
 }
@@ -2401,6 +2554,11 @@ export function createDefaultSession(index = 1) {
             targetAge: '',
             targetOrientation: 'any',
             targetOrientationCustom: '',
+            lorebookEnabled: false,
+            lorebookName: '',
+            lorebookAutoAttach: true,
+            lorebookSelectionInitBook: '',
+            lorebookSelectedUids: [],
             playerNameMode: 'macro',
             activeStyleProfileId: '',
         },
@@ -2677,20 +2835,14 @@ export function sanitizeCardMetaPollution(rawText, { isTags = false } = {}) {
 export function compactArchetypeField(raw = '') {
     let clean = sanitizeCardMetaPollution(String(raw || '').replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim());
     if (!clean) return '';
-    if (clean.length > 68) {
-        const firstSentence = clean.split(/(?<=[.!?])\s+/)[0] || clean;
-        if (firstSentence.length >= 4) {
-            clean = firstSentence.replace(/[.!?]+$/, '').trim();
-        }
-    }
-    if (clean.length > 86) {
+    if (clean.length > MAX_ARCHETYPE_CHARS) {
         const words = clean.split(/\s+/);
         let acc = '';
         for (const w of words) {
-            if ((acc + ' ' + w).trim().length > 84) break;
+            if ((acc + ' ' + w).trim().length > MAX_ARCHETYPE_CHARS - 2) break;
             acc = (acc + ' ' + w).trim();
         }
-        clean = acc || clean.slice(0, 84).trim();
+        clean = acc || clean.slice(0, MAX_ARCHETYPE_CHARS - 2).trim();
     }
     return clean;
 }
@@ -2738,7 +2890,7 @@ function normalizeGachaCardEntry(rawItem, idx = 0) {
                     name: String(d.name || '').slice(0, 80),
                     epithet: String(d.epithet || '').slice(0, 80),
                     stars: Math.max(1, Math.min(5, Math.round(Number(d.stars) || 3))),
-                    archetype: String(d.archetype || '').slice(0, 100),
+                    archetype: String(d.archetype || '').slice(0, MAX_ARCHETYPE_CHARS),
                     pitch: String(d.pitch || '').slice(0, 450),
                     appearance: String(d.appearance || '').slice(0, 450),
                     tags: Array.isArray(d.tags) ? d.tags.map(String).slice(0, 8) : [],
@@ -2921,6 +3073,13 @@ export function normalizeSession(rawSession, index = 1) {
     if (!intake.originType) intake.originType = 'oc';
     if (!intake.cardFormat) intake.cardFormat = 'dossier_19';
     alignCardFormatWithOriginType(intake);
+    intake.lorebookEnabled = Boolean(rawIntake.lorebookEnabled);
+    intake.lorebookName = String(rawIntake.lorebookName ?? '').trim().slice(0, 260);
+    intake.lorebookAutoAttach = rawIntake.lorebookAutoAttach !== undefined ? Boolean(rawIntake.lorebookAutoAttach) : true;
+    intake.lorebookSelectionInitBook = String(rawIntake.lorebookSelectionInitBook ?? '').trim().slice(0, 260);
+    intake.lorebookSelectedUids = Array.isArray(rawIntake.lorebookSelectedUids)
+        ? [...new Set(rawIntake.lorebookSelectedUids.map((u) => String(u ?? '').trim()).filter(Boolean))].slice(0, 1000)
+        : [];
     intake.cardLanguageCustom = stripAccidentalLanguageBraces(rawIntake.cardLanguageCustom || '');
     intake.firstMesLanguageCustom = stripAccidentalLanguageBraces(rawIntake.firstMesLanguageCustom || '');
     const rawFmLang = stripAccidentalLanguageBraces(rawIntake.firstMesLanguage || '');
@@ -3370,7 +3529,7 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
             imageSource: 'auto',
             imageProfileId: '',
             imageStyleId: '',
-            styleWrapMode: 'plain_prefix',
+            styleWrapMode: 'sillyimages_tag',
             stSdCustomStyle: '',
             stSdPromptOrder: 'style_first',
             imageNegativeId: '',
@@ -3495,7 +3654,7 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
         imageStyleId: typeof rawCfg.imageStyleId === 'string' ? rawCfg.imageStyleId : '',
         styleWrapMode: ['plain_prefix', 'sillyimages_tag', 'suffix'].includes(rawCfg.styleWrapMode)
             ? rawCfg.styleWrapMode
-            : 'plain_prefix',
+            : 'sillyimages_tag',
         stSdCustomStyle: typeof rawCfg.stSdCustomStyle === 'string' ? rawCfg.stSdCustomStyle : '',
         stSdPromptOrder: rawCfg.stSdPromptOrder === 'character_first' ? 'character_first' : 'style_first',
         imageNegativeId: typeof rawCfg.imageNegativeId === 'string' ? rawCfg.imageNegativeId : '',
@@ -3794,6 +3953,7 @@ export function summarizeIntakeBlock(session, { modeContext = 'swipe', purpose =
         includePreviewLang
             ? `- Target Language for Human-Facing Previews & Quizzes: ${userLangSpec.directive}${purpose === 'full' ? ' (for intermediate UI previews/quizzes ONLY — do NOT apply this language to the V2 card fields above!)' : ''}`
             : '',
+        compileSelectedIntakeLorebookPromptBlock(it),
     ].filter(Boolean).join('\n');
 
     return shieldPromptMacrosByPlayerMode(rawText, it.playerNameMode || 'macro');
@@ -3870,6 +4030,98 @@ function scanBalancedJsonCandidates(str) {
     return out;
 }
 
+function tryRepairBalancedWeakJson(snippet) {
+    const src = String(snippet || '').trim();
+    if (!src) return '';
+    // Step 1: Escape raw control characters (\n, \r, \t) strictly inside JSON string literals
+    let out = '';
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < src.length; i++) {
+        const ch = src[i];
+        if (inStr) {
+            if (esc) {
+                out += ch;
+                esc = false;
+            } else if (ch === '\\') {
+                out += ch;
+                esc = true;
+            } else if (ch === '"') {
+                out += ch;
+                inStr = false;
+            } else if (ch === '\n') {
+                out += '\\n';
+            } else if (ch === '\r') {
+                // skip raw CR inside string literal
+            } else if (ch === '\t') {
+                out += '\\t';
+            } else {
+                out += ch;
+            }
+            continue;
+        }
+        if (ch === '"') {
+            inStr = true;
+        }
+        out += ch;
+    }
+    if (inStr) return '';
+    // Step 2: Strip trailing commas outside string literals before } or ]
+    let cleaned = '';
+    inStr = false;
+    esc = false;
+    for (let i = 0; i < out.length; i++) {
+        const ch = out[i];
+        if (inStr) {
+            cleaned += ch;
+            if (esc) esc = false;
+            else if (ch === '\\') esc = true;
+            else if (ch === '"') inStr = false;
+            continue;
+        }
+        if (ch === '"') {
+            inStr = true;
+            cleaned += ch;
+            continue;
+        }
+        if (ch === ',') {
+            let k = i + 1;
+            while (k < out.length && /\s/.test(out[k])) k++;
+            if (k < out.length && (out[k] === '}' || out[k] === ']')) {
+                continue;
+            }
+        }
+        cleaned += ch;
+    }
+    return cleaned;
+}
+
+function coerceWeakJsonText(val) {
+    if (typeof val === 'string') return val;
+    if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+    if (Array.isArray(val)) {
+        return val.map((item) => coerceWeakJsonText(item).trim()).filter(Boolean).join('\n');
+    }
+    if (val && typeof val === 'object') {
+        return Object.entries(val)
+            .map(([k, v]) => {
+                const txt = coerceWeakJsonText(v).trim();
+                return txt ? `${k}: ${txt}` : '';
+            })
+            .filter(Boolean)
+            .join('\n');
+    }
+    return '';
+}
+
+function unwrapWeakCardObject(val) {
+    if (!val || typeof val !== 'object' || Array.isArray(val)) return null;
+    if (val.data && typeof val.data === 'object' && !Array.isArray(val.data)) return val.data;
+    if (val.card && typeof val.card === 'object' && !Array.isArray(val.card)) return val.card;
+    if (val.character && typeof val.character === 'object' && !Array.isArray(val.character)) return val.character;
+    return val;
+}
+
 export function extractJsonLoose(raw, validatorFn = null) {
     if (raw && typeof raw === 'object') {
         if (!validatorFn || validatorFn(raw)) return raw;
@@ -3889,7 +4141,7 @@ export function extractJsonLoose(raw, validatorFn = null) {
         const direct = JSON.parse(cleaned);
         if (!validatorFn || validatorFn(direct)) return direct;
     } catch {
-        // Fall through to balanced candidate extraction
+        // Fall through to balanced candidate extraction & weak-model repair
     }
 
     const candidates = scanBalancedJsonCandidates(cleaned);
@@ -3897,14 +4149,27 @@ export function extractJsonLoose(raw, validatorFn = null) {
     const parsedAny = [];
 
     for (const snippet of candidates) {
+        let val = undefined;
+        let ok = false;
         try {
-            const val = JSON.parse(snippet);
+            val = JSON.parse(snippet);
+            ok = true;
+        } catch {
+            const repaired = tryRepairBalancedWeakJson(snippet);
+            if (repaired) {
+                try {
+                    val = JSON.parse(repaired);
+                    ok = true;
+                } catch {
+                    // Ignore unrepairable fragment
+                }
+            }
+        }
+        if (ok) {
             parsedAny.push(val);
             if (!validatorFn || validatorFn(val)) {
                 parsedValid.push(val);
             }
-        } catch {
-            // Ignore malformed fragment
         }
     }
 
@@ -3919,11 +4184,18 @@ export function extractJsonLoose(raw, validatorFn = null) {
 }
 
 function isValidFullCardJsonShape(val) {
-    if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
-    const d = val.data && typeof val.data === 'object' && !Array.isArray(val.data) ? val.data : val;
-    if (typeof d.name !== 'string' || !d.name.trim()) return false;
-    if (typeof d.description !== 'string' && typeof d.first_mes !== 'string') return false;
-    if (d.alternate_greetings !== undefined && !Array.isArray(d.alternate_greetings) && typeof d.alternate_greetings !== 'string') {
+    const d = unwrapWeakCardObject(val);
+    if (!d) return false;
+    const rawName = d.name ?? d.char_name ?? d.character_name;
+    if (typeof rawName !== 'string' || !rawName.trim()) return false;
+    const hasBody = Boolean(
+        coerceWeakJsonText(d.description).trim()
+        || coerceWeakJsonText(d.first_mes ?? d.first_message ?? d.greeting).trim()
+        || coerceWeakJsonText(d.personality).trim()
+        || coerceWeakJsonText(d.scenario).trim()
+    );
+    if (!hasBody) return false;
+    if (d.alternate_greetings !== undefined && d.alternate_greetings !== null && !Array.isArray(d.alternate_greetings) && typeof d.alternate_greetings !== 'string') {
         return false;
     }
     return true;
@@ -4014,7 +4286,7 @@ export function buildFullCardRequest(session, extraBrief = '', mode = 'prefill_u
         ? [
             `HUMAN COLLECTION PREVIEW REQUIREMENT (MANDATORY):`,
             `- In addition to the full V2 card fields, write a concise, vivid human-facing preview strictly in ${userLangSpec.directive} (matching our Swipe/Collection card format, zero markdown ## headings, zero meta commentary or roleplay tips):`,
-            `  1) preview_archetype / [[NMF_PREVIEW_ARCH]]: short headline / role & vibe (3-7 words).`,
+            `  1) preview_archetype / [[NMF_PREVIEW_ARCH]]: detailed archetype.`,
             `  2) preview_quote / [[NMF_PREVIEW_QUOTE]]: one characteristic in-character line or atmospheric epigraph.`,
             `  3) preview_pitch / [[NMF_PREVIEW_PITCH]]: engaging 3-4 sentence summary of who this is and the story hook.`,
             `  4) preview_appearance / [[NMF_PREVIEW_LOOKS]]: clean 2-3 sentence prose summary of visible appearance from the artwork.`,
@@ -4073,7 +4345,7 @@ export function buildFullCardRequest(session, extraBrief = '', mode = 'prefill_u
         `Output EVERY section wrapped inside these exact double-bracket tags (do NOT wrap everything in a code block):`,
         `[[NMF_NAME]]${worldMode ? 'World / Campaign Title' : 'Character Name'}[[/NMF_NAME]]`,
         ...(includeHumanPreview ? [
-            `[[NMF_PREVIEW_ARCH]]Short headline / archetype in ${userLangSpec.shortLabel}[[/NMF_PREVIEW_ARCH]]`,
+            `[[NMF_PREVIEW_ARCH]]Detailed archetype in ${userLangSpec.shortLabel}[[/NMF_PREVIEW_ARCH]]`,
             `[[NMF_PREVIEW_QUOTE]]Characteristic quote in ${userLangSpec.shortLabel}[[/NMF_PREVIEW_QUOTE]]`,
             `[[NMF_PREVIEW_PITCH]]Concise 3-4 sentence human preview summary in ${userLangSpec.shortLabel}[[/NMF_PREVIEW_PITCH]]`,
             `[[NMF_PREVIEW_LOOKS]]Clean 2-3 sentence appearance summary in ${userLangSpec.shortLabel}[[/NMF_PREVIEW_LOOKS]]`,
@@ -4132,40 +4404,48 @@ export function parseFullCardResponse(raw, mode = 'prefill_user_msg', playerName
     } else {
         const validator = cleanFallbackName
             ? (val) => {
-                if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
-                const d = val.data && typeof val.data === 'object' && !Array.isArray(val.data) ? val.data : val;
-                if (d.name !== undefined && typeof d.name !== 'string') return false;
-                if (typeof d.description !== 'string' && typeof d.first_mes !== 'string') return false;
-                if (d.alternate_greetings !== undefined && !Array.isArray(d.alternate_greetings) && typeof d.alternate_greetings !== 'string') {
+                const d = unwrapWeakCardObject(val);
+                if (!d) return false;
+                const rawName = d.name ?? d.char_name ?? d.character_name;
+                if (rawName !== undefined && rawName !== null && typeof rawName !== 'string') return false;
+                const hasBody = Boolean(
+                    coerceWeakJsonText(d.description).trim()
+                    || coerceWeakJsonText(d.first_mes ?? d.first_message ?? d.greeting).trim()
+                    || coerceWeakJsonText(d.personality).trim()
+                    || coerceWeakJsonText(d.scenario).trim()
+                );
+                if (!hasBody) return false;
+                if (d.alternate_greetings !== undefined && d.alternate_greetings !== null && !Array.isArray(d.alternate_greetings) && typeof d.alternate_greetings !== 'string') {
                     return false;
                 }
                 return true;
             }
             : isValidFullCardJsonShape;
         const rawObj = extractJsonLoose(raw, validator);
-        const obj = rawObj.data && typeof rawObj.data === 'object' ? rawObj.data : rawObj;
-        const altList = Array.isArray(obj.alternate_greetings)
-            ? obj.alternate_greetings.filter((x) => typeof x === 'string' || typeof x === 'number').map(String).filter(Boolean)
-            : (typeof obj.alternate_greetings === 'string' && obj.alternate_greetings.trim() ? [obj.alternate_greetings.trim()] : []);
+        const obj = unwrapWeakCardObject(rawObj) || rawObj;
+        const altRawVal = obj.alternate_greetings ?? obj.alternateGreetings;
+        const altList = Array.isArray(altRawVal)
+            ? altRawVal.filter((x) => typeof x === 'string' || typeof x === 'number').map(String).filter(Boolean)
+            : (typeof altRawVal === 'string' && altRawVal.trim() ? [altRawVal.trim()] : []);
         const tagsText = Array.isArray(obj.tags)
             ? obj.tags.map((t) => String(t).trim()).filter(Boolean).join(', ')
             : String(obj.tags ?? '').trim();
 
         res = {
-            name: String(obj.name || '').trim() || cleanFallbackName,
-            previewArchetype: typeof obj.preview_archetype === 'string' ? obj.preview_archetype.trim() : '',
-            previewQuote: typeof obj.preview_quote === 'string' ? obj.preview_quote.trim() : '',
-            previewPitch: typeof obj.preview_pitch === 'string' ? obj.preview_pitch.trim() : '',
-            previewAppearance: typeof obj.preview_appearance === 'string' ? obj.preview_appearance.trim() : '',
-            description: typeof obj.description === 'string' ? obj.description.trim() : '',
-            personality: typeof obj.personality === 'string' ? obj.personality.trim() : '',
-            scenario: typeof obj.scenario === 'string' ? obj.scenario.trim() : '',
-            first_mes: typeof obj.first_mes === 'string' ? obj.first_mes.trim() : '',
+            name: String(obj.name ?? obj.char_name ?? obj.character_name ?? '').trim() || cleanFallbackName,
+            previewArchetype: coerceWeakJsonText(obj.preview_archetype ?? obj.previewArchetype).trim(),
+            previewQuote: coerceWeakJsonText(obj.preview_quote ?? obj.previewQuote).trim(),
+            previewPitch: coerceWeakJsonText(obj.preview_pitch ?? obj.previewPitch).trim(),
+            previewAppearance: coerceWeakJsonText(obj.preview_appearance ?? obj.previewAppearance).trim(),
+            description: coerceWeakJsonText(obj.description).trim(),
+            personality: coerceWeakJsonText(obj.personality).trim(),
+            scenario: coerceWeakJsonText(obj.scenario).trim(),
+            first_mes: coerceWeakJsonText(obj.first_mes ?? obj.first_message ?? obj.greeting).trim(),
             alternate_greetings: altList,
-            mes_example: typeof obj.mes_example === 'string' ? obj.mes_example.trim() : '',
-            system_prompt: typeof obj.system_prompt === 'string' ? obj.system_prompt.trim() : '',
-            post_history_instructions: typeof obj.post_history_instructions === 'string' ? obj.post_history_instructions.trim() : '',
-            creator_notes: typeof obj.creator_notes === 'string' ? obj.creator_notes.trim() : '',
+            mes_example: coerceWeakJsonText(obj.mes_example ?? obj.example_dialogue ?? obj.mesExample).trim(),
+            system_prompt: coerceWeakJsonText(obj.system_prompt).trim(),
+            post_history_instructions: coerceWeakJsonText(obj.post_history_instructions).trim(),
+            creator_notes: coerceWeakJsonText(obj.creator_notes ?? obj.creatorNotes).trim(),
             tags: tagsText,
             imagePrompt: typeof (obj.image_prompt ?? obj.imagePrompt) === 'string'
                 ? String(obj.image_prompt ?? obj.imagePrompt).trim()
@@ -4252,9 +4532,9 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
     const seenSwipeArchetypes = (!allowSameArchetypes && !(isRequestedSingleCanon && !hasExplicitSwipeArchSetting))
         ? [...new Set(
             swipeRecencyList
-                .map((c) => String(c?.archetype || '').replace(/\s+/g, ' ').trim().slice(0, 60))
+                .map((c) => compactArchetypeField(c?.archetype || ''))
                 .filter((ar) => ar.length >= 3),
-        )].slice(0, 10)
+        )].slice(0, MAX_SEEN_ARCHETYPES)
         : [];
     const seenArchetypesRule = (!allowSameArchetypes && seenSwipeArchetypes.length > 0)
         ? `ALREADY SEEN ARCHETYPES IN THIS SESSION (do not output near-duplicate clones of these character combinations; if the user's own parameters or wishes ask for a specific role, era, or culture, ALWAYS honor the user's request with a fresh take): ${seenSwipeArchetypes.join(' | ')}.`
@@ -4295,6 +4575,7 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
         return {
             system: shieldPromptMacrosByPlayerMode([
                 `You are NexusMatch Swipe Generator. Generate ${count} ${entityDesc}. Write all human-readable preview fields (name, archetype, pitch, appearance, quote, tags) in ${previewLangSpec.directive}, and write image_prompt in English. Respect all disliked/banned tags strictly.`,
+                DETAILED_ARCHETYPE_RULE,
                 sameNameRule,
                 TAG_VIBE_AND_ORIGINALITY_LAW,
                 antiSlopBlock,
@@ -4314,6 +4595,7 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
             `Generate ${count} ${entityDesc}.`,
             `Preview Display Language (for name, archetype, pitch, looks, quote, tags — read by the user): ${previewLangSpec.directive}.`,
             `Strictly avoid every disliked tag and rejected pattern listed below!`,
+            DETAILED_ARCHETYPE_RULE,
             sameNameRule,
             TAG_VIBE_AND_ORIGINALITY_LAW,
             antiSlopBlock,
@@ -4326,9 +4608,9 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
             `[[NMF_CANDIDATE]]`,
             `[[NMF_C_NAME]]${worldMode ? 'World / RPG Campaign Name' : 'Name, Age'}[[/NMF_C_NAME]]`,
             `[[NMF_C_MATCH]]Compatibility % number between 78 and 99[[/NMF_C_MATCH]]`,
-            `[[NMF_C_ARCHETYPE]]${worldMode ? 'Genre / Core System & World Scale' : 'Short Headline / Occupation & Vibe'}[[/NMF_C_ARCHETYPE]]`,
-            `[[NMF_C_PITCH]]${worldMode ? '2-3 punchy sentences on world conflict, factions, and player starting hook' : '2-3 punchy sentences: core bio, personal stakes, and story hook with the player'}[[/NMF_C_PITCH]]`,
-            `[[NMF_C_LOOKS]]${worldMode ? 'Key visual aesthetic, landmarks, and atmosphere of the setting' : 'Concise striking visual appearance'}[[/NMF_C_LOOKS]]`,
+            `[[NMF_C_ARCHETYPE]]${worldMode ? 'Detailed world archetype' : 'Detailed archetype'}[[/NMF_C_ARCHETYPE]]`,
+            `[[NMF_C_PITCH]]${worldMode ? 'Detailed world description: factions, central conflict, atmosphere, and player starting hook' : 'Detailed character description: who they are, background, personality, personal stakes, and story hook with the player'}[[/NMF_C_PITCH]]`,
+            `[[NMF_C_LOOKS]]${worldMode ? 'Detailed visual aesthetic, landmarks, and atmosphere of the setting' : 'Detailed visual appearance, features, expression, attire, and signature details'}[[/NMF_C_LOOKS]]`,
             `[[NMF_C_QUOTE]]${worldMode ? 'Atmospheric epigraph, world rumor, or System boot line' : 'Characteristic first-impression quote'}[[/NMF_C_QUOTE]]`,
             `[[NMF_C_TAGS]]tag1, tag2, tag3, tag4, tag5[[/NMF_C_TAGS]]`,
             `[[NMF_C_IMG]]Detailed English visual prompt[[/NMF_C_IMG]]`,
@@ -4338,10 +4620,39 @@ export function buildTinderPreviewRequest(session, count = 1, mode = 'prefill_us
     };
 }
 
+function isWeakCandidateRecord(c) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return false;
+    const nm = String(c.name ?? c.char_name ?? c.character_name ?? c.title ?? '').trim();
+    const hasProfileField = Boolean(
+        coerceWeakJsonText(c.pitch ?? c.description ?? c.bio ?? c.summary ?? c.about ?? c.background).trim()
+        || coerceWeakJsonText(c.archetype ?? c.role ?? c.class ?? c.concept ?? c.subtitle).trim()
+        || coerceWeakJsonText(c.appearance ?? c.looks ?? c.visual ?? c.visual_appearance).trim()
+        || coerceWeakJsonText(c.quote ?? c.greeting ?? c.tagline ?? c.line ?? c.first_line).trim()
+        || coerceWeakJsonText(c.epithet).trim()
+    );
+    return Boolean(nm) || hasProfileField;
+}
+
+function extractWeakCandidatesList(val, extraKeys = []) {
+    if (Array.isArray(val)) return val.filter(isWeakCandidateRecord);
+    if (!val || typeof val !== 'object') return [];
+    const keys = [...extraKeys, 'candidates', 'drops', 'characters', 'cards', 'profiles', 'swipes', 'pulls', 'summons', 'items', 'results', 'list', 'data'];
+    for (const k of keys) {
+        if (Array.isArray(val[k])) {
+            return val[k].filter(isWeakCandidateRecord);
+        }
+    }
+    // Single unwrapped object returned by a weak model when count === 1 (must have name + at least one preview field so full V2 cards or unrelated objects don't collide)
+    const nm = String(val.name ?? val.char_name ?? val.character_name ?? val.title ?? '').trim();
+    const hasPreviewMarker = Boolean(
+        val.pitch || val.archetype || val.appearance || val.looks || val.quote || val.epithet || val.compatibility || val.image_prompt || val.imagePrompt
+    );
+    if (nm && hasPreviewMarker) return [val];
+    return [];
+}
+
 function isValidSwipeCandidatesShape(val) {
-    const arr = Array.isArray(val) ? val : (val && typeof val === 'object' ? val.candidates : null);
-    if (!Array.isArray(arr) || arr.length === 0) return false;
-    return arr.every((c) => c && typeof c === 'object' && !Array.isArray(c) && typeof c.name === 'string' && c.name.trim());
+    return extractWeakCandidatesList(val, ['candidates']).length > 0;
 }
 
 export function parseTinderPreviewResponse(raw, playerNameMode = 'macro') {
@@ -4372,22 +4683,28 @@ export function parseTinderPreviewResponse(raw, playerNameMode = 'macro') {
     }
 
     const obj = extractJsonLoose(raw, isValidSwipeCandidatesShape);
-    const arr = Array.isArray(obj) ? obj : (obj.candidates || []);
+    const arr = extractWeakCandidatesList(obj, ['candidates']);
     return arr.map((c) => {
-        const baseName = String(c.name || 'Кандидат').trim();
+        const baseName = String(c.name ?? c.char_name ?? c.character_name ?? c.title ?? 'Кандидат').trim() || 'Кандидат';
         const fullLabel = c.age && !baseName.includes(String(c.age)) ? `${baseName}, ${c.age}` : baseName;
+        const parsedCompat = parseFloat(String(c.compatibility ?? c.match ?? '').replace('%', '').trim());
+        const rawArch = coerceWeakJsonText(c.archetype ?? c.role ?? c.class ?? c.concept ?? c.subtitle).trim();
+        const rawPitch = coerceWeakJsonText(c.pitch ?? c.description ?? c.bio ?? c.summary ?? c.about ?? c.background).trim();
+        const rawLooks = coerceWeakJsonText(c.appearance ?? c.looks ?? c.visual ?? c.visual_appearance).trim();
+        const rawQuote = coerceWeakJsonText(c.quote ?? c.greeting ?? c.tagline ?? c.line ?? c.first_line).trim();
+        const rawImg = coerceWeakJsonText(c.image_prompt ?? c.imagePrompt ?? c.visual_prompt ?? c.art_prompt ?? c.prompt).trim();
         return {
             id: 'cand_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
             name: fullLabel,
-            compatibility: Number.isFinite(Number(c.compatibility))
-                ? Math.min(99, Math.max(60, Number(c.compatibility)))
+            compatibility: Number.isFinite(parsedCompat)
+                ? Math.min(99, Math.max(60, Math.round(parsedCompat)))
                 : (85 + Math.floor(Math.random() * 14)),
-            archetype: normalizeCardMacros(String(c.archetype || '').trim(), baseName, playerNameMode),
-            pitch: normalizeCardMacros(String(c.pitch || '').trim(), baseName, playerNameMode),
-            appearance: normalizeCardMacros(String(c.appearance || '').trim(), baseName, playerNameMode),
-            quote: normalizeCardMacros(String(c.quote || '').trim(), baseName, playerNameMode),
-            tags: Array.isArray(c.tags) ? c.tags.map(String) : String(c.tags || '').split(',').map((s) => s.trim()).filter(Boolean),
-            imagePrompt: String(c.image_prompt || c.imagePrompt || '').trim(),
+            archetype: normalizeCardMacros(rawArch, baseName, playerNameMode),
+            pitch: normalizeCardMacros(rawPitch, baseName, playerNameMode),
+            appearance: normalizeCardMacros(rawLooks, baseName, playerNameMode),
+            quote: normalizeCardMacros(rawQuote, baseName, playerNameMode),
+            tags: Array.isArray(c.tags) ? c.tags.map(String).map((s) => s.trim()).filter(Boolean) : String(c.tags || '').split(',').map((s) => s.trim()).filter(Boolean),
+            imagePrompt: rawImg,
             avatarId: '',
             avatarDataUrl: '',
         };
@@ -4521,10 +4838,27 @@ export function buildBlitzQuestionsRequest(session, singleIndexToReplace = -1, m
     };
 }
 
+function extractWeakQuestionsList(val) {
+    const pickText = (q) => {
+        if (typeof q === 'string') return q.trim();
+        if (!q || typeof q !== 'object' || Array.isArray(q)) return '';
+        return String(q.question ?? q.text ?? q.prompt ?? q.title ?? q.q ?? '').trim();
+    };
+    if (Array.isArray(val)) return val.filter((q) => Boolean(pickText(q)));
+    if (!val || typeof val !== 'object') return [];
+    for (const k of ['questions', 'quiz', 'items', 'prompts', 'list', 'data']) {
+        if (Array.isArray(val[k])) {
+            return val[k].filter((q) => Boolean(pickText(q)));
+        }
+    }
+    if (pickText(val) && (val.question !== undefined || val.options !== undefined || val.choices !== undefined)) {
+        return [val];
+    }
+    return [];
+}
+
 function isValidBlitzQuestionsShape(val) {
-    const arr = Array.isArray(val) ? val : (val && typeof val === 'object' ? val.questions : null);
-    if (!Array.isArray(arr) || arr.length === 0) return false;
-    return arr.every((q) => (typeof q === 'string' && q.trim()) || (q && typeof q === 'object' && typeof q.question === 'string' && q.question.trim()));
+    return extractWeakQuestionsList(val).length > 0;
 }
 
 export function parseBlitzQuestionsResponse(raw) {
@@ -4547,14 +4881,29 @@ export function parseBlitzQuestionsResponse(raw) {
     }
 
     const obj = extractJsonLoose(raw, isValidBlitzQuestionsShape);
-    const arr = Array.isArray(obj) ? obj : (obj.questions || []);
-    return arr.map((q) => ({
-        id: 'q_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
-        question: normalizeCardMacros(String(typeof q === 'object' ? q.question : q).trim()),
-        options: Array.isArray(q?.options) ? q.options.map((o) => normalizeCardMacros(String(o))).filter(Boolean) : [],
-        answer: '',
-        skipped: false,
-    }));
+    const arr = extractWeakQuestionsList(obj);
+    return arr.map((q) => {
+        const qText = typeof q === 'object'
+            ? String(q.question ?? q.text ?? q.prompt ?? q.title ?? q.q ?? '').trim()
+            : String(q).trim();
+        const rawOpts = typeof q === 'object'
+            ? (q.options ?? q.choices ?? q.answers ?? q.variants ?? q.items)
+            : null;
+        let optsList = [];
+        if (Array.isArray(rawOpts)) {
+            optsList = rawOpts.map((o) => normalizeCardMacros(String(o).trim())).filter(Boolean);
+        } else if (typeof rawOpts === 'string' && rawOpts.trim()) {
+            const sep = rawOpts.includes('|') ? '|' : (rawOpts.includes('\n') ? '\n' : ';');
+            optsList = rawOpts.split(sep).map((o) => normalizeCardMacros(o.trim())).filter(Boolean);
+        }
+        return {
+            id: 'q_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+            question: normalizeCardMacros(qText),
+            options: optsList,
+            answer: '',
+            skipped: false,
+        };
+    });
 }
 
 export function buildAuReworkQuestionsRequest(session, sourceCard, singleIndexToReplace = -1, mode = 'prefill_user_msg') {
@@ -4833,6 +5182,7 @@ export function buildVisualPromptRefinementRequest(entity, userHint = '', intake
             jsonSchema: {
                 name: 'nmf_visual_prompt',
                 strict: true,
+                returnInvalid: true,
                 value: {
                     type: 'object',
                     additionalProperties: false,
@@ -4863,11 +5213,10 @@ export function parseVisualPromptRefinementResponse(raw) {
     const tagged = extractTagBlock(text, 'NMF_IMG_PROMPT');
     if (tagged) return tagged.trim();
     try {
-        const obj = extractJsonLoose(raw, (v) => v && typeof v === 'object' && typeof (v.image_prompt || v.imagePrompt) === 'string');
-        return String(obj.image_prompt || obj.imagePrompt || '').trim();
+        const obj = extractJsonLoose(raw, (v) => v && typeof v === 'object' && typeof (v.image_prompt ?? v.imagePrompt ?? v.visual_prompt ?? v.art_prompt ?? v.prompt) === 'string');
+        return String(obj.image_prompt ?? obj.imagePrompt ?? obj.visual_prompt ?? obj.art_prompt ?? obj.prompt ?? '').trim();
     } catch {
-        const cleaned = text.replace(/^[`"'\s]+|[`"'\s]+$/g, '').trim();
-        if (/SCENE\s*:/i.test(cleaned)) return cleaned;
+        const cleaned = text.replace(/^[`"' \s]+|[`"' \s]+$/g, '').trim();
         return cleaned;
     }
 }
@@ -5098,9 +5447,7 @@ export function collectSessionKnownCharacterNames(session, savedVault = [], curr
 }
 
 function isValidGachaDropsShape(val) {
-    const arr = Array.isArray(val) ? val : (val && typeof val === 'object' ? (val.drops || val.candidates) : null);
-    if (!Array.isArray(arr) || arr.length === 0) return false;
-    return arr.every((c) => c && typeof c === 'object' && !Array.isArray(c) && typeof c.name === 'string' && c.name.trim());
+    return extractWeakCandidatesList(val, ['drops', 'candidates']).length > 0;
 }
 
 function buildGachaExplicitBanBlock(session) {
@@ -5115,7 +5462,6 @@ function buildGachaJsonOriginalityBlock(count = 1) {
     const lines = [
         `[ORIGINALITY & DIVERGENCE ENGINE // VECTOR #${nonce}]`,
         `- REJECT FIRST-IMPULSE CLICHÉS: Do NOT settle on the most predictable, generic, or formulaic first association for the tag combination. Give each character an authentic personal background, distinct life rhythm, natural motivation, and individualized voice without forced melodrama.`,
-        `- CONCISE ARCHETYPE LAW: "archetype" MUST be strictly 2 to 6 words ONLY (concise role & vibe headline — NEVER write full sentences or bio paragraphs inside "archetype"!).`,
     ];
     if (count > 1) {
         lines.push(`- MULTI-DROP CONTRAST LAW: Because ${count} cards are being summoned together, make all ${count} drops sharply different from one another in temperament, life background, social dynamic, emotional tone, and visual silhouette!`);
@@ -5152,7 +5498,7 @@ export function buildGachaSummonRequest(session, plusTags = [], rarities = [3], 
             gachaPoolHistory
                 .map((g) => compactArchetypeField(g?.archetype || ''))
                 .filter((ar) => ar.length >= 3),
-        )].slice(0, 10);
+        )].slice(0, MAX_SEEN_ARCHETYPES);
     const antiRepeatNamesPart = (!allowSameNames && forbiddenNames.length > 0)
         ? `STRICT ANTI-CLONE & ZERO-DUPLICATE LAW: NEVER summon, rename-clone, or output any of these characters who ALREADY exist in the user's roster/session: [${forbiddenNames.join(', ')}]. Every summoned drop MUST be a 100% distinct, brand-new individual governed strictly by the current "+" tags!`
         : '';
@@ -5208,7 +5554,7 @@ export function buildGachaSummonRequest(session, plusTags = [], rarities = [3], 
     const coreRules = [
         `You are NexusMatch Gacha Card Generator. Create ${count} vivid, distinct, original card concept(s) inspired by this summon formula: [${formulaStr}].`,
         `Write all human-readable fields (name, epithet, archetype, pitch, appearance, quote, tags) in ${previewLangSpec.directive}, and write image_prompt strictly in English.`,
-        `Keep "archetype" concise: strictly 2 to 6 words ONLY (role & core vibe label, never a full sentence!).`,
+        DETAILED_ARCHETYPE_RULE,
         TAG_VIBE_AND_ORIGINALITY_LAW,
         antiSlopBlock,
         gachaStyleBlock,
@@ -5244,9 +5590,9 @@ export function buildGachaSummonRequest(session, plusTags = [], rarities = [3], 
             `[[NMF_DROP]]`,
             `[[NMF_D_NAME]]Name, Age (or Title)[[/NMF_D_NAME]]`,
             `[[NMF_D_EPITHET]]Short 2-4 word card subtitle / epithet (NO stars or rarity labels!)[[/NMF_D_EPITHET]]`,
-            `[[NMF_D_ARCHETYPE]]Short 2-6 word role & core vibe label ONLY[[/NMF_D_ARCHETYPE]]`,
-            `[[NMF_D_PITCH]]3 vivid sentences: who they are, background hook, and dynamic with { {user} }[[/NMF_D_PITCH]]`,
-            `[[NMF_D_LOOKS]]Striking physical appearance, expression, attire, and signature detail[[/NMF_D_LOOKS]]`,
+            `[[NMF_D_ARCHETYPE]]Detailed archetype[[/NMF_D_ARCHETYPE]]`,
+            `[[NMF_D_PITCH]]Detailed description: who they are, background, personality, and dynamic with { {user} }[[/NMF_D_PITCH]]`,
+            `[[NMF_D_LOOKS]]Detailed physical appearance, expression, attire, and signature details[[/NMF_D_LOOKS]]`,
             `[[NMF_D_QUOTE]]Memorable in-character opening voice line[[/NMF_D_QUOTE]]`,
             `[[NMF_D_TAGS]]tag1, tag2, tag3, tag4, tag5[[/NMF_D_TAGS]]`,
             `[[NMF_D_IMG]]Detailed English visual prompt[[/NMF_D_IMG]]`,
@@ -5264,27 +5610,34 @@ export function parseGachaSummonResponse(raw, rarities = [3], plusTags = [], pla
     const buildEntry = (rawObj, idx) => {
         const rawStarVal = Math.round(Number(rarities[idx] ?? rarities[0] ?? 3));
         const stars = Math.max(1, Math.min(5, Number.isFinite(rawStarVal) ? rawStarVal : 3));
-        const name = sanitizeCardMetaPollution(rawObj.name || 'Незнакомец') || 'Незнакомец';
+        const rawNameCandidate = rawObj.name ?? rawObj.char_name ?? rawObj.character_name ?? rawObj.title ?? 'Незнакомец';
+        const name = sanitizeCardMetaPollution(rawNameCandidate) || 'Незнакомец';
         const rawTagStr = Array.isArray(rawObj.tags) ? rawObj.tags.join(', ') : String(rawObj.tags || '');
         const cleanedTags = sanitizeCardMetaPollution(rawTagStr, { isTags: true })
             .split(',')
             .map((s) => s.trim())
             .filter(Boolean);
+        const rawEpithet = coerceWeakJsonText(rawObj.epithet ?? rawObj.subtitle ?? '').trim();
+        const rawArch = coerceWeakJsonText(rawObj.archetype ?? rawObj.role ?? rawObj.class ?? rawObj.concept ?? '').trim();
+        const rawPitch = coerceWeakJsonText(rawObj.pitch ?? rawObj.description ?? rawObj.bio ?? rawObj.summary ?? rawObj.about ?? '').trim();
+        const rawLooks = coerceWeakJsonText(rawObj.appearance ?? rawObj.looks ?? rawObj.visual ?? rawObj.visual_appearance ?? '').trim();
+        const rawQuote = coerceWeakJsonText(rawObj.quote ?? rawObj.greeting ?? rawObj.tagline ?? rawObj.line ?? '').trim();
+        const rawImg = coerceWeakJsonText(rawObj.imagePrompt ?? rawObj.image_prompt ?? rawObj.visual_prompt ?? rawObj.art_prompt ?? rawObj.prompt ?? '').trim();
 
         return normalizeGachaCardEntry({
             id: `gacha_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}_${idx}`,
             name,
-            epithet: normalizeCardMacros(sanitizeCardMetaPollution(rawObj.epithet || ''), name, playerNameMode),
+            epithet: normalizeCardMacros(sanitizeCardMetaPollution(rawEpithet), name, playerNameMode),
             stars,
             rarity: rarityCodeMap[stars] || 'R',
-            archetype: normalizeCardMacros(sanitizeCardMetaPollution(rawObj.archetype || ''), name, playerNameMode),
-            pitch: normalizeCardMacros(sanitizeCardMetaPollution(rawObj.pitch || ''), name, playerNameMode),
-            appearance: normalizeCardMacros(sanitizeCardMetaPollution(rawObj.appearance || ''), name, playerNameMode),
-            quote: normalizeCardMacros(sanitizeCardMetaPollution(rawObj.quote || ''), name, playerNameMode),
+            archetype: normalizeCardMacros(sanitizeCardMetaPollution(rawArch), name, playerNameMode),
+            pitch: normalizeCardMacros(sanitizeCardMetaPollution(rawPitch), name, playerNameMode),
+            appearance: normalizeCardMacros(sanitizeCardMetaPollution(rawLooks), name, playerNameMode),
+            quote: normalizeCardMacros(sanitizeCardMetaPollution(rawQuote), name, playerNameMode),
             tags: cleanedTags,
             sourcePlusTags: safeTags,
             fusedFromNames: [],
-            imagePrompt: String(rawObj.imagePrompt || rawObj.image_prompt || '').trim(),
+            imagePrompt: rawImg,
             avatarId: '',
             avatarDataUrl: '',
             createdAt: Date.now(),
@@ -5311,7 +5664,7 @@ export function parseGachaSummonResponse(raw, rarities = [3], plusTags = [], pla
     }
 
     const obj = extractJsonLoose(raw, isValidGachaDropsShape);
-    const arr = Array.isArray(obj) ? obj : (obj.drops || obj.candidates || []);
+    const arr = extractWeakCandidatesList(obj, ['drops', 'candidates']);
     return arr.map((item, idx) => buildEntry(item, idx));
 }
 
@@ -5358,7 +5711,7 @@ export function buildGachaFusionRequest(session, donorCards = [], fusionHint = '
     const alchemyRules = [
         `You are NexusMatch Alchemy Crucible. Transmute the ${donorCards.length} Donor Souls below into ${fusionSubjectNoun} written 100% from scratch.`,
         `Write all human-readable fields (name, epithet, archetype, pitch, appearance, quote, tags) in ${previewLangSpec.directive}, and write image_prompt strictly in English.`,
-        `Keep "archetype" concise: strictly 2 to 6 words ONLY (unified role & vibe label, never a full sentence!).`,
+        DETAILED_ARCHETYPE_RULE,
         `- ZERO FRANKENSTEIN / ZERO COPY-PASTE LAW: Do NOT concatenate donor names, do NOT copy donor sentences, and do NOT make a "split personality of Donor A + Donor B".`,
         `- TRUE ALCHEMICAL SYNTHESIS: Distill the deepest thematic tension, aesthetic DNA, core temperament, and contrasting traits of the donors, then birth ${fusionBirthNoun} matching the selected Dynamic Mode.`,
         safeHint ? `- User's Alchemical Direction: ${safeHint}` : '',
@@ -5393,9 +5746,9 @@ export function buildGachaFusionRequest(session, donorCards = [], fusionHint = '
             `[[NMF_DROP]]`,
             `[[NMF_D_NAME]]${fusionNameTagHint}[[/NMF_D_NAME]]`,
             `[[NMF_D_EPITHET]]Short 2-4 word card subtitle / epithet (NO stars or rarity labels!)[[/NMF_D_EPITHET]]`,
-            `[[NMF_D_ARCHETYPE]]Short 2-6 word role & core vibe label ONLY[[/NMF_D_ARCHETYPE]]`,
-            `[[NMF_D_PITCH]]3-4 vivid sentences written from scratch: core hook, new origin, and story dynamic with { {user} }[[/NMF_D_PITCH]]`,
-            `[[NMF_D_LOOKS]]Cohesive, newly synthesized visual appearance / atmosphere and signature detail[[/NMF_D_LOOKS]]`,
+            `[[NMF_D_ARCHETYPE]]Detailed archetype[[/NMF_D_ARCHETYPE]]`,
+            `[[NMF_D_PITCH]]Detailed description written from scratch: core hook, new origin, personality, and story dynamic with { {user} }[[/NMF_D_PITCH]]`,
+            `[[NMF_D_LOOKS]]Detailed, newly synthesized visual appearance, attire, atmosphere, and signature details[[/NMF_D_LOOKS]]`,
             `[[NMF_D_QUOTE]]Memorable first-impression voice line or atmospheric epigraph[[/NMF_D_QUOTE]]`,
             `[[NMF_D_TAGS]]tag1, tag2, tag3, tag4, tag5[[/NMF_D_TAGS]]`,
             `[[NMF_D_IMG]]Detailed English visual prompt[[/NMF_D_IMG]]`,
@@ -5419,7 +5772,7 @@ export function parseGachaFusionResponse(raw, donorCards = [], playerNameMode = 
         name: String(d?.name || '').slice(0, 80),
         epithet: String(d?.epithet || '').slice(0, 80),
         stars: Math.max(1, Math.min(5, Math.round(Number(d?.stars) || 3))),
-        archetype: String(d?.archetype || '').slice(0, 100),
+        archetype: String(d?.archetype || '').slice(0, MAX_ARCHETYPE_CHARS),
         pitch: String(d?.pitch || '').slice(0, 450),
         appearance: String(d?.appearance || '').slice(0, 450),
         tags: Array.isArray(d?.tags) ? d.tags.map(String).slice(0, 8) : [],
@@ -5528,18 +5881,22 @@ export function parseCardTranslationResponse(raw, sourceCard = {}, targetLangLab
             creator_notes: extractTagBlock(text, 'NMF_CREATOR_NOTES'),
         };
     } else {
-        const obj = extractJsonLoose(raw, (v) => v && typeof v === 'object' && !Array.isArray(v));
+        const rawCardObj = extractJsonLoose(raw, (v) => v && typeof v === 'object' && !Array.isArray(v));
+        const obj = unwrapWeakCardObject(rawCardObj) || rawCardObj;
+        const altRaw = obj.alternate_greetings ?? obj.alternateGreetings;
         out = {
-            name: String(obj.name || sourceCard.name || '').trim(),
-            description: String(obj.description || '').trim(),
-            personality: String(obj.personality || '').trim(),
-            scenario: String(obj.scenario || '').trim(),
-            first_mes: String(obj.first_mes || '').trim(),
-            alternate_greetings: Array.isArray(obj.alternate_greetings) ? obj.alternate_greetings.map(String).filter(Boolean) : [],
-            mes_example: String(obj.mes_example || '').trim(),
-            system_prompt: String(obj.system_prompt || '').trim(),
-            post_history_instructions: String(obj.post_history_instructions || '').trim(),
-            creator_notes: String(obj.creator_notes || '').trim(),
+            name: String(obj.name ?? obj.char_name ?? obj.character_name ?? sourceCard.name ?? '').trim(),
+            description: coerceWeakJsonText(obj.description).trim(),
+            personality: coerceWeakJsonText(obj.personality).trim(),
+            scenario: coerceWeakJsonText(obj.scenario).trim(),
+            first_mes: coerceWeakJsonText(obj.first_mes ?? obj.first_message ?? obj.greeting).trim(),
+            alternate_greetings: Array.isArray(altRaw)
+                ? altRaw.map(String).filter(Boolean)
+                : (typeof altRaw === 'string' && altRaw.trim() ? [altRaw.trim()] : []),
+            mes_example: coerceWeakJsonText(obj.mes_example ?? obj.example_dialogue ?? obj.mesExample).trim(),
+            system_prompt: coerceWeakJsonText(obj.system_prompt).trim(),
+            post_history_instructions: coerceWeakJsonText(obj.post_history_instructions).trim(),
+            creator_notes: coerceWeakJsonText(obj.creator_notes ?? obj.creatorNotes).trim(),
         };
     }
 
@@ -6156,14 +6513,16 @@ export function parseExtractCardTemplateResponse(raw) {
     let instructions = instrTag;
 
     if (!instructions) {
-        const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && typeof v.instructions === 'string' && v.instructions.trim());
-        if (j) {
-            shortBtn = String(j.short_btn || j.shortBtn || j.name || '').trim();
-            name = String(j.name || shortBtn || '').trim();
-            desc = String(j.desc || '').trim();
-            recWordsRaw = String(j.recommended_words || j.recommendedWords || '').trim();
-            instructions = String(j.instructions || '').trim();
-        }
+        try {
+            const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && Boolean(coerceWeakJsonText(v.instructions ?? v.template ?? v.content ?? v.prompt).trim()));
+            if (j) {
+                shortBtn = String(j.short_btn || j.shortBtn || j.name || j.title || '').trim();
+                name = String(j.name || j.title || shortBtn || '').trim();
+                desc = String(j.desc || j.description || '').trim();
+                recWordsRaw = String(j.recommended_words || j.recommendedWords || '').trim();
+                instructions = coerceWeakJsonText(j.instructions ?? j.template ?? j.content ?? j.prompt).trim();
+            }
+        } catch {}
     }
 
     // Ensure no bracketed ## [HEADING], wrapper tags, or leaked reasoning slipped in
@@ -6323,6 +6682,7 @@ export function buildConceptInspirationBlock(session, targetCandidateRef = '') {
 export const CONCEPT_SINGLE_PLAN_JSON_SCHEMA = Object.freeze({
     name: 'nmf_concept_single_plan',
     strict: true,
+    returnInvalid: true,
     value: {
         type: 'object',
         additionalProperties: false,
@@ -6473,12 +6833,14 @@ export function parseConceptSinglePlanResponse(raw) {
     let masterCaption = extractTagBlock(clean, 'NMF_CONCEPT_CAPTION');
 
     if (!visualPrompt && !masterCaption) {
-        const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && (v.sheet_visual_prompt || v.master_caption));
-        if (j) {
-            title = String(j.sheet_title || j.title || '').trim();
-            visualPrompt = String(j.sheet_visual_prompt || j.visual_prompt || '').trim();
-            masterCaption = String(j.master_caption || j.caption || '').trim();
-        }
+        try {
+            const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && (v.sheet_visual_prompt || v.visual_prompt || v.image_prompt || v.prompt || v.master_caption || v.caption));
+            if (j) {
+                title = String(j.sheet_title || j.title || j.name || '').trim();
+                visualPrompt = String(j.sheet_visual_prompt || j.visual_prompt || j.image_prompt || j.prompt || '').trim();
+                masterCaption = String(j.master_caption || j.caption || j.description || '').trim();
+            }
+        } catch {}
     }
     if (!visualPrompt) {
         throw new Error('ИИ не вернул визуальный план концепт-листа. Попробуйте ещё раз.');
@@ -6556,6 +6918,7 @@ export function buildConceptSeriesQuestionsRequest(session, seedEntity = null, s
 export const CONCEPT_SERIES_PLAN_JSON_SCHEMA = Object.freeze({
     name: 'nmf_concept_series_plan',
     strict: true,
+    returnInvalid: true,
     value: {
         type: 'object',
         additionalProperties: false,
@@ -6705,20 +7068,32 @@ export function parseConceptSeriesPlanResponse(raw, fallbackAspect = '3:2') {
             };
         }).filter((f) => Boolean(f.visualPrompt));
     } else {
-        const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && Array.isArray(v.frames) && v.frames.length > 0);
-        if (j) {
-            frames = j.frames.map((item, idx) => ({
-                id: `cframe_${Date.now().toString(36)}_${idx + 1}`,
-                title: String(item?.title || `Кадр #${idx + 1}`).trim(),
-                needsAnchorRef: item?.needs_anchor_ref !== false && item?.needsAnchorRef !== false,
-                visualPrompt: String(item?.visual_prompt || item?.visualPrompt || '').trim(),
-                caption: String(item?.caption || '').trim(),
-                aspectRatio: fallbackAspect,
-                avatarId: '',
-                avatarDataUrl: '',
-                originalAvatarId: '',
-            })).filter((f) => Boolean(f.visualPrompt));
-        }
+        const extractWeakFrames = (v) => {
+            if (Array.isArray(v)) return v;
+            if (!v || typeof v !== 'object') return [];
+            for (const k of ['frames', 'scenes', 'panels', 'items', 'list', 'data']) {
+                if (Array.isArray(v[k])) return v[k];
+            }
+            if (v.visual_prompt || v.visualPrompt || v.image_prompt || v.prompt) return [v];
+            return [];
+        };
+        try {
+            const j = extractJsonLoose(clean, (v) => extractWeakFrames(v).length > 0);
+            const rawFrames = extractWeakFrames(j);
+            if (rawFrames.length > 0) {
+                frames = rawFrames.map((item, idx) => ({
+                    id: `cframe_${Date.now().toString(36)}_${idx + 1}`,
+                    title: String(item?.title || item?.name || `Кадр #${idx + 1}`).trim(),
+                    needsAnchorRef: item?.needs_anchor_ref !== false && item?.needsAnchorRef !== false,
+                    visualPrompt: String(item?.visual_prompt || item?.visualPrompt || item?.image_prompt || item?.prompt || '').trim(),
+                    caption: String(item?.caption || item?.description || '').trim(),
+                    aspectRatio: fallbackAspect,
+                    avatarId: '',
+                    avatarDataUrl: '',
+                    originalAvatarId: '',
+                })).filter((f) => Boolean(f.visualPrompt));
+            }
+        } catch {}
     }
 
     if (frames.length === 0) {
@@ -6784,9 +7159,9 @@ const GACHA_ASCEND_JSON_SCHEMA = Object.freeze({
         type: 'object',
         properties: {
             epithet: { type: 'string', description: 'Short 2-4 word card subtitle without star or rarity codes' },
-            archetype: { type: 'string', description: 'Concise 2-6 word role and core vibe label ONLY — never full sentences' },
-            pitch: { type: 'string' },
-            appearance: { type: 'string' },
+            archetype: { type: 'string', description: 'Detailed archetype' },
+            pitch: { type: 'string', description: 'Detailed upgraded description presenting the character right here and now (zero timeskip) with personality, stakes, and story dynamic' },
+            appearance: { type: 'string', description: 'Detailed upgraded physical presence, enriched outfit details, accessories, and atmosphere' },
             quote: { type: 'string' },
             image_prompt: { type: 'string' },
         },
@@ -6834,7 +7209,7 @@ export function buildGachaStarAscensionRequest(session, targetCard, nextStars = 
         scaleDirective,
         `- SAME MOMENT IN TIME — ZERO TIMESKIP LAW: Do NOT advance time, do NOT age the character, and NEVER write "years later", "over time", or "after growing older". Keep the exact same character and point in time — upgrade the quality, presence, depth, and visual richness of the card itself!`,
         `- NOTICEABLE VISUAL & ATTIRE UPGRADE: Keep the character's core facial/physical identity recognizable, but genuinely enrich and refresh their attire, textures, accessories, posture, camera framing, lighting, and atmosphere in BOTH "appearance" and "image_prompt" so the new artwork looks distinctly richer than the lower-tier version (never copy the old visual prompt unchanged!).`,
-        `- CONCISE ARCHETYPE LAW: "archetype" MUST be strictly 2 to 6 words ONLY (short role & vibe label — NEVER write full sentences or expand it into a long paragraph!).`,
+        DETAILED_ARCHETYPE_RULE,
         `Write epithet, archetype, pitch, appearance, and quote strictly in ${userLangLabel}. Write image_prompt strictly in English.`,
         antiSlopBlock,
         gachaStyleBlock,
@@ -6865,9 +7240,9 @@ export function buildGachaStarAscensionRequest(session, targetCard, nextStars = 
             `[STRICT OUTPUT FORMAT]`,
             `[[NMF_ASCEND]]`,
             `[[NMF_A_EPITHET]]Short 2-4 word card subtitle / epithet (NO stars or rarity labels!)[[/NMF_A_EPITHET]]`,
-            `[[NMF_A_ARCHETYPE]]Short 2-6 word role & core vibe label ONLY[[/NMF_A_ARCHETYPE]]`,
-            `[[NMF_A_PITCH]]3 vivid sentences presenting this upgraded card right here and now (zero timeskip) with { {user} }[[/NMF_A_PITCH]]`,
-            `[[NMF_A_LOOKS]]Upgraded physical presence, enriched outfit details, accessories, and atmosphere (recognizably the same person)[[/NMF_A_LOOKS]]`,
+            `[[NMF_A_ARCHETYPE]]Detailed archetype[[/NMF_A_ARCHETYPE]]`,
+            `[[NMF_A_PITCH]]Detailed description presenting this upgraded card right here and now (zero timeskip) with { {user} }[[/NMF_A_PITCH]]`,
+            `[[NMF_A_LOOKS]]Detailed upgraded physical presence, enriched outfit details, accessories, and atmosphere (recognizably the same person)[[/NMF_A_LOOKS]]`,
             `[[NMF_A_QUOTE]]Fresh memorable in-character voice line[[/NMF_A_QUOTE]]`,
             `[[NMF_A_IMG]]Fresh, richly detailed English visual prompt reflecting the upgraded attire, pose, and lighting[[/NMF_A_IMG]]`,
             `[[/NMF_ASCEND]]`,
@@ -6894,7 +7269,19 @@ export function parseGachaStarAscensionResponse(rawText, targetCard, nextStars =
     if (pi || ar || ep) {
         parsed = { epithet: ep, archetype: ar, pitch: pi, appearance: lk, quote: qu, image_prompt: im };
     } else {
-        parsed = extractJsonLoose(clean, (v) => v && typeof v === 'object' && (v.pitch || v.archetype || v.epithet));
+        try {
+            const rawAsc = extractJsonLoose(clean, (v) => v && typeof v === 'object' && (v.pitch || v.description || v.bio || v.archetype || v.epithet || v.appearance || v.looks));
+            if (rawAsc) {
+                parsed = {
+                    epithet: coerceWeakJsonText(rawAsc.epithet ?? rawAsc.subtitle),
+                    archetype: coerceWeakJsonText(rawAsc.archetype ?? rawAsc.role ?? rawAsc.class),
+                    pitch: coerceWeakJsonText(rawAsc.pitch ?? rawAsc.description ?? rawAsc.bio ?? rawAsc.summary),
+                    appearance: coerceWeakJsonText(rawAsc.appearance ?? rawAsc.looks ?? rawAsc.visual),
+                    quote: coerceWeakJsonText(rawAsc.quote ?? rawAsc.tagline ?? rawAsc.line),
+                    image_prompt: coerceWeakJsonText(rawAsc.image_prompt ?? rawAsc.imagePrompt ?? rawAsc.visual_prompt ?? rawAsc.art_prompt ?? rawAsc.prompt),
+                };
+            }
+        } catch {}
     }
 
     if (!parsed) {
@@ -6916,6 +7303,7 @@ export function parseGachaStarAscensionResponse(rawText, targetCard, nextStars =
 const AUDIO_VIBE_JSON_SCHEMA = Object.freeze({
     name: 'nmf_audio_vibe_snapshot',
     strict: true,
+    returnInvalid: true,
     value: {
         type: 'object',
         properties: {
@@ -6987,14 +7375,16 @@ export function parseAudioVibeExtractionResponse(rawText, fallbackTitle = 'Тр�
     let energy = extractTagBlock(block, 'NMF_V_ENERGY');
 
     if (!meaning && !rhythm && !sonic && !emotion) {
-        const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && (v.song_meaning || v.rhythm_and_tempo || v.sonic_palette || v.emotional_arc));
-        if (j) {
-            meaning = String(j.song_meaning || '').trim();
-            rhythm = String(j.rhythm_and_tempo || '').trim();
-            sonic = String(j.sonic_palette || '').trim();
-            emotion = String(j.emotional_arc || '').trim();
-            energy = String(j.dramatic_energy || '').trim();
-        }
+        try {
+            const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && !Array.isArray(v));
+            if (j) {
+                meaning = coerceWeakJsonText(j.song_meaning ?? j.meaning ?? j.summary ?? j.description).trim();
+                rhythm = coerceWeakJsonText(j.rhythm_and_tempo ?? j.rhythm ?? j.tempo).trim();
+                sonic = coerceWeakJsonText(j.sonic_palette ?? j.sonic ?? j.sound).trim();
+                emotion = coerceWeakJsonText(j.emotional_arc ?? j.emotion ?? j.mood).trim();
+                energy = coerceWeakJsonText(j.dramatic_energy ?? j.energy ?? j.vibe).trim();
+            }
+        } catch {}
     }
 
     const hasCyr = /[А-Яа-яЁё]/.test(`${meaning} ${rhythm} ${sonic} ${emotion} ${energy}`);
@@ -7072,8 +7462,11 @@ export function parseMusicVibeTranslationResponse(rawText) {
     const clean = stripReasoning(rawText);
     const tagged = extractTagBlock(clean, 'NMF_MUSIC_TR');
     if (tagged && tagged.trim().length > 8) return tagged.trim().slice(0, 3200);
-    const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && v.translated_text);
-    if (j && String(j.translated_text).trim().length > 8) return String(j.translated_text).trim().slice(0, 3200);
+    try {
+        const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && (v.translated_text || v.translation || v.text));
+        const tr = coerceWeakJsonText(j?.translated_text ?? j?.translation ?? j?.text).trim();
+        if (tr.length > 8) return tr.slice(0, 3200);
+    } catch {}
     return clean.replace(/^\[\[NMF_MUSIC_TR\]\]/i, '').replace(/\[\[\/NMF_MUSIC_TR\]\]$/i, '').trim().slice(0, 3200);
 }
 
@@ -7104,6 +7497,7 @@ export function composeMusicInspirationBrief({ tracks = [], extraNotes = '', see
 const INSERT_PHOTO_GREETING_JSON_SCHEMA = Object.freeze({
     name: 'nmf_insert_photo_greeting',
     strict: true,
+    returnInvalid: true,
     value: {
         type: 'object',
         properties: {
@@ -7178,8 +7572,11 @@ export function parseInsertPhotoIntoGreetingResponse(rawText, persistedImgTag, f
     const clean = stripReasoning(rawText);
     let out = extractTagBlock(clean, 'NMF_SCENE_WITH_PHOTO');
     if (!out) {
-        const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && typeof v.updated_greeting === 'string');
-        if (j?.updated_greeting) out = j.updated_greeting.trim();
+        try {
+            const j = extractJsonLoose(clean, (v) => v && typeof v === 'object' && typeof (v.updated_greeting ?? v.greeting ?? v.first_mes ?? v.text) === 'string');
+            const candidateTxt = j?.updated_greeting ?? j?.greeting ?? j?.first_mes ?? j?.text;
+            if (typeof candidateTxt === 'string' && candidateTxt.trim()) out = candidateTxt.trim();
+        } catch {}
     }
     if (!out && clean.includes('<img')) {
         out = clean.trim();
@@ -7334,9 +7731,10 @@ export function parseSceneIllustPromptResponse(rawText) {
         return tagged.trim().slice(0, 1600);
     }
     try {
-        const obj = extractJsonLoose(clean, (v) => v && typeof v === 'object' && typeof v.image_prompt === 'string');
-        if (obj && obj.image_prompt.trim().length > 8) {
-            return obj.image_prompt.trim().slice(0, 1600);
+        const obj = extractJsonLoose(clean, (v) => v && typeof v === 'object' && typeof (v.image_prompt ?? v.imagePrompt ?? v.visual_prompt ?? v.art_prompt ?? v.prompt) === 'string');
+        const extractedPrompt = String(obj?.image_prompt ?? obj?.imagePrompt ?? obj?.visual_prompt ?? obj?.art_prompt ?? obj?.prompt ?? '').trim();
+        if (extractedPrompt.length > 8) {
+            return extractedPrompt.slice(0, 1600);
         }
     } catch {}
     const plain = clean
