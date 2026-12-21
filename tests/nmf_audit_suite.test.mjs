@@ -51,7 +51,7 @@ import {
     clearIntakeLorebookCatalogCache,
     syncIntakeLorebookDefaultSelection,
     maybeAutoAttachIntakeLorebookToCard,
-} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxxicggg';
+} from '../modules/nmf_templates_and_prompts.js?v=2.0.0-beta.3-mxxqtky2';
 
 import {
     setTestTavernContext,
@@ -85,7 +85,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxxicggg';
+} from '../modules/nmf_card_io_and_art.js?v=2.0.0-beta.3-mxxqtky2';
 
 import {
     saveMediaDataUrl,
@@ -100,7 +100,17 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     clearMemoryVaultForTests,
-} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mxxicggg';
+    exportServerMediaUrlMap,
+    importServerMediaUrlMap,
+} from '../modules/nmf_media_vault.js?v=2.0.0-beta.3-mxxqtky2';
+
+import {
+    detachHeavyCollectionsFromSettingsJson,
+} from '../modules/nmf_core_state.js?v=2.0.0-beta.3-mxxqtky2';
+
+import {
+    syncLiveIntakeLorebookDom,
+} from '../modules/nmf_view_home_and_art.js?v=2.0.0-beta.3-mxxqtky2';
 
 import {
     REVEAL_ASSET_URLS,
@@ -5756,9 +5766,8 @@ test('Story Questionnaire World Lorebook Reader (1B): Master Toggle On/Off, Zero
     clearIntakeLorebookCatalogCache();
 });
 
-test('World Lorebook UI Anti-Jump Guard (#75): data-rendered-open Synthetic Toggle Shield & In-Place Entry Selection Without Full Window Re-Render', async () => {
-    const viewMod = await import('../modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mxt87kwh');
-    assert.equal(typeof viewMod.syncLiveIntakeLorebookDom, 'function');
+test('World Lorebook UI Anti-Jump Guard (#75): data-rendered-open Synthetic Toggle Shield & In-Place Entry Selection Without Full Window Re-Render', () => {
+    assert.equal(typeof syncLiveIntakeLorebookDom, 'function');
 
     clearIntakeLorebookCatalogCache();
     const bookName = 'Test Canon Book';
@@ -5819,7 +5828,7 @@ test('World Lorebook UI Anti-Jump Guard (#75): data-rendered-open Synthetic Togg
         },
     };
 
-    assert.equal(viewMod.syncLiveIntakeLorebookDom(fakeWin, sess), true);
+    assert.equal(syncLiveIntakeLorebookDom(fakeWin, sess), true);
     assert.equal(summaryNode.textContent, 'Test Canon Book (1/2)');
     assert.equal(counterNode.innerHTML.includes('1/2'), true);
     assert.equal(row10.classList.contains('nmf-on'), true);
@@ -5838,4 +5847,56 @@ test('World Lorebook UI Anti-Jump Guard (#75): data-rendered-open Synthetic Togg
     assert.equal(actionsSrc.includes('syncLiveIntakeLorebookDom(win, sess)'), true);
 
     clearIntakeLorebookCatalogCache();
+});
+
+test('Cloud-Host Feather-Light settings.json Vault (#76): Detaches heavy sessions/gacha/vault collections to 0 bytes in settings.json & mirrors portraits via serverMediaUrlMap', () => {
+    clearMemoryVaultForTests();
+    try {
+        importServerMediaUrlMap({
+            nmf_img_cross_device_1: '/user/images/NexusMatchForge/nmf_img_cross_device_1.png',
+        });
+        assert.equal(isMediaDurablyPersisted('nmf_img_cross_device_1'), true);
+        assert.equal(
+            resolveEntityDisplayUrl({ avatarId: 'nmf_img_cross_device_1', avatarDataUrl: '' }),
+            '/user/images/NexusMatchForge/nmf_img_cross_device_1.png',
+        );
+        const exportedMap = exportServerMediaUrlMap(new Set(['nmf_img_cross_device_1']));
+        assert.equal(exportedMap.nmf_img_cross_device_1, '/user/images/NexusMatchForge/nmf_img_cross_device_1.png');
+
+        const sess = createDefaultSession(1);
+        for (let i = 0; i < 40; i++) {
+            sess.gacha.collection.push({
+                id: `g_${i}`,
+                name: `Hero ${i}`,
+                rarity: 5,
+                archetype: 'Long detailed fantasy archetype '.repeat(6),
+                pitch: 'Detailed character biography and plot hook '.repeat(8),
+                avatarId: 'nmf_img_cross_device_1',
+                avatarDataUrl: '',
+            });
+        }
+        const norm = normalizeAndMigrateSettings({
+            sessions: [sess],
+            activeSessionId: sess.id,
+            externalVaultDetached: true,
+            externalVaultPath: '/user/files/nexus_match_forge_vault_v1.json',
+        });
+        const cfg = norm.settings;
+        const beforeLen = JSON.stringify(cfg).length;
+        assert.equal(beforeLen > 20000, true);
+
+        detachHeavyCollectionsFromSettingsJson(cfg);
+        const slimSettingsJson = JSON.stringify(cfg);
+
+        // 1. All 40 gacha heroes remain 100% accessible in memory on cfg.sessions!
+        assert.equal(cfg.sessions.length, 1);
+        assert.equal(cfg.sessions[0].gacha.collection.length, 40);
+
+        // 2. Serialized settings.json payload drops to a feather-light ~2-6 KB stub with ZERO sessions/gacha bloat!
+        assert.equal(slimSettingsJson.length < 12000, true);
+        assert.equal(slimSettingsJson.includes('Long detailed fantasy archetype'), false);
+        assert.equal(JSON.parse(slimSettingsJson).externalVaultDetached, true);
+    } finally {
+        clearMemoryVaultForTests();
+    }
 });

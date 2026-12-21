@@ -12,6 +12,186 @@ const memoryMediaCache = new Map();
 const memoryObjectUrlCache = new Map(); // mediaId -> { sourceLen, blobUrl }
 const inlineObjectUrlCache = new Map(); // inlinePrefixHash -> { sourceLen, blobUrl }
 const durablyPersistedMediaIds = new Set();
+const serverMediaUrlMap = new Map(); // mediaId -> '/user/images/NexusMatchForge/nmf_img_....png'
+const inFlightServerMediaUploads = new Map();
+let onServerMediaMapChangedFn = null;
+
+export function setOnServerMediaMapChanged(fn) {
+    onServerMediaMapChangedFn = typeof fn === 'function' ? fn : null;
+}
+
+export function exportServerMediaUrlMap(allowedIds = null) {
+    const out = {};
+    const filterSet = allowedIds instanceof Set ? allowedIds : null;
+    for (const [id, url] of serverMediaUrlMap.entries()) {
+        if (!id || !url) continue;
+        if (filterSet && !filterSet.has(id)) continue;
+        out[id] = url;
+    }
+    return out;
+}
+
+export function importServerMediaUrlMap(rawMap) {
+    if (!rawMap || typeof rawMap !== 'object') return 0;
+    let count = 0;
+    for (const [k, v] of Object.entries(rawMap)) {
+        const id = String(k || '').trim();
+        const rawUrl = String(v || '').trim();
+        if (!id || !rawUrl) continue;
+        const normUrl = (rawUrl.startsWith('/') || rawUrl.startsWith('http')) ? rawUrl : `/${rawUrl}`;
+        serverMediaUrlMap.set(id, normUrl);
+        durablyPersistedMediaIds.add(id);
+        count += 1;
+    }
+    return count;
+}
+
+function isLiveBrowserTavernRuntime() {
+    return (
+        typeof window !== 'undefined' &&
+        typeof document !== 'undefined' &&
+        typeof fetch === 'function' &&
+        Boolean(globalThis.SillyTavern?.getContext)
+    );
+}
+
+async function transcodeFullResWebpForHostLimit(dataUrl) {
+    if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const w = Math.max(1, img.naturalWidth || img.width || 1);
+                const h = Math.max(1, img.naturalHeight || img.height || 1);
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                const g = canvas.getContext('2d');
+                if (!g) return resolve(null);
+                g.drawImage(img, 0, 0, w, h);
+                const webpUrl = canvas.toDataURL('image/webp', 0.98);
+                if (!webpUrl || !webpUrl.startsWith('data:image/webp;base64,')) return resolve(null);
+                const rawB64 = webpUrl.split(',')[1] || '';
+                resolve(rawB64 ? { rawBase64: rawB64, format: 'webp' } : null);
+            } catch {
+                resolve(null);
+            }
+        };
+        img.onerror = () => resolve(null);
+        img.src = dataUrl;
+    });
+}
+
+async function tryUploadImageOnceToTavern({ rawBase64, format, filename }) {
+    const ctx = globalThis.SillyTavern?.getContext?.();
+    const headers = typeof ctx?.getRequestHeaders === 'function'
+        ? ctx.getRequestHeaders()
+        : { 'Content-Type': 'application/json' };
+    const upAbort = new AbortController();
+    const upTimer = setTimeout(() => { try { upAbort.abort(); } catch {} }, 35000);
+    try {
+        const res = await fetch('/api/images/upload', {
+            method: 'POST',
+            headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                image: rawBase64,
+                format,
+                ch_name: 'NexusMatchForge',
+                filename,
+            }),
+            signal: upAbort.signal,
+        });
+        if (res.ok) {
+            const json = await res.json();
+            if (json?.path) {
+                const p = String(json.path);
+                return { ok: true, status: res.status, path: (p.startsWith('/') || p.startsWith('http')) ? p : `/${p}` };
+            }
+        }
+        return { ok: false, status: res.status, path: '' };
+    } catch {
+        return { ok: false, status: 0, path: '' };
+    } finally {
+        clearTimeout(upTimer);
+    }
+}
+
+export async function uploadMediaImageToTavernServer(dataUrl, mediaId) {
+    const clean = String(dataUrl || '').trim();
+    const id = String(mediaId || '').trim();
+    if (!clean.startsWith('data:image/') || !id || typeof fetch !== 'function') return '';
+    if (inFlightServerMediaUploads.has(id)) {
+        return inFlightServerMediaUploads.get(id);
+    }
+    const task = (async () => {
+        const commaIdx = clean.indexOf(',');
+        if (commaIdx < 0) return '';
+        const head = clean.slice(0, commaIdx);
+        const rawBase64 = clean.slice(commaIdx + 1).replace(/\s+/g, '');
+        if (!rawBase64) return '';
+
+        let format = 'png';
+        if (/image\/webp/i.test(head)) format = 'webp';
+        else if (/image\/jpe?g/i.test(head)) format = 'jpg';
+
+        const safeFile = id.replace(/[^a-zA-Z0-9_-]/g, '_');
+        const retryDelays = [0, 600, 1400];
+        let saw413 = false;
+        for (let attempt = 0; attempt < retryDelays.length; attempt++) {
+            if (retryDelays[attempt] > 0) {
+                await new Promise((r) => setTimeout(r, retryDelays[attempt]));
+            }
+            const r = await tryUploadImageOnceToTavern({ rawBase64, format, filename: safeFile });
+            if (r.ok && r.path) {
+                serverMediaUrlMap.set(id, r.path);
+                durablyPersistedMediaIds.add(id);
+                return r.path;
+            }
+            if (r.status === 413) {
+                saw413 = true;
+                break;
+            }
+            if (r.status >= 400 && r.status < 500 && r.status !== 403 && r.status !== 408 && r.status !== 429) {
+                break;
+            }
+        }
+        if (saw413 && format !== 'webp') {
+            const fb = await transcodeFullResWebpForHostLimit(clean);
+            if (fb?.rawBase64) {
+                const rWebp = await tryUploadImageOnceToTavern({ rawBase64: fb.rawBase64, format: 'webp', filename: safeFile });
+                if (rWebp.ok && rWebp.path) {
+                    serverMediaUrlMap.set(id, rWebp.path);
+                    durablyPersistedMediaIds.add(id);
+                    return rWebp.path;
+                }
+            }
+        }
+        return '';
+    })().finally(() => {
+        inFlightServerMediaUploads.delete(id);
+    });
+    inFlightServerMediaUploads.set(id, task);
+    return task;
+}
+
+export async function syncLocalMediaCacheToServer(referencedIds = null) {
+    if (!isLiveBrowserTavernRuntime()) return false;
+    const ids = referencedIds instanceof Set ? [...referencedIds] : [...memoryMediaCache.keys()];
+    let uploadedAny = false;
+    for (const rawId of ids) {
+        const id = String(rawId || '').trim();
+        if (!id || serverMediaUrlMap.has(id)) continue;
+        const cached = memoryMediaCache.get(id) || await loadMediaDataUrl(id);
+        if (cached && cached.startsWith('data:image/')) {
+            const srvPath = await uploadMediaImageToTavernServer(cached, id);
+            if (srvPath) uploadedAny = true;
+        }
+    }
+    if (uploadedAny && typeof onServerMediaMapChangedFn === 'function') {
+        onServerMediaMapChangedFn();
+    }
+    return uploadedAny;
+}
 
 function dataUrlToFastObjectUrl(dataUrl) {
     if (typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || typeof atob !== 'function') {
@@ -408,6 +588,9 @@ export function resolveEntityDisplayUrl(entity) {
         inlineObjectUrlCache.set(sig, { sourceLen: raw.length, blobUrl });
         return blobUrl;
     }
+    if (entity.avatarId && serverMediaUrlMap.has(String(entity.avatarId))) {
+        return serverMediaUrlMap.get(String(entity.avatarId)) || '';
+    }
     return '';
 }
 
@@ -461,6 +644,27 @@ export async function saveMediaDataUrl(dataUrl, existingId = '') {
             console.warn('[NexusMatch Forge] Failed to persist image in IndexedDB:', err);
         }
     }
+
+    if (isLiveBrowserTavernRuntime() && clean.startsWith('data:image/')) {
+        // Delete stale server path if overwriting an existing mediaId with new image bytes
+        serverMediaUrlMap.delete(id);
+        if (!durablyPersistedMediaIds.has(id)) {
+            // IndexedDB unavailable or quota-full on mobile browser -> await server upload immediately
+            // so isMediaDurablyPersisted(id) becomes true and zero Base64 stays in settings!
+            const srvPath = await uploadMediaImageToTavernServer(clean, id);
+            if (srvPath && typeof onServerMediaMapChangedFn === 'function') {
+                onServerMediaMapChangedFn();
+            }
+        } else {
+            // IndexedDB succeeded locally -> mirror to server in background for cross-device iPhone <-> PC sync
+            uploadMediaImageToTavernServer(clean, id).then((srvPath) => {
+                if (srvPath && typeof onServerMediaMapChangedFn === 'function') {
+                    onServerMediaMapChangedFn();
+                }
+            }).catch(() => {});
+        }
+    }
+
     return id;
 }
 
@@ -610,26 +814,51 @@ export async function loadMediaDataUrl(mediaId) {
     const opConnEpoch = dbConnEpoch;
     const opProvider = hasIndexedDb() ? indexedDB : null;
     const db = await openVaultDb();
-    if (!db || opVaultEpoch !== vaultEpoch || opConnEpoch !== dbConnEpoch || !hasIndexedDb() || opProvider !== indexedDB) {
-        return '';
-    }
-    try {
-        const rec = await idbGet(db, MEDIA_STORE, id);
-        if (
-            rec?.dataUrl &&
-            opVaultEpoch === vaultEpoch &&
-            opConnEpoch === dbConnEpoch &&
-            hasIndexedDb() &&
-            opProvider === indexedDB
-        ) {
-            const val = String(rec.dataUrl);
-            memoryMediaCache.set(id, val);
-            durablyPersistedMediaIds.add(id);
-            return val;
+    if (db && opVaultEpoch === vaultEpoch && opConnEpoch === dbConnEpoch && hasIndexedDb() && opProvider === indexedDB) {
+        try {
+            const rec = await idbGet(db, MEDIA_STORE, id);
+            if (
+                rec?.dataUrl &&
+                opVaultEpoch === vaultEpoch &&
+                opConnEpoch === dbConnEpoch &&
+                hasIndexedDb() &&
+                opProvider === indexedDB
+            ) {
+                const val = String(rec.dataUrl);
+                memoryMediaCache.set(id, val);
+                durablyPersistedMediaIds.add(id);
+                return val;
+            }
+        } catch (err) {
+            console.warn('[NexusMatch Forge] Failed to read image from IndexedDB:', err);
         }
-    } catch (err) {
-        console.warn('[NexusMatch Forge] Failed to read image from IndexedDB:', err);
     }
+
+    const serverUrl = serverMediaUrlMap.get(id);
+    if (serverUrl && typeof fetch === 'function') {
+        try {
+            const ctx = globalThis.SillyTavern?.getContext?.();
+            const headers = typeof ctx?.getRequestHeaders === 'function' ? ctx.getRequestHeaders({ omitContentType: true }) : {};
+            const res = await fetch(serverUrl, { method: 'GET', headers });
+            if (res.ok) {
+                const cType = String(res.headers?.get?.('content-type') || '').split(';')[0].trim().toLowerCase();
+                const mime = cType.startsWith('image/')
+                    ? cType
+                    : (serverUrl.endsWith('.webp') ? 'image/webp' : (serverUrl.endsWith('.jpg') || serverUrl.endsWith('.jpeg') ? 'image/jpeg' : 'image/png'));
+                const buf = new Uint8Array(await res.arrayBuffer());
+                if (buf.length > 0 && opVaultEpoch === vaultEpoch) {
+                    const dataUrl = `data:${mime};base64,${bytesToBase64(buf)}`;
+                    memoryMediaCache.set(id, dataUrl);
+                    durablyPersistedMediaIds.add(id);
+                    if (db && hasIndexedDb() && opProvider === indexedDB) {
+                        idbPut(db, MEDIA_STORE, { id, dataUrl, updatedAt: Date.now() }).catch(() => {});
+                    }
+                    return dataUrl;
+                }
+            }
+        } catch {}
+    }
+
     return '';
 }
 
@@ -639,6 +868,7 @@ export async function deleteMediaById(mediaId) {
     revokeCachedObjectUrl(id);
     memoryMediaCache.delete(id);
     durablyPersistedMediaIds.delete(id);
+    serverMediaUrlMap.delete(id);
 
     const db = await openVaultDb();
     if (db) {
@@ -1185,6 +1415,8 @@ export function clearMemoryVaultForTests({ closeDb = true } = {}) {
     inlineObjectUrlCache.clear();
     memoryMediaCache.clear();
     durablyPersistedMediaIds.clear();
+    serverMediaUrlMap.clear();
+    inFlightServerMediaUploads.clear();
     memoryBackupList.length = 0;
     activeMigrationChain = Promise.resolve({
         changed: false,

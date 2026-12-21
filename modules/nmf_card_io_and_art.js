@@ -52,7 +52,7 @@ export {
     urlToDataUrl,
     verifyPostSaveIntegrity,
     verifyRestoredCardExactMatch,
-} from './nmf_card_v2_io.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_card_v2_io.js?v=2.0.0-beta.3-mxxqtky2';
 
 export {
     CONCEPT_SHEET_REF_INSTRUCTION,
@@ -89,12 +89,12 @@ export {
     resolveInheritedProfileAspectInfo,
     resolveIsolatedImageConfig,
     validateResolvedImageConfig,
-} from './nmf_art_engine.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_art_engine.js?v=2.0.0-beta.3-mxxqtky2';
 
 export {
     buildPresetAlignedMessages,
     lastGenerationReasoning,
     runLlmGeneration,
     stripActiveChatMacrosFromPresetBlock,
-} from './nmf_llm_runner.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_llm_runner.js?v=2.0.0-beta.3-mxxqtky2';
 

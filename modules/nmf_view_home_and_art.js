@@ -1,13 +1,13 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
     PRESET_SESSION_TEMPLATES,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     getUiLang,
     isEn,
@@ -18,7 +18,7 @@ import {
     localizeGenreTag,
     localizeOptionLabel,
     HELP_TOPICS_EN,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_i18n.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     STORY_DYNAMIC_OPTIONS,
     getEffectiveGreetingStylePrompt,
@@ -53,7 +53,7 @@ import {
     resolveCardFormat,
     getDefaultAntiSlopPreset,
     resolveSelectedIntakeLorebookEntries,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     getSupportedAspectRatiosForImageConfig,
     getRandomAspectPoolForSupported,
@@ -66,14 +66,14 @@ import {
     resolveAutoImageSourceSummary,
     getTavernContext,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_media_vault.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     renderTemplateManagerWidgetHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_labs_and_templates.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     state,
     esc,
@@ -89,7 +89,7 @@ import {
     renderStudioRoomBar,
     HELP_TOPICS,
     helpBtn,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_core_state.js?v=2.0.0-beta.3-mxxqtky2';
 
 export function humanizeImageSourceLabel(autoSummary) {
     if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');

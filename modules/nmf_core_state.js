@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_i18n.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -36,13 +36,13 @@ import {
     getIntakeLorebookCatalog,
     syncIntakeLorebookDefaultSelection,
     clearIntakeLorebookCatalogCache,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     fetchTavernLorebookCatalog,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -50,9 +50,16 @@ import {
     enforceEmergencyInlineBudget,
     migrateInlineSessionMediaToVault,
     listCardBackups,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxxicggg';
+    collectReferencedMediaIds,
+    exportServerMediaUrlMap,
+    importServerMediaUrlMap,
+    setOnServerMediaMapChanged,
+    syncLocalMediaCacheToServer,
+} from './nmf_media_vault.js?v=2.0.0-beta.3-mxxqtky2';
 
 export const EXT_KEY = 'st_nexus_match_forge';
+export const NMF_EXTERNAL_VAULT_FILENAME = 'nexus_match_forge_vault_v1.json';
+export const DEFAULT_NMF_EXTERNAL_VAULT_PATH = `/user/files/${NMF_EXTERNAL_VAULT_FILENAME}`;
 
 
 export const REVEAL_ASSET_URLS = Object.freeze({
@@ -434,6 +441,9 @@ export function getSettings() {
             { defaultTheme: codexTheme }
         );
         const restoredFromLocal = reconcileGachaWalletFromLocalStorage(settings);
+        if (settings.externalVaultDetached) {
+            detachHeavyCollectionsFromSettingsJson(settings);
+        }
         ctx.extensionSettings[EXT_KEY] = settings;
         lastMigratedRef = settings;
         setUiLang(settings.uiLang || 'ru');
@@ -506,6 +516,245 @@ export function resetTransientSessionModals() {
 }
 
 let pendingInputSaveTimer = null;
+let externalVaultSaveTimer = null;
+let externalForgeVaultHydrated = false;
+let externalForgeVaultReadyPromise = null;
+let lastFlushedExternalVaultJson = '';
+
+function utf8ToBase64Vault(text) {
+    const str = String(text || '');
+    if (typeof Buffer !== 'undefined') {
+        return Buffer.from(str, 'utf8').toString('base64');
+    }
+    const bytes = new TextEncoder().encode(str);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+}
+
+export function detachHeavyCollectionsFromSettingsJson(cfg) {
+    if (!cfg || typeof cfg !== 'object') return false;
+    let changedAny = false;
+    for (const prop of ['sessions', 'savedVault', 'savedAudioVibes', 'userTagLibrary', '_preMigrationBackup']) {
+        const desc = Object.getOwnPropertyDescriptor(cfg, prop);
+        if (desc && desc.enumerable === false && typeof desc.get === 'function') {
+            continue;
+        }
+        let val = cfg[prop];
+        delete cfg[prop];
+        Object.defineProperty(cfg, prop, {
+            enumerable: false,
+            configurable: true,
+            get() {
+                return val;
+            },
+            set(nextVal) {
+                val = nextVal;
+            },
+        });
+        changedAny = true;
+    }
+    return changedAny;
+}
+
+function buildExternalForgeVaultPayloadString(cfg) {
+    const refIds = collectReferencedMediaIds(cfg.sessions || [], [], cfg.savedVault || [], cfg.savedAudioVibes || []);
+    const payload = {
+        version: 1,
+        updatedAt: Date.now(),
+        activeSessionId: cfg.activeSessionId || '',
+        sessions: Array.isArray(cfg.sessions) ? cfg.sessions : [],
+        savedVault: Array.isArray(cfg.savedVault) ? cfg.savedVault : [],
+        savedAudioVibes: Array.isArray(cfg.savedAudioVibes) ? cfg.savedAudioVibes : [],
+        userTagLibrary: cfg.userTagLibrary || {},
+        mediaServerUrls: exportServerMediaUrlMap(refIds),
+    };
+    const stableCheck = JSON.stringify({
+        activeSessionId: payload.activeSessionId,
+        sessions: payload.sessions,
+        savedVault: payload.savedVault,
+        savedAudioVibes: payload.savedAudioVibes,
+        userTagLibrary: payload.userTagLibrary,
+        mediaServerUrls: payload.mediaServerUrls,
+    });
+    return { fullJson: JSON.stringify(payload), stableCheck };
+}
+
+export async function flushExternalForgeVaultToServer(cfg, { force = false } = {}) {
+    if (!cfg || typeof window === 'undefined' || typeof fetch !== 'function') return false;
+    if (cfg.externalVaultDetached && !externalForgeVaultHydrated && !force) return false;
+    const ctx = getTavernContext();
+    if (!ctx || !isTavernSettingsLoaded(ctx)) return false;
+
+    stripResidualInlineImagesSync(cfg);
+    const { fullJson, stableCheck } = buildExternalForgeVaultPayloadString(cfg);
+    if (!force && stableCheck === lastFlushedExternalVaultJson) {
+        return true;
+    }
+
+    const headers = typeof ctx?.getRequestHeaders === 'function'
+        ? ctx.getRequestHeaders()
+        : { 'Content-Type': 'application/json' };
+    try {
+        const res = await fetch('/api/files/upload', {
+            method: 'POST',
+            headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: NMF_EXTERNAL_VAULT_FILENAME,
+                data: utf8ToBase64Vault(fullJson),
+            }),
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (data?.path) {
+            const p = String(data.path);
+            const normPath = (p.startsWith('/') || p.startsWith('http')) ? p : `/${p}`;
+            if (cfg.externalVaultPath !== normPath) {
+                cfg.externalVaultPath = normPath;
+            }
+        }
+        lastFlushedExternalVaultJson = stableCheck;
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export function scheduleExternalForgeVaultSave(cfg) {
+    if (!cfg || typeof window === 'undefined' || typeof fetch !== 'function') return;
+    if (cfg.externalVaultDetached && !externalForgeVaultHydrated) return;
+    if (!externalForgeVaultHydrated && !cfg.externalVaultDetached) return;
+    if (externalVaultSaveTimer) clearTimeout(externalVaultSaveTimer);
+    externalVaultSaveTimer = setTimeout(() => {
+        externalVaultSaveTimer = null;
+        void flushExternalForgeVaultToServer(cfg);
+    }, 480);
+}
+
+function mergeArrayByIdPreferringPrimary(primaryArr = [], secondaryArr = []) {
+    const map = new Map();
+    for (const item of (Array.isArray(primaryArr) ? primaryArr : [])) {
+        if (item && item.id) map.set(String(item.id), item);
+    }
+    for (const item of (Array.isArray(secondaryArr) ? secondaryArr : [])) {
+        if (item && item.id && !map.has(String(item.id))) {
+            map.set(String(item.id), item);
+        }
+    }
+    return [...map.values()];
+}
+
+export async function ensureExternalForgeVaultReady() {
+    if (typeof window === 'undefined' || typeof document === 'undefined' || typeof fetch !== 'function') {
+        return false;
+    }
+    if (externalForgeVaultHydrated) return true;
+    if (externalForgeVaultReadyPromise) return externalForgeVaultReadyPromise;
+
+    externalForgeVaultReadyPromise = (async () => {
+        let ctx = getTavernContext();
+        for (let waitIdx = 0; waitIdx < 12 && (!ctx || !isTavernSettingsLoaded(ctx)); waitIdx++) {
+            await new Promise((r) => setTimeout(r, 250));
+            ctx = getTavernContext();
+        }
+        if (!ctx || !isTavernSettingsLoaded(ctx)) return false;
+
+        setOnServerMediaMapChanged(() => {
+            const liveCfg = ctx?.extensionSettings?.[EXT_KEY];
+            if (liveCfg && externalForgeVaultHydrated) {
+                scheduleExternalForgeVaultSave(liveCfg);
+            }
+        });
+
+        const cfg = getSettings();
+        const vaultUrl = String(cfg.externalVaultPath || DEFAULT_NMF_EXTERNAL_VAULT_PATH).trim() || DEFAULT_NMF_EXTERNAL_VAULT_PATH;
+        const headers = typeof ctx?.getRequestHeaders === 'function' ? ctx.getRequestHeaders() : {};
+
+        let serverPayload = null;
+        try {
+            const sep = vaultUrl.includes('?') ? '&' : '?';
+            const res = await fetch(`${vaultUrl}${sep}t=${Date.now()}`, {
+                method: 'GET',
+                headers,
+                cache: 'no-store',
+            });
+            if (res.ok) {
+                const parsed = await res.json();
+                if (parsed && typeof parsed === 'object') {
+                    serverPayload = parsed;
+                }
+            }
+        } catch {}
+
+        if (serverPayload?.mediaServerUrls) {
+            importServerMediaUrlMap(serverPayload.mediaServerUrls);
+        }
+
+        const codexTheme = ctx.extensionSettings?.st_pocket_codex?.theme || 'tavern';
+        if (cfg.externalVaultDetached) {
+            if (serverPayload && Array.isArray(serverPayload.sessions)) {
+                const hydratedNorm = normalizeAndMigrateSettings({
+                    ...cfg,
+                    sessions: serverPayload.sessions,
+                    savedVault: serverPayload.savedVault || [],
+                    savedAudioVibes: serverPayload.savedAudioVibes || [],
+                    userTagLibrary: serverPayload.userTagLibrary || {},
+                    activeSessionId: serverPayload.activeSessionId || cfg.activeSessionId,
+                }, { defaultTheme: codexTheme });
+                cfg.sessions = hydratedNorm.settings.sessions;
+                cfg.savedVault = hydratedNorm.settings.savedVault;
+                cfg.savedAudioVibes = hydratedNorm.settings.savedAudioVibes;
+                cfg.userTagLibrary = hydratedNorm.settings.userTagLibrary;
+                cfg.activeSessionId = hydratedNorm.settings.activeSessionId;
+            }
+            detachHeavyCollectionsFromSettingsJson(cfg);
+            externalForgeVaultHydrated = true;
+            const { stableCheck } = buildExternalForgeVaultPayloadString(cfg);
+            lastFlushedExternalVaultJson = stableCheck;
+        } else {
+            // First boot on legacy / bloated settings.json -> merge safely, upload inline images to server files,
+            // write external vault file, and ONLY after confirmed HTTP 200 detach heavy collections & deflate settings.json!
+            if (serverPayload && Array.isArray(serverPayload.sessions)) {
+                const srvNorm = normalizeAndMigrateSettings({
+                    ...cfg,
+                    sessions: serverPayload.sessions,
+                    savedVault: serverPayload.savedVault || [],
+                    savedAudioVibes: serverPayload.savedAudioVibes || [],
+                }, { defaultTheme: codexTheme });
+                cfg.sessions = mergeArrayByIdPreferringPrimary(cfg.sessions, srvNorm.settings.sessions);
+                cfg.savedVault = mergeArrayByIdPreferringPrimary(cfg.savedVault, srvNorm.settings.savedVault);
+                cfg.savedAudioVibes = mergeArrayByIdPreferringPrimary(cfg.savedAudioVibes, srvNorm.settings.savedAudioVibes);
+            }
+            await migrateInlineSessionMediaToVault(cfg.sessions, cfg.savedVault || []).catch(() => {});
+            stripResidualInlineImagesSync(cfg);
+            externalForgeVaultHydrated = true;
+
+            const uploadedOk = await flushExternalForgeVaultToServer(cfg, { force: true });
+            if (uploadedOk) {
+                cfg.externalVaultDetached = true;
+                if (!cfg.externalVaultPath) cfg.externalVaultPath = DEFAULT_NMF_EXTERNAL_VAULT_PATH;
+                detachHeavyCollectionsFromSettingsJson(cfg);
+                if (typeof ctx.saveSettingsDebounced === 'function') {
+                    ctx.saveSettingsDebounced();
+                } else if (typeof ctx.saveSettings === 'function') {
+                    ctx.saveSettings();
+                }
+            }
+        }
+
+        // Background cross-device mirror for any portraits that only lived in local IndexedDB
+        const refIds = collectReferencedMediaIds(cfg.sessions, [], cfg.savedVault || [], cfg.savedAudioVibes || []);
+        syncLocalMediaCacheToServer(refIds).catch(() => {});
+        return true;
+    })().finally(() => {
+        externalForgeVaultReadyPromise = null;
+    });
+
+    return externalForgeVaultReadyPromise;
+}
 
 export function saveSettings() {
     if (pendingInputSaveTimer) {
@@ -516,8 +765,14 @@ export function saveSettings() {
     if (!ctx || !isTavernSettingsLoaded(ctx)) return;
     const cfg = getSettings();
     stripResidualInlineImagesSync(cfg);
+    if (cfg.externalVaultDetached) {
+        detachHeavyCollectionsFromSettingsJson(cfg);
+    }
     if (typeof ctx.saveSettingsDebounced === 'function') {
         ctx.saveSettingsDebounced();
+    }
+    if (externalForgeVaultHydrated || cfg.externalVaultDetached) {
+        scheduleExternalForgeVaultSave(cfg);
     }
 }
 
@@ -526,14 +781,24 @@ export function saveSettingsImmediate() {
         clearTimeout(pendingInputSaveTimer);
         pendingInputSaveTimer = null;
     }
+    if (externalVaultSaveTimer) {
+        clearTimeout(externalVaultSaveTimer);
+        externalVaultSaveTimer = null;
+    }
     const ctx = getTavernContext();
     if (!ctx || !isTavernSettingsLoaded(ctx)) return;
     const cfg = getSettings();
     stripResidualInlineImagesSync(cfg);
+    if (cfg.externalVaultDetached) {
+        detachHeavyCollectionsFromSettingsJson(cfg);
+    }
     if (typeof ctx.saveSettings === 'function') {
         ctx.saveSettings();
     } else if (typeof ctx.saveSettingsDebounced === 'function') {
         ctx.saveSettingsDebounced();
+    }
+    if (externalForgeVaultHydrated) {
+        void flushExternalForgeVaultToServer(cfg);
     }
 }
 

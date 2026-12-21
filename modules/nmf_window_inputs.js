@@ -1,10 +1,10 @@
 import {
     resolveSimpleLangScenarioId,
     importTagsFromExternalText,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_i18n.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     setActiveBuiltinPromptOverrides,
     getBuiltinFormatDefaultInstructions,
@@ -22,7 +22,7 @@ import {
     parseAudioVibeExtractionResponse,
     getIntakeLorebookCatalog,
     syncIntakeLorebookDefaultSelection,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     markCardFieldDirty,
     createCardStateFromImportedJson,
@@ -31,13 +31,13 @@ import {
     coerceAspectToSupported,
     runLlmGeneration,
     uploadAudioDataUrlToTavernDisk,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     resolveEntityAvatarUrl,
     assignEntityMediaWithFallback,
     saveAudioDataUrl,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_media_vault.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     state,
     esc,
@@ -61,29 +61,29 @@ import {
     syncAutoGrowTextarea,
     syncAllAutoGrowTextareas,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_core_state.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     buildTranslatedAltHintText,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     syncLiveCropperDom,
     summarizeProfileFieldSub,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     upsertConceptVaultEntry,
     resetConceptLabDesk,
     loadConceptVaultItemIntoWorkspace,
     finalizeSwipeRejectModal,
     withBusy,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_runtime_actions.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     handleStudioAndGachaClick,
-} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_actions_studio_and_gacha.js?v=2.0.0-beta.3-mxxqtky2';
 import {
     handleLabsAndCardsClick,
-} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mxxicggg';
+} from './nmf_actions_labs_and_cards.js?v=2.0.0-beta.3-mxxqtky2';
 
 const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
     'save-translation-to-vault',

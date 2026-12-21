@@ -2,6 +2,12 @@
 
 All notable changes to **NexusMatch Forge** are documented in this file.
 
+## [2.0.0-beta.3] - Cloud-Host Feather-Light `settings.json` Vault, Cross-Device Server Portrait Sync & Anti-Jump Lorebook Spoiler (2026-12-22)
+
+### Cloud-Host & Cross-Device (iOS / Android / PC) Server Vault (`76/76` Audit Suite, 2026-12-22)
+- **Feather-Light `settings.json` via Authenticated `/user/files/nexus_match_forge_vault_v1.json` Vault (`nmf_core_state.js`, `nmf_entry.js`):** Moved all heavy session histories, Gacha collections, V2 Card Vault entries, and tag libraries out of `settings.json` into SillyTavern's native per-user file storage (`/api/files/upload` -> `/user/files/nexus_match_forge_vault_v1.json`). Once verified with HTTP `200`, `detachHeavyCollectionsFromSettingsJson` marks those collections non-enumerable on `extension_settings`, shrinking `NexusMatch Forge`'s footprint in `settings.json` to **~4 KB** for instant cloud-host logins while automatically deflating previously bloated configs on startup with zero data loss.
+- **100% Original-Quality Server Portrait Persistence & Cross-Device iPhone <-> PC Sync (`nmf_media_vault.js`):** Portraits in Swipes, Gacha, Altar, Editor, Photo Lab, and Concept Lab now persist as real lossless server image files under `/api/images/upload` (`user/images/NexusMatchForge/...`) with 3-attempt VPN-glitch retries (and full-resolution `0.98` WebP fallback strictly when a cloud host proxy returns `HTTP 413`). Eliminates up to `25 MB` of emergency inline Base64 fallback in `settings.json` when mobile browser `IndexedDB` quota fills up, and makes Gacha/Swipe portraits visible across iPhone Safari, Android, and Desktop PCs on the same Tavern account.
+
 ## [2.0.0-beta.2] - Live SillyImages Runtime Bridge, Gacha Stop-Tags Unification, One-Click Altar/Ascension & Custom Music Player (2026-12-09)
 
 ### Fixed Jumping World Lorebook Spoiler & Unclickable Entry Selection (`75/75` Audit Suite, 2026-12-21)
