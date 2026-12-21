@@ -7,14 +7,14 @@ import {
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxxicggg';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxxicggg';
 import {
     MAX_GACHA_COLLECTION,
     MAX_SAVED_VAULT,
@@ -59,7 +59,7 @@ import {
     resolveSelectedIntakeLorebookEntries,
     syncIntakeLorebookDefaultSelection,
     getIntakeLorebookCatalog,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxxicggg';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -81,7 +81,7 @@ import {
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxxicggg';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -93,7 +93,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxxicggg';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -126,16 +126,17 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxxicggg';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
+    syncLiveIntakeLorebookDom,
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxxicggg';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxxicggg';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
@@ -151,7 +152,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxxicggg';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
@@ -856,19 +857,24 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             if (sess.frozen) return;
             sess.intake.lorebookEnabled = !Boolean(sess.intake.lorebookEnabled);
             state.intakeLorebookSpoilerOpen = true;
+            const bookName = String(sess.intake.lorebookName || '').trim();
+            const needRoster = sess.intake.lorebookEnabled
+                && !state.worldRosterFetchedOnce
+                && (!Array.isArray(state.worldNames) || state.worldNames.length === 0);
+            const needBook = sess.intake.lorebookEnabled
+                && Boolean(bookName)
+                && !Array.isArray(getIntakeLorebookCatalog(bookName))
+                && state.intakeLorebookLoadingBook !== bookName;
+            if (needBook) {
+                state.intakeLorebookLoadingBook = bookName;
+            }
             saveSettings();
             renderWindow();
-            if (sess.intake.lorebookEnabled) {
+            if (needRoster || needBook) {
                 const tasks = [];
-                if (!Array.isArray(state.worldNames) || state.worldNames.length === 0) {
-                    tasks.push(refreshRosterData());
-                }
-                if (String(sess.intake.lorebookName || '').trim()) {
-                    tasks.push(ensureSessionIntakeLorebookLoaded(sess));
-                }
-                if (tasks.length > 0) {
-                    Promise.all(tasks).then(() => renderWindow()).catch(() => {});
-                }
+                if (needRoster) tasks.push(refreshRosterData());
+                if (needBook) tasks.push(ensureSessionIntakeLorebookLoaded(sess));
+                Promise.all(tasks).then(() => renderWindow()).catch(() => {});
             }
             return;
         }
@@ -877,6 +883,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             sess.intake.lorebookAutoAttach = !(sess.intake.lorebookAutoAttach !== false);
             state.intakeLorebookSpoilerOpen = true;
             saveSettings();
+            if (syncLiveIntakeLorebookDom(win, sess)) return;
             return renderWindow();
         }
         if (act === 'refresh-intake-lorebooks') {
@@ -894,7 +901,8 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             if (!bookName) return;
             state.intakeLorebookSpoilerOpen = true;
             let cat = getIntakeLorebookCatalog(bookName);
-            if (!Array.isArray(cat)) {
+            const wasLoaded = Array.isArray(cat);
+            if (!wasLoaded) {
                 cat = await ensureSessionIntakeLorebookLoaded(sess);
             }
             const lmode = String(btn.dataset.lmode || 'active');
@@ -911,6 +919,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             }
             sess.intake.lorebookSelectionInitBook = bookName;
             saveSettings();
+            if (wasLoaded && syncLiveIntakeLorebookDom(win, sess)) return;
             return renderWindow();
         }
         if (act === 'toggle-intake-lorebook-entry') {
@@ -930,6 +939,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             sess.intake.lorebookSelectedUids = [...nextSet];
             sess.intake.lorebookSelectionInitBook = bookName;
             saveSettings();
+            if (syncLiveIntakeLorebookDom(win, sess)) return;
             return renderWindow();
         }
         if (act === 'launch-mode-from-home') {

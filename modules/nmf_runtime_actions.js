@@ -2,10 +2,10 @@ import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxxicggg';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxxicggg';
 import {
     MAX_LIKED_CANDIDATES,
     MAX_PASSED_CANDIDATES,
@@ -25,7 +25,7 @@ import {
     createDefaultConceptLabState,
     normalizeAttachedMusicVibe,
     maybeAutoAttachIntakeLorebookToCard,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxxicggg';
 import {
     createCardStateFromGeneratedDraft,
     computeCardDiff,
@@ -36,13 +36,13 @@ import {
     detectImageExtensions,
     generateCharacterPortrait,
     runLlmGeneration,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxxicggg';
 import {
     resolveEntityAvatarUrl,
     loadMediaDataUrl,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxxicggg';
 import {
     state,
     getSettings,
@@ -68,10 +68,10 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxxicggg';
 import {
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxxicggg';
 
 let nextBusyRunId = 1;
 

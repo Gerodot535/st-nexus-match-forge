@@ -1,13 +1,13 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxxicggg';
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
     PRESET_SESSION_TEMPLATES,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxxicggg';
 import {
     getUiLang,
     isEn,
@@ -18,7 +18,7 @@ import {
     localizeGenreTag,
     localizeOptionLabel,
     HELP_TOPICS_EN,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxxicggg';
 import {
     STORY_DYNAMIC_OPTIONS,
     getEffectiveGreetingStylePrompt,
@@ -53,7 +53,7 @@ import {
     resolveCardFormat,
     getDefaultAntiSlopPreset,
     resolveSelectedIntakeLorebookEntries,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxxicggg';
 import {
     getSupportedAspectRatiosForImageConfig,
     getRandomAspectPoolForSupported,
@@ -66,14 +66,14 @@ import {
     resolveAutoImageSourceSummary,
     getTavernContext,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxxicggg';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxxicggg';
 import {
     renderTemplateManagerWidgetHtml,
-} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_labs_and_templates.js?v=1.0.0-beta.2-mxxicggg';
 import {
     state,
     esc,
@@ -89,7 +89,7 @@ import {
     renderStudioRoomBar,
     HELP_TOPICS,
     helpBtn,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxxicggg';
 
 export function humanizeImageSourceLabel(autoSummary) {
     if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');
@@ -703,6 +703,48 @@ export function syncLiveIntakeIndicatorsInDom(win, sess) {
     }
 }
 
+function computeIntakeLorebookSummaryBadge(it = {}, loreInfo = {}, isLoadingBook = false) {
+    const selectedBook = loreInfo.bookName || String(it.lorebookName || '').trim();
+    if (!it.lorebookEnabled) return tx('Выкл.', 'Off');
+    if (!selectedBook) return tx('Вкл. · выберите книгу', 'On · pick book');
+    if (isLoadingBook && !loreInfo.catalogLoaded) return `${selectedBook} · ${tx('загрузка...', 'loading...')}`;
+    if (loreInfo.catalogLoaded) return `${selectedBook} (${loreInfo.selectedEntries.length}/${loreInfo.entries.length})`;
+    return selectedBook;
+}
+
+export function syncLiveIntakeLorebookDom(win, sess) {
+    if (!win || !sess?.intake || typeof win.querySelectorAll !== 'function') return false;
+    const it = sess.intake;
+    const loreInfo = resolveSelectedIntakeLorebookEntries(it);
+    const selectedBook = loreInfo.bookName;
+    const isLoadingBook = Boolean(selectedBook && state.intakeLorebookLoadingBook === selectedBook);
+    const badgeText = computeIntakeLorebookSummaryBadge(it, loreInfo, isLoadingBook);
+
+    for (const sumEl of win.querySelectorAll('[data-intake-lore-summary="1"], #nmf-intake-lore-summary')) {
+        sumEl.textContent = badgeText;
+    }
+    for (const cntEl of win.querySelectorAll('[data-intake-lore-counter="1"]')) {
+        const tokHtml = loreInfo.approxTokens > 0
+            ? ` <span style="font-weight:400;color:var(--nmf-text-muted)">(~${loreInfo.approxTokens} ${esc(tx('ток.', 'tok.'))})</span>`
+            : '';
+        cntEl.innerHTML = `<span style="color:var(--nmf-accent)">${loreInfo.selectedEntries.length}/${loreInfo.entries.length}</span>${tokHtml}`;
+    }
+    for (const rowEl of win.querySelectorAll('.nmf-lore-entry-row[data-uid]')) {
+        const uid = String(rowEl.dataset.uid ?? '').trim();
+        const checked = loreInfo.selectedUidsSet.has(uid);
+        rowEl.classList.toggle('nmf-on', checked);
+        const chkEl = rowEl.querySelector('.nmf-lore-entry-check');
+        if (chkEl) {
+            chkEl.innerHTML = checked ? NMF_ICONS.check : '';
+        }
+    }
+    for (const swEl of win.querySelectorAll('[data-act="toggle-intake-lorebook-attach"] .nmf-switch')) {
+        swEl.classList.toggle('nmf-on', it.lorebookAutoAttach !== false);
+    }
+    syncLiveIntakeIndicatorsInDom(win, sess);
+    return true;
+}
+
 export function consolidateLegacyStoryIntakeFields(sess) {
     const it = sess?.intake;
     if (!it || typeof it !== 'object') return;
@@ -1174,27 +1216,15 @@ function renderIntakeLorebookSpoilerHtml(sess) {
         worldPool.unshift(selectedBook);
     }
 
-    let loreSummaryBadge = tx('Выкл.', 'Off');
-    if (it.lorebookEnabled) {
-        if (!selectedBook) {
-            loreSummaryBadge = tx('Вкл. · выберите книгу', 'On · pick book');
-        } else if (isLoadingBook && !loreInfo.catalogLoaded) {
-            loreSummaryBadge = `${selectedBook} · ${tx('загрузка...', 'loading...')}`;
-        } else if (loreInfo.catalogLoaded) {
-            loreSummaryBadge = `${selectedBook} (${loreInfo.selectedEntries.length}/${loreInfo.entries.length})`;
-        } else {
-            loreSummaryBadge = selectedBook;
-        }
-    }
-
+    const loreSummaryBadge = computeIntakeLorebookSummaryBadge(it, loreInfo, isLoadingBook);
     const searchQ = String(state.intakeLorebookSearchQuery || '').trim().toLowerCase();
 
     return `
-        <details class="nmf-spoiler" data-intake-lorebook-spoiler="1" data-spoiler-key="intake-lorebook" ${loreOpen ? 'open' : ''}>
+        <details class="nmf-spoiler" data-intake-lorebook-spoiler="1" data-spoiler-key="intake-lorebook" data-rendered-open="${loreOpen ? '1' : '0'}" ${loreOpen ? 'open' : ''}>
             <summary>
                 <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1">
                     <span style="color:var(--nmf-accent);display:inline-flex;flex-shrink:0">${NMF_ICONS.book}</span>
-                    <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(tx('Лорбук мира (канон вселенной)', 'World Lorebook (Universe Canon)'))} · <strong id="nmf-intake-lore-summary" style="color:var(--nmf-accent);font-weight:600">${esc(loreSummaryBadge)}</strong></span>
+                    <span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(tx('Лорбук мира (канон вселенной)', 'World Lorebook (Universe Canon)'))} · <strong id="nmf-intake-lore-summary" data-intake-lore-summary="1" style="color:var(--nmf-accent);font-weight:600">${esc(loreSummaryBadge)}</strong></span>
                 </span>
                 ${NMF_ICONS.chevronDown}
             </summary>
@@ -1245,7 +1275,7 @@ function renderIntakeLorebookSpoilerHtml(sess) {
                     </div>` : `
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
                         <span style="font-size:11.5px;font-weight:600;color:var(--nmf-text)">
-                            ${esc(tx('Фильтр записей (0 ток.)', 'Entry Filter (0 tok.)'))}: <span style="color:var(--nmf-accent)">${loreInfo.selectedEntries.length}/${loreInfo.entries.length}</span>${loreInfo.approxTokens > 0 ? ` <span style="font-weight:400;color:var(--nmf-text-muted)">(~${loreInfo.approxTokens} ${esc(tx('ток.', 'tok.'))})</span>` : ''}
+                            ${esc(tx('Фильтр записей (0 ток.)', 'Entry Filter (0 tok.)'))}: <span data-intake-lore-counter="1"><span style="color:var(--nmf-accent)">${loreInfo.selectedEntries.length}/${loreInfo.entries.length}</span>${loreInfo.approxTokens > 0 ? ` <span style="font-weight:400;color:var(--nmf-text-muted)">(~${loreInfo.approxTokens} ${esc(tx('ток.', 'tok.'))})</span>` : ''}</span>
                         </span>
                         <div style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap">
                             <button type="button" class="nmf-chip" data-act="intake-lorebook-select-mode" data-lmode="active" ${sess.frozen ? 'disabled' : ''}>${esc(tx('Все активные', 'All Active'))}</button>

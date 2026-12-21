@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_themes_and_icons.js?v=1.0.0-beta.2-mxxicggg';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxxicggg';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxxicggg';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -36,13 +36,13 @@ import {
     getIntakeLorebookCatalog,
     syncIntakeLorebookDefaultSelection,
     clearIntakeLorebookCatalogCache,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxxicggg';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     fetchTavernLorebookCatalog,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxxicggg';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -50,7 +50,7 @@ import {
     enforceEmergencyInlineBudget,
     migrateInlineSessionMediaToVault,
     listCardBackups,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxxicggg';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 
@@ -147,6 +147,7 @@ export const state = {
     intakeLorebookSpoilerOpen: false,
     intakeLorebookLoadingBook: '',
     intakeLorebookSearchQuery: '',
+    worldRosterFetchedOnce: false,
     homeLangStyleSpoilerOpen: false,
     gachaCoreSpoilerOpen: false,
     editingVibeId: '',
@@ -685,18 +686,23 @@ export async function refreshRosterData(signal = null) {
         const { characters, worlds } = await fetchTavernRosterAndWorlds({ signal });
         state.rosterChars = characters;
         state.worldNames = worlds;
+        state.worldRosterFetchedOnce = true;
     } catch (err) {
         if (!signal?.aborted) {
+            state.worldRosterFetchedOnce = true;
             console.warn('[NexusMatch Forge] Roster fetch warning:', err);
         }
     }
 }
+
+const inFlightIntakeLorebookMap = new Map();
 
 export async function ensureSessionIntakeLorebookLoaded(sess, { force = false, signal = null } = {}) {
     const bookName = String(sess?.intake?.lorebookName || '').trim();
     if (!bookName) return [];
     if (force) {
         clearIntakeLorebookCatalogCache(bookName);
+        inFlightIntakeLorebookMap.delete(bookName);
     }
     const existing = getIntakeLorebookCatalog(bookName);
     if (Array.isArray(existing)) {
@@ -704,23 +710,41 @@ export async function ensureSessionIntakeLorebookLoaded(sess, { force = false, s
         if (changed) saveSettings();
         return existing;
     }
-    state.intakeLorebookLoadingBook = bookName;
-    try {
-        const entries = await fetchTavernLorebookCatalog(bookName, { signal });
-        if (signal?.aborted) return [];
-        const normalized = registerIntakeLorebookCatalog(bookName, entries);
+    if (!force && !signal && inFlightIntakeLorebookMap.has(bookName)) {
+        const shared = await inFlightIntakeLorebookMap.get(bookName);
         if (sess?.intake && String(sess.intake.lorebookName || '').trim() === bookName) {
-            const changed = syncIntakeLorebookDefaultSelection(sess.intake, normalized);
+            const changed = syncIntakeLorebookDefaultSelection(sess.intake, shared);
             if (changed) saveSettings();
         }
-        return normalized;
-    } catch {
-        return [];
-    } finally {
-        if (state.intakeLorebookLoadingBook === bookName) {
-            state.intakeLorebookLoadingBook = '';
-        }
+        return shared;
     }
+    state.intakeLorebookLoadingBook = bookName;
+    const loaderPromise = (async () => {
+        try {
+            const entries = await fetchTavernLorebookCatalog(bookName, { signal });
+            if (signal?.aborted) return [];
+            const normalized = registerIntakeLorebookCatalog(bookName, entries);
+            if (sess?.intake && String(sess.intake.lorebookName || '').trim() === bookName) {
+                const changed = syncIntakeLorebookDefaultSelection(sess.intake, normalized);
+                if (changed) saveSettings();
+            }
+            return normalized;
+        } catch {
+            if (!signal?.aborted) {
+                return registerIntakeLorebookCatalog(bookName, []);
+            }
+            return [];
+        } finally {
+            inFlightIntakeLorebookMap.delete(bookName);
+            if (state.intakeLorebookLoadingBook === bookName) {
+                state.intakeLorebookLoadingBook = '';
+            }
+        }
+    })();
+    if (!signal) {
+        inFlightIntakeLorebookMap.set(bookName, loaderPromise);
+    }
+    return loaderPromise;
 }
 
 export async function refreshBackupsList() {

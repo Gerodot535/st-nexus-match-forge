@@ -2554,6 +2554,9 @@ details.nmf-spoiler[open] > summary {
     gap: 4px;
     max-height: 228px;
     overflow-y: auto;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     padding-right: 2px;
 }
 .nmf-lore-entry-row {
@@ -2568,6 +2571,8 @@ details.nmf-spoiler[open] > summary {
     background: var(--nmf-bg-card);
     color: var(--nmf-text);
     cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
     transition: border-color 0.14s ease, background 0.14s ease;
 }
 .nmf-lore-entry-row:hover {

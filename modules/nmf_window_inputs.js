@@ -1,10 +1,10 @@
 import {
     resolveSimpleLangScenarioId,
     importTagsFromExternalText,
-} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_tags_and_presets.js?v=1.0.0-beta.2-mxxicggg';
 import {
     tx,
-} from './nmf_i18n.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_i18n.js?v=1.0.0-beta.2-mxxicggg';
 import {
     setActiveBuiltinPromptOverrides,
     getBuiltinFormatDefaultInstructions,
@@ -20,7 +20,9 @@ import {
     createDefaultMusicLabState,
     buildAudioVibeExtractionRequest,
     parseAudioVibeExtractionResponse,
-} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
+    getIntakeLorebookCatalog,
+    syncIntakeLorebookDefaultSelection,
+} from './nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxxicggg';
 import {
     markCardFieldDirty,
     createCardStateFromImportedJson,
@@ -29,13 +31,13 @@ import {
     coerceAspectToSupported,
     runLlmGeneration,
     uploadAudioDataUrlToTavernDisk,
-} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_card_io_and_art.js?v=1.0.0-beta.2-mxxicggg';
 import {
     resolveEntityAvatarUrl,
     assignEntityMediaWithFallback,
     saveAudioDataUrl,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_media_vault.js?v=1.0.0-beta.2-mxxicggg';
 import {
     state,
     esc,
@@ -59,29 +61,29 @@ import {
     syncAutoGrowTextarea,
     syncAllAutoGrowTextareas,
     renderWindow,
-} from './nmf_core_state.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_core_state.js?v=1.0.0-beta.2-mxxicggg';
 import {
     buildTranslatedAltHintText,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
-} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_view_home_and_art.js?v=1.0.0-beta.2-mxxicggg';
 import {
     syncLiveCropperDom,
     summarizeProfileFieldSub,
-} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_view_editor_and_collection.js?v=1.0.0-beta.2-mxxicggg';
 import {
     upsertConceptVaultEntry,
     resetConceptLabDesk,
     loadConceptVaultItemIntoWorkspace,
     finalizeSwipeRejectModal,
     withBusy,
-} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_runtime_actions.js?v=1.0.0-beta.2-mxxicggg';
 import {
     handleStudioAndGachaClick,
-} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_actions_studio_and_gacha.js?v=1.0.0-beta.2-mxxicggg';
 import {
     handleLabsAndCardsClick,
-} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mxt87kwh';
+} from './nmf_actions_labs_and_cards.js?v=1.0.0-beta.2-mxxicggg';
 
 const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
     'save-translation-to-vault',
@@ -863,9 +865,17 @@ export function bindWindowDelegation(win) {
             state.intakeLorebookSpoilerOpen = true;
             if (nextBook) {
                 sess.intake.lorebookEnabled = true;
-                saveSettings();
-                renderWindow();
-                ensureSessionIntakeLorebookLoaded(sess).then(() => renderWindow()).catch(() => {});
+                const cachedCat = getIntakeLorebookCatalog(nextBook);
+                if (Array.isArray(cachedCat)) {
+                    syncIntakeLorebookDefaultSelection(sess.intake, cachedCat);
+                    saveSettings();
+                    renderWindow();
+                } else {
+                    state.intakeLorebookLoadingBook = nextBook;
+                    saveSettings();
+                    renderWindow();
+                    ensureSessionIntakeLorebookLoaded(sess).then(() => renderWindow()).catch(() => {});
+                }
             } else {
                 sess.intake.lorebookEnabled = false;
                 saveSettings();
@@ -1553,17 +1563,25 @@ export function bindWindowDelegation(win) {
         } else if (det.dataset?.intakePrefsSpoiler) {
             state.intakePrefsSpoilerOpen = Boolean(det.open);
         } else if (det.dataset?.intakeLorebookSpoiler) {
-            state.intakeLorebookSpoilerOpen = Boolean(det.open);
-            if (det.open) {
+            const nextOpen = Boolean(det.open);
+            const curAttr = nextOpen ? '1' : '0';
+            if (det.dataset.renderedOpen === curAttr) {
+                return;
+            }
+            det.dataset.renderedOpen = curAttr;
+            state.intakeLorebookSpoilerOpen = nextOpen;
+            if (nextOpen) {
                 const curSess = getActiveSession();
-                const tasks = [];
-                if (!Array.isArray(state.worldNames) || state.worldNames.length === 0) {
-                    tasks.push(refreshRosterData());
-                }
-                if (String(curSess?.intake?.lorebookName || '').trim()) {
-                    tasks.push(ensureSessionIntakeLorebookLoaded(curSess));
-                }
-                if (tasks.length > 0) {
+                const bookName = String(curSess?.intake?.lorebookName || '').trim();
+                const needRoster = !state.worldRosterFetchedOnce
+                    && (!Array.isArray(state.worldNames) || state.worldNames.length === 0);
+                const needBook = Boolean(bookName)
+                    && !Array.isArray(getIntakeLorebookCatalog(bookName))
+                    && state.intakeLorebookLoadingBook !== bookName;
+                if (needRoster || needBook) {
+                    const tasks = [];
+                    if (needRoster) tasks.push(refreshRosterData());
+                    if (needBook) tasks.push(ensureSessionIntakeLorebookLoaded(curSess));
                     Promise.all(tasks).then(() => renderWindow()).catch(() => {});
                 }
             }

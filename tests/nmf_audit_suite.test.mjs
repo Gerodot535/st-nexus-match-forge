@@ -51,7 +51,7 @@ import {
     clearIntakeLorebookCatalogCache,
     syncIntakeLorebookDefaultSelection,
     maybeAutoAttachIntakeLorebookToCard,
-} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxt87kwh';
+} from '../modules/nmf_templates_and_prompts.js?v=1.0.0-beta.2-mxxicggg';
 
 import {
     setTestTavernContext,
@@ -85,7 +85,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxt87kwh';
+} from '../modules/nmf_card_io_and_art.js?v=1.0.0-beta.2-mxxicggg';
 
 import {
     saveMediaDataUrl,
@@ -100,7 +100,7 @@ import {
     pruneOrphanedMedia,
     listCardBackups,
     clearMemoryVaultForTests,
-} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mxt87kwh';
+} from '../modules/nmf_media_vault.js?v=1.0.0-beta.2-mxxicggg';
 
 import {
     REVEAL_ASSET_URLS,
@@ -5753,5 +5753,89 @@ test('Story Questionnaire World Lorebook Reader (1B): Master Toggle On/Off, Zero
     assert.equal(reloadedIt.lorebookName, bookName);
     assert.equal(reloadedIt.lorebookAutoAttach, false);
     assert.deepEqual(reloadedIt.lorebookSelectedUids, []);
+    clearIntakeLorebookCatalogCache();
+});
+
+test('World Lorebook UI Anti-Jump Guard (#75): data-rendered-open Synthetic Toggle Shield & In-Place Entry Selection Without Full Window Re-Render', async () => {
+    const viewMod = await import('../modules/nmf_view_home_and_art.js?v=1.0.0-beta.2-mxt87kwh');
+    assert.equal(typeof viewMod.syncLiveIntakeLorebookDom, 'function');
+
+    clearIntakeLorebookCatalogCache();
+    const bookName = 'Test Canon Book';
+    registerIntakeLorebookCatalog(bookName, [
+        { uid: '10', title: 'World Laws', content: 'A'.repeat(380), constant: true, disable: false },
+        { uid: '20', title: 'City Factions', content: 'B'.repeat(190), constant: false, disable: false },
+    ]);
+
+    const sess = createDefaultSession(1);
+    sess.intake.lorebookEnabled = true;
+    sess.intake.lorebookName = bookName;
+    sess.intake.lorebookAutoAttach = true;
+    sess.intake.lorebookSelectionInitBook = bookName;
+    sess.intake.lorebookSelectedUids = ['10'];
+
+    const summaryNode = { textContent: '' };
+    const counterNode = { innerHTML: '' };
+    const makeRow = (uid, initialOn) => {
+        const classes = new Set(initialOn ? ['nmf-lore-entry-row', 'nmf-on'] : ['nmf-lore-entry-row']);
+        const checkEl = { innerHTML: initialOn ? '<svg></svg>' : '' };
+        return {
+            dataset: { uid },
+            classList: {
+                toggle(cls, force) {
+                    if (force) classes.add(cls);
+                    else classes.delete(cls);
+                },
+                contains(cls) {
+                    return classes.has(cls);
+                },
+            },
+            querySelector(sel) {
+                return sel === '.nmf-lore-entry-check' ? checkEl : null;
+            },
+            _checkEl: checkEl,
+        };
+    };
+    const row10 = makeRow('10', false);
+    const row20 = makeRow('20', true);
+    const attachSwitch = {
+        _on: false,
+        classList: {
+            toggle(cls, force) {
+                if (cls === 'nmf-on') attachSwitch._on = Boolean(force);
+            },
+        },
+    };
+    const fakeWin = {
+        querySelector() {
+            return null;
+        },
+        querySelectorAll(sel) {
+            if (sel.includes('data-intake-lore-summary')) return [summaryNode];
+            if (sel.includes('data-intake-lore-counter')) return [counterNode];
+            if (sel === '.nmf-lore-entry-row[data-uid]') return [row10, row20];
+            if (sel === '[data-act="toggle-intake-lorebook-attach"] .nmf-switch') return [attachSwitch];
+            return [];
+        },
+    };
+
+    assert.equal(viewMod.syncLiveIntakeLorebookDom(fakeWin, sess), true);
+    assert.equal(summaryNode.textContent, 'Test Canon Book (1/2)');
+    assert.equal(counterNode.innerHTML.includes('1/2'), true);
+    assert.equal(row10.classList.contains('nmf-on'), true);
+    assert.equal(row10._checkEl.innerHTML.includes('<svg'), true);
+    assert.equal(row20.classList.contains('nmf-on'), false);
+    assert.equal(row20._checkEl.innerHTML, '');
+    assert.equal(attachSwitch._on, true);
+
+    // Guard source files against regressing back to infinite <details open> -> toggle -> renderWindow() loop
+    const inputsSrc = fs.readFileSync(path.join(__dirname, '..', 'modules', 'nmf_window_inputs.js'), 'utf8');
+    const viewSrc = fs.readFileSync(path.join(__dirname, '..', 'modules', 'nmf_view_home_and_art.js'), 'utf8');
+    const actionsSrc = fs.readFileSync(path.join(__dirname, '..', 'modules', 'nmf_actions_studio_and_gacha.js'), 'utf8');
+    assert.equal(viewSrc.includes('data-rendered-open='), true);
+    assert.equal(inputsSrc.includes('det.dataset.renderedOpen === curAttr'), true);
+    assert.equal(inputsSrc.includes('!Array.isArray(getIntakeLorebookCatalog(bookName))'), true);
+    assert.equal(actionsSrc.includes('syncLiveIntakeLorebookDom(win, sess)'), true);
+
     clearIntakeLorebookCatalogCache();
 });
