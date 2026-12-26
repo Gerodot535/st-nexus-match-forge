@@ -10,11 +10,11 @@ import {
     sanitizeUrlForLog,
     fetchWithTimeout,
     urlToDataUrl,
-} from './nmf_card_v2_io.js?v=2.0.0-beta.5-my4mw2ti';
+} from './nmf_card_v2_io.js?v=2.0.0-beta.5-my4y06fy';
 import {
     expandSafeForgeUtilityMacros,
     getActivePromptVaultConfig,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4mw2ti';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4y06fy';
 
 // ── SILLYIMAGES & PROVIDER ADAPTER (fixes NMF-007, NMF-008, NMF-009, NMF-016) ──
 
@@ -30,6 +30,7 @@ export const SILLYIMAGES_DEFAULT_ENDPOINTS = Object.freeze({
     novelai: 'https://image.novelai.net',
     openrouter: 'https://openrouter.ai/api/v1',
     electronhub: 'https://api.electronhub.ai',
+    void: 'https://api.voidai.app',
     a1111: 'http://127.0.0.1:7860',
 });
 
@@ -41,6 +42,7 @@ export const SUPPORTED_SILLYIMAGES_PROVIDERS = Object.freeze([
     'electronhub',
     'naistera',
     'novelai',
+    'void',
     'a1111',
     'pollinations',
 ]);
@@ -120,6 +122,53 @@ export function normalizeProviderEndpoint(apiType, rawEndpointStr) {
     return trimmed;
 }
 
+function isKnownSillyImagesForkFolderSlug(slug) {
+    const low = String(slug || '').toLowerCase().trim();
+    if (!low) return false;
+    return low.includes('sillyimages')
+        || low.includes('sillywardrobe')
+        || low.includes('nya-imagen')
+        || low.includes('nyaimagen')
+        || low.includes('inline-image-gen')
+        || low.includes('inline_image_gen')
+        || low.includes('slayimages')
+        || low.includes('slay-images')
+        || low.includes('slay_images');
+}
+
+function getMountedThirdPartyExtensionSlugs() {
+    const mounted = new Set();
+    if (!isRealBrowserRuntime()) return mounted;
+    const ourSlugs = new Set([
+        'st-pocket-artbook',
+        'st-nexus-match-forge',
+        'st-pocket-persona',
+        'st-pocket-codex',
+        'st-pocket-blocks',
+        'st-gemini-signature-filter',
+        'between-lines-loader',
+    ]);
+    try {
+        if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
+            for (const el of document.querySelectorAll('script[src], link[href]')) {
+                const raw = String(el.getAttribute('src') || el.getAttribute('href') || '');
+                const m = raw.match(/\/scripts\/extensions\/third-party\/([^/?#]+)\/(?:index\.js|style\.css)(?:[?#]|$)/i);
+                if (m?.[1] && !ourSlugs.has(m[1].toLowerCase())) mounted.add(m[1]);
+            }
+        }
+    } catch {}
+    try {
+        if (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
+            for (const entry of performance.getEntriesByType('resource')) {
+                const name = String(entry?.name || '');
+                const m = name.match(/\/scripts\/extensions\/third-party\/([^/?#]+)\/(?:index\.js|src\/[a-zA-Z0-9_./-]+\.js)(?:[?#]|$)/i);
+                if (m?.[1] && !ourSlugs.has(m[1].toLowerCase())) mounted.add(m[1]);
+            }
+        }
+    } catch {}
+    return mounted;
+}
+
 function isImageExtensionDisabledInTavern(bucketKey, cfgObj, disabledList = []) {
     if (!cfgObj || typeof cfgObj !== 'object') return true;
     if (cfgObj.enabled === false) return true;
@@ -128,13 +177,21 @@ function isImageExtensionDisabledInTavern(bucketKey, cfgObj, disabledList = []) 
     if (!normDisabled.length) return false;
 
     const keyLow = String(bucketKey || '').toLowerCase();
+    if (keyLow === 'inline_image_gen') {
+        if (liveSillyImagesBridge) return false;
+        const mountedSlugs = getMountedThirdPartyExtensionSlugs();
+        for (const slug of mountedSlugs) {
+            const lowSlug = slug.toLowerCase();
+            const slugExplicitlyDisabled = normDisabled.some((d) => d === lowSlug || d.endsWith('/' + lowSlug));
+            if (!slugExplicitlyDisabled && isKnownSillyImagesForkFolderSlug(lowSlug)) {
+                return false;
+            }
+        }
+    }
+
     return normDisabled.some((entry) => {
         if (entry === keyLow || entry.endsWith('/' + keyLow)) return true;
-        if (keyLow === 'inline_image_gen' && (
-            entry.includes('sillyimages')
-            || entry.includes('inline-image-gen')
-            || entry.includes('inline_image_gen')
-        )) {
+        if (keyLow === 'inline_image_gen' && isKnownSillyImagesForkFolderSlug(entry)) {
             return true;
         }
         if (keyLow === 'slay_image_gen' && entry.includes('slay')) return true;
@@ -166,14 +223,32 @@ function isRealBrowserRuntime() {
         && !(typeof process !== 'undefined' && process.versions?.node);
 }
 
+function formatReferencesForLiveProvider(imageRefs, refFmt, providerId, isSplitFork = false) {
+    if (!Array.isArray(imageRefs) || imageRefs.length === 0) return [];
+    const provLow = String(providerId || '').toLowerCase();
+    if (isSplitFork && (provLow === 'openai' || provLow === 'openrouter' || provLow === 'void' || provLow === 'novelai' || provLow === 'electronhub')) {
+        return imageRefs.map((r) => (refFmt === 'dataUrl' ? r.dataUrl : r.base64)).filter(Boolean);
+    }
+    return imageRefs.map((r) => ({
+        image: refFmt === 'dataUrl' ? r.dataUrl : r.base64,
+        description: r.description || '',
+        source: 'additional',
+    }));
+}
+
 function discoverLiveSillyImagesBasePaths() {
     const bases = new Set();
+    const fallbackBases = new Set();
     try {
         if (typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function') {
             for (const entry of performance.getEntriesByType('resource')) {
                 const name = String(entry?.name || '');
-                const m = name.match(/^(https?:\/\/[^?#]+?\/(?:sillyimages|SillyImages|inline-image-gen|inline_image_gen))\/(?:index\.js|style\.css|src\/[a-zA-Z0-9_.-]+\.js)(?:[?#]|$)/);
-                if (m?.[1]) bases.add(m[1]);
+                const m = name.match(/^(https?:\/\/[^?#]+?\/scripts\/extensions\/third-party\/([^/?#]+))\/(?:index\.js|style\.css|src\/[a-zA-Z0-9_./-]+\.js)(?:[?#]|$)/i);
+                if (m?.[1] && m?.[2]) {
+                    if (isKnownSillyImagesForkFolderSlug(m[2]) || /\/src\/(?:providers|settings|references)\.js/i.test(name)) {
+                        bases.add(m[1]);
+                    }
+                }
             }
         }
     } catch {}
@@ -181,13 +256,30 @@ function discoverLiveSillyImagesBasePaths() {
         if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
             for (const el of document.querySelectorAll('script[src], link[href]')) {
                 const raw = String(el.getAttribute('src') || el.getAttribute('href') || '');
-                const m = raw.match(/^(.*\/(?:sillyimages|SillyImages|inline-image-gen|inline_image_gen))\/(?:index\.js|style\.css)(?:[?#]|$)/);
-                if (m?.[1]) bases.add(m[1]);
+                const m = raw.match(/^(.*\/scripts\/extensions\/third-party\/([^/?#]+))\/(?:index\.js|style\.css)(?:[?#]|$)/i);
+                if (m?.[1] && m?.[2]) {
+                    if (isKnownSillyImagesForkFolderSlug(m[2])) {
+                        bases.add(m[1]);
+                    } else if (!m[2].toLowerCase().startsWith('st-pocket-') && !m[2].toLowerCase().startsWith('st-nexus-')) {
+                        fallbackBases.add(m[1]);
+                    }
+                }
             }
         }
     } catch {}
-    bases.add('/scripts/extensions/third-party/sillyimages');
-    bases.add('/scripts/extensions/third-party/SillyImages');
+
+    const ctx = getTavernContext();
+    const ext = ctx?.extensionSettings || {};
+    const hasIigBucket = Boolean(ext.inline_image_gen || ext.sillyimages || ext.inline_image_generation);
+    if (bases.size === 0 && hasIigBucket) {
+        const disabledLow = new Set((Array.isArray(ext.disabledExtensions) ? ext.disabledExtensions : []).map((d) => String(d || '').toLowerCase()));
+        for (const candSlug of ['sillywardrobe3-0', 'sillywardrobe', 'nya-imagen', 'sillyimages', 'SillyImages', 'slayimages']) {
+            if (!disabledLow.has(`third-party/${candSlug.toLowerCase()}`)) {
+                bases.add(`/scripts/extensions/third-party/${candSlug}`);
+            }
+        }
+        for (const fb of fallbackBases) bases.add(fb);
+    }
     return [...bases];
 }
 
@@ -220,11 +312,15 @@ export async function ensureLiveSillyImagesBridge({ forceReload = false } = {}) 
                 const providersMod = await import(`${base}/src/providers.js`);
                 if (!providersMod || typeof providersMod.resolveActiveProvider !== 'function') continue;
                 const [capsMod, settingsMod] = await Promise.all([
-                    import(`${base}/src/modelCapabilities.js`).catch(() => null),
+                    import(`${base}/src/providers/caps.js`).catch(() => import(`${base}/src/modelCapabilities.js`).catch(() => null)),
                     import(`${base}/src/settings.js`).catch(() => null),
                 ]);
+                if (settingsMod?.MODULE_NAME && !KNOWN_IMAGE_EXTENSION_KEYS.includes(settingsMod.MODULE_NAME)) {
+                    continue;
+                }
                 const bridge = {
                     basePath: base,
+                    isSplitProvidersFork: Boolean(capsMod && typeof providersMod.VoidProvider === 'function'),
                     resolveActiveProvider: providersMod.resolveActiveProvider,
                     getActiveProviderMaxReferences: providersMod.getActiveProviderMaxReferences,
                     getProviderById: providersMod.getProviderById,
@@ -1873,6 +1969,95 @@ export function listSillyImagesReferenceCatalog(sourcePref = 'auto', { includeDi
         }
     }
 
+    // 3. SillyWardrobe 3.0 / Nya-Imagen Extras: NPC list, Avatar Library & Wardrobe v4 outfits
+    if (Array.isArray(cfg.npcList)) {
+        for (const [idx, npc] of cfg.npcList.entries()) {
+            if (!npc || typeof npc !== 'object') continue;
+            const npcEnabled = npc.enabled !== false;
+            if (!includeDisabled && !npcEnabled) continue;
+            const rawData = String(npc.avatarData || npc.imagePath || '').trim();
+            const imagePath = rawData.startsWith('data:') ? rawData : (rawData ? (/^[A-Za-z0-9+/=]+$/.test(rawData) && rawData.length > 64 ? `data:image/png;base64,${rawData}` : normalizeSillyImagesStoredImagePath(rawData)) : '');
+            const description = String(npc.appearance || npc.description || '').trim();
+            const baseName = String(npc.name || '').trim();
+            const aliases = Array.isArray(npc.aliases) ? npc.aliases.map((a) => String(a || '').trim()).filter(Boolean) : [];
+            const fullTriggerName = [baseName, ...aliases].filter(Boolean).join(', ');
+            if (!imagePath && !description) continue;
+            catalog.push({
+                uid: `npc:${npc.id || idx}`,
+                kind: 'npc',
+                bookEnabled: npcEnabled,
+                refEnabled: npcEnabled,
+                lbEnabled: true,
+                bookName: 'NPC',
+                name: fullTriggerName || `NPC ${idx + 1}`,
+                label: `[NPC] ${baseName || `NPC ${idx + 1}`}`,
+                description,
+                imagePath,
+                matchMode: 'match',
+                priority: 8,
+                useRegex: false,
+                secondaryKeys: '',
+            });
+        }
+    }
+
+    if (Array.isArray(cfg.avatarItems)) {
+        for (const [idx, av] of cfg.avatarItems.entries()) {
+            if (!av || typeof av !== 'object') continue;
+            const avEnabled = av.enabled !== false;
+            if (!includeDisabled && !avEnabled) continue;
+            const rawData = String(av.imageData || av.avatarData || av.imagePath || '').trim();
+            const imagePath = rawData.startsWith('data:') ? rawData : (rawData ? (/^[A-Za-z0-9+/=]+$/.test(rawData) && rawData.length > 64 ? `data:image/png;base64,${rawData}` : normalizeSillyImagesStoredImagePath(rawData)) : '');
+            const description = String(av.appearance || av.description || '').trim();
+            const name = String(av.name || av.title || '').trim();
+            if (!imagePath && !description) continue;
+            catalog.push({
+                uid: `avlib:${av.id || idx}`,
+                kind: 'avatar_lib',
+                bookEnabled: avEnabled,
+                refEnabled: avEnabled,
+                lbEnabled: true,
+                bookName: 'Аватары',
+                name: name || `Аватар ${idx + 1}`,
+                label: `[Аватар] ${name || `Аватар ${idx + 1}`}`,
+                description,
+                imagePath,
+                matchMode: 'match',
+                priority: 6,
+                useRegex: false,
+                secondaryKeys: '',
+            });
+        }
+    }
+
+    if (Array.isArray(cfg.swItems)) {
+        for (const [idx, sw] of cfg.swItems.entries()) {
+            if (!sw || typeof sw !== 'object') continue;
+            if (!includeDisabled && sw.hidden === true) continue;
+            const rawData = String(sw.imageData || sw.image || sw.imagePath || '').trim();
+            const imagePath = rawData.startsWith('data:') ? rawData : (rawData ? (/^[A-Za-z0-9+/=]+$/.test(rawData) && rawData.length > 64 ? `data:image/png;base64,${rawData}` : normalizeSillyImagesStoredImagePath(rawData)) : '');
+            const description = String(sw.description || '').trim();
+            const name = String(sw.name || sw.title || '').trim();
+            if (!imagePath && !description) continue;
+            catalog.push({
+                uid: `wardrobe:${sw.id || idx}`,
+                kind: 'wardrobe',
+                bookEnabled: sw.hidden !== true,
+                refEnabled: sw.hidden !== true,
+                lbEnabled: true,
+                bookName: 'Гардероб',
+                name: name || `Наряд ${idx + 1}`,
+                label: `[Гардероб] ${name || `Наряд ${idx + 1}`}`,
+                description,
+                imagePath,
+                matchMode: 'match',
+                priority: 4,
+                useRegex: false,
+                secondaryKeys: '',
+            });
+        }
+    }
+
     return catalog;
 }
 
@@ -2491,6 +2676,14 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
                     : baseLiveProv;
                 const providerSettings = {
                     ...baseSiSettings,
+                    prefixes: [],
+                    activePrefixId: '',
+                    suffixes: [],
+                    activeSuffixId: '',
+                    novelaiPresets: [],
+                    activeNovelaiPresetId: '',
+                    styles: [],
+                    stylePresets: [],
                     activeStyleId: '__nmf_handled__',
                     sendRefDescriptions: false,
                     refInstructionEnabled: Boolean(effectiveRefInstruction),
@@ -2509,11 +2702,7 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
                     : true;
                 const refFmt = liveReqProv.capabilities?.referencesFormat === 'dataUrl' ? 'dataUrl' : 'base64';
                 const siRefs = canLiveRefs
-                    ? imageRefs.map((r) => ({
-                        image: refFmt === 'dataUrl' ? r.dataUrl : r.base64,
-                        description: r.description || '',
-                        source: 'additional',
-                    }))
+                    ? formatReferencesForLiveProvider(imageRefs, refFmt, liveReqProv.id || apiType, Boolean(liveSillyImagesBridge?.isSplitProvidersFork))
                     : [];
                 const supportsDedicatedNegative = typeof liveReqProv.supportsNegativePrompt === 'function'
                     && liveReqProv.supportsNegativePrompt(providerSettings) === true;
@@ -2535,7 +2724,13 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
                 }
                 const siOptions = {
                     signal: bridgeAbort.signal,
+                    providerSettings,
+                    includeReferencePromptBlocks: false,
+                    referenceInstruction: effectiveRefInstruction || '',
                     aspectRatio: aspect !== 'native' ? aspect : undefined,
+                    imageSize: providerSettings.imageSize || undefined,
+                    quality: providerSettings.quality || undefined,
+                    size: providerSettings.size || undefined,
                     negativePrompt: negativePrompt || '',
                     matchedAdditionalRefs: [],
                     characterDescriptionPromptBlock: '',

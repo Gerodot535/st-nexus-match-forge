@@ -2,6 +2,11 @@
 
 All notable changes to **NexusMatch Forge** are documented in this file.
 
+## [2.0.0-beta.6] - Universal Support for All SillyImages Forks (`sillywardrobe3-0` / `Nya-Imagen` / `slayimages`, 2026-12-27)
+
+### Fixed & Improved
+- **Universal Live Discovery Across All `inline_image_gen` Forks (`nmf_art_engine.js`):** Fixed false disabled status and empty reference libraries when `third-party/sillyimages` is disabled in SillyTavern while a compatible fork (`third-party/sillywardrobe3-0`, `Nya-Imagen`, `slayimages`, etc.) is active. Added live DOM script discovery, `src/providers/caps.js` capability resolution, `VoidProvider` (`void` / `rout.my`) support, `options.providerSettings` isolation, exact per-provider `references` payload formatting for split-provider forks, and read-only catalog support for `NPC`, `Avatar Library`, and `Wardrobe v4` collections.
+
 ## [2.0.0-beta.5] - Cross-Session Prompt Vault (`{{nmf_vault}}` / `{{нмф}}`), Safe `{{random}}` / `{{pick}}` / `{{roll}}` Expansion & Zero-Jump Mobile Gacha Input (`78/78` Audit Suite, 2026-12-26)
 
 ### Added & Fixed

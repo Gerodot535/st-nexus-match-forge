@@ -7,14 +7,14 @@ import {
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4mw2ti';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4y06fy';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=2.0.0-beta.5-my4mw2ti';
+} from './nmf_i18n.js?v=2.0.0-beta.5-my4y06fy';
 import {
     MAX_GACHA_COLLECTION,
     MAX_SAVED_VAULT,
@@ -63,7 +63,7 @@ import {
     resolveSelectedIntakeLorebookEntries,
     syncIntakeLorebookDefaultSelection,
     getIntakeLorebookCatalog,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4mw2ti';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4y06fy';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -85,7 +85,7 @@ import {
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.5-my4mw2ti';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.5-my4y06fy';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -97,7 +97,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=2.0.0-beta.5-my4mw2ti';
+} from './nmf_media_vault.js?v=2.0.0-beta.5-my4y06fy';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -130,17 +130,17 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=2.0.0-beta.5-my4mw2ti';
+} from './nmf_core_state.js?v=2.0.0-beta.5-my4y06fy';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
     syncLiveIntakeLorebookDom,
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.5-my4mw2ti';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.5-my4y06fy';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.5-my4mw2ti';
+} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.5-my4y06fy';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
@@ -156,7 +156,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=2.0.0-beta.5-my4mw2ti';
+} from './nmf_runtime_actions.js?v=2.0.0-beta.5-my4y06fy';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
