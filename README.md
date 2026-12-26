@@ -26,6 +26,7 @@
 - ♾️ **Infinite Tinder Swipes by Default:** Match a card and immediately see the next one with zero modal interruptions! The quick dislike/stop-word sheet pops up only when you hit **Pass**, and a fresh **`380+` Settings & Eras** tag deck (`↻ More`) keeps inspiration flowing endlessly.
 - 🖼️ **Photo in 1st Message (`SillyImages` Native Tag):** Insert any saved frame straight into `first_mes` in 4 clean layouts with one tap — zero background prompt bloat.
 - 🧠 **Interactive Thinking Levels Grid & Calmer UI:** Pick SillyTavern `1.19.0+` reasoning depth right on the Home screen (`Auto · Min · Low · Medium · High · Max`), switch between **Tokens / Characters** in the Editor, enjoy auto-growing multiline fields, tidy collapsible setup spoilers, and compact `[ ? ]` help popovers (which you can hide completely in Settings).
+- 🗂️ **Cross-Session Prompt Vault (`{{nmf_vault}}` / `{{нмф}}`) & Full `{{random}}` / `{{pick}}` / `{{roll}}` Support:** Save reusable prompt cards and tweaks in a collapsible **Prompt Vault** right on the Home Screen (with per-card switches and a master On/Off toggle — 0 tokens when muted) and insert them safely anywhere via `{{nmf_vault}}`, `{{нмф}}`, or `{{nmf_vault::Title}}` alongside native `{{random:a, b}}`, `{{pick:...}}`, and `{{roll:1d20}}` macros without touching internal prompt templates or leaking active-chat characters.
 
 ---
 

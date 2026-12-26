@@ -1,12 +1,13 @@
 // 8 Character, World & RPG Card Formats synthesized from ST / Chub / JanitorAI / GM-Authoring guides
 // Note (NMF-017): World Sandbox and RPG GM Engine are structured content templates packaged inside standard Character Card V2 (chara_card_v2).
-import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=2.0.0-beta.3-mxxqtky2';
-import { normalizeUserTagLibrary, splitCommaFieldItems } from './nmf_tags_and_presets.js?v=2.0.0-beta.3-mxxqtky2';
+import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=2.0.0-beta.5-my4mw2ti';
+import { normalizeUserTagLibrary, splitCommaFieldItems } from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4mw2ti';
 
 export const SETTINGS_SCHEMA_VERSION = 9;
 export const VALID_REASONING_EFFORTS = Object.freeze(['auto', 'min', 'low', 'medium', 'high', 'max']);
 export const MAX_STYLE_PROFILES = 30;
 export const MAX_CUSTOM_STORY_MODES = 30;
+export const MAX_PROMPT_VAULT_ITEMS = 60;
 export const MAX_LIKED_CANDIDATES = 100;
 export const MAX_PASSED_CANDIDATES = 50;
 export const MAX_GACHA_COLLECTION = 80;
@@ -187,6 +188,213 @@ export function setActiveCustomStoryModes(rawList) {
 
 export function getActiveCustomStoryModes() {
     return _activeCustomStoryModes;
+}
+
+// ============================================================================
+// SAFE PROMPT VAULT ({{nmf_vault}} / {{нмф}}) & SAFE RANDOM/PICK/ROLL MACROS
+// ============================================================================
+
+let _activePromptVaultConfig = {
+    enabled: true,
+    items: [],
+};
+
+export function createPromptVaultEntry(partial = {}, indexHint = 1) {
+    const safe = partial && typeof partial === 'object' ? partial : {};
+    const rawId = String(safe.id || '').trim();
+    const id = rawId.startsWith('pvi_')
+        ? rawId
+        : ('pvi_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7));
+    const fallbackTitle = tx(`Промпт ${indexHint}`, `Prompt ${indexHint}`);
+    const title = String(safe.title ?? safe.name ?? fallbackTitle).trim().slice(0, 90) || fallbackTitle;
+    const text = String(safe.text ?? safe.prompt ?? '').slice(0, 24000);
+    const enabled = safe.enabled !== false;
+    const updatedAt = Number.isFinite(Number(safe.updatedAt)) ? Number(safe.updatedAt) : Date.now();
+    return { id, title, text, enabled, updatedAt };
+}
+
+export function normalizePromptVaultItems(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const seen = new Set();
+    const out = [];
+    for (let idx = 0; idx < rawList.length; idx += 1) {
+        const item = rawList[idx];
+        if (!item || typeof item !== 'object') continue;
+        const entry = createPromptVaultEntry(item, out.length + 1);
+        if (seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        out.push(entry);
+        if (out.length >= MAX_PROMPT_VAULT_ITEMS) break;
+    }
+    return out;
+}
+
+export function setActivePromptVaultConfig(enabled = true, rawItems = []) {
+    _activePromptVaultConfig = {
+        enabled: enabled !== false,
+        items: normalizePromptVaultItems(rawItems),
+    };
+    return _activePromptVaultConfig;
+}
+
+export function getActivePromptVaultConfig() {
+    return _activePromptVaultConfig;
+}
+
+function splitMacroChoiceList(listString) {
+    const raw = String(listString ?? '');
+    if (!raw) return [];
+    if (raw.includes('::')) {
+        return raw.split('::');
+    }
+    const COMMA_TOKEN = '\u0000NMF_ESC_COMMA\u0000';
+    return raw
+        .replace(/\\,/g, COMMA_TOKEN)
+        .split(',')
+        .map((item) => item.trim().replaceAll(COMMA_TOKEN, ','));
+}
+
+function deterministicHashUint32(seedStr) {
+    let h = 2166136261 >>> 0;
+    const str = String(seedStr || '');
+    for (let i = 0; i < str.length; i += 1) {
+        h ^= str.charCodeAt(i);
+        h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+}
+
+function evaluateSimpleDiceFormula(rawFormula, rngFn = cryptoRandomUnitFloat) {
+    const clean = String(rawFormula || '').trim().replace(/\s+/g, '');
+    if (!clean) return null;
+    if (/^\d{1,5}$/.test(clean)) {
+        const sides = Number(clean);
+        if (sides < 1) return null;
+        return Math.floor(rngFn() * sides) + 1;
+    }
+    const m = clean.match(/^(\d{0,3})d(\d{1,5}|%)([+-]\d{1,5})?$/i);
+    if (!m) return null;
+    const count = m[1] ? Number(m[1]) : 1;
+    const sides = m[2] === '%' ? 100 : Number(m[2]);
+    const mod = m[3] ? Number(m[3]) : 0;
+    if (!Number.isFinite(count) || count < 1 || count > 200 || !Number.isFinite(sides) || sides < 1) {
+        return null;
+    }
+    let total = mod;
+    for (let i = 0; i < count; i += 1) {
+        total += Math.floor(rngFn() * sides) + 1;
+    }
+    return total;
+}
+
+function resolveVaultMacroReplacement(targetArg, vaultCfg) {
+    const cfg = vaultCfg && typeof vaultCfg === 'object' ? vaultCfg : _activePromptVaultConfig;
+    if (!cfg || cfg.enabled === false) return '';
+    const items = Array.isArray(cfg.items) ? cfg.items : [];
+    if (!items.length) return '';
+
+    const key = String(targetArg ?? '').trim();
+    if (!key) {
+        return items
+            .filter((it) => it && it.enabled !== false && String(it.text || '').trim().length > 0)
+            .map((it) => String(it.text).trim())
+            .join('\n\n');
+    }
+
+    const keyLower = key.toLowerCase();
+    const matched = items.find((it) => it && String(it.id || '').toLowerCase() === keyLower)
+        || items.find((it) => it && String(it.title || '').trim().toLowerCase() === keyLower);
+    if (!matched || matched.enabled === false) return '';
+    return String(matched.text || '').trim();
+}
+
+/**
+ * Safely resolves:
+ *  - Prompt Vault macros: {{nmf_vault}}, {{nmf_vault::TitleOrId}}, {{нмф}}, {{нмф::Название}}
+ *  - SillyTavern Random / Pick / Roll macros: {{random:...}}, {{random::a::b}}, {{random a,b}}, {{pick:...}}, {{roll:...}}
+ *  - Comments: {{// ...}}
+ * Leaves {{char}}, {{user}}, { {char} }, { {user} }, and all active-chat macros untouched!
+ */
+export function expandSafeForgeUtilityMacros(rawText, {
+    vaultConfig = null,
+    rngFn = cryptoRandomUnitFloat,
+    pickSeed = '',
+} = {}) {
+    if (typeof rawText !== 'string' || !rawText.includes('{{')) return String(rawText ?? '');
+    const effectiveVault = vaultConfig && typeof vaultConfig === 'object'
+        ? vaultConfig
+        : _activePromptVaultConfig;
+    const rand = typeof rngFn === 'function' ? rngFn : cryptoRandomUnitFloat;
+
+    let current = rawText;
+    const MAX_PASSES = 6;
+    const VAULT_RE = /\{\{\s*(?:nmf_vault|nmf_prompts|нмф)(?:\s*(?:::|:)\s*([^{}]*?))?\s*\}\}/gi;
+    const COMMENT_RE = /\{\{\/\/[^{}]*\}\}/g;
+    const LEAF_RANDOM_RE = /\{\{\s*random(?:\s*::\s*|\s*:\s*|\s+)([^{}]+?)\}\}/gi;
+    const LEAF_PICK_RE = /\{\{\s*pick(?:\s*::\s*|\s*:\s*|\s+)([^{}]+?)\}\}/gi;
+    const LEAF_ROLL_RE = /\{\{\s*roll(?:\s*::\s*|\s*:\s*|\s+)([^{}]+?)\}\}/gi;
+
+    for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+        if (!current.includes('{{')) break;
+        let changed = false;
+
+        if (COMMENT_RE.test(current)) {
+            COMMENT_RE.lastIndex = 0;
+            current = current.replace(COMMENT_RE, () => {
+                changed = true;
+                return '';
+            });
+        }
+
+        VAULT_RE.lastIndex = 0;
+        if (VAULT_RE.test(current)) {
+            VAULT_RE.lastIndex = 0;
+            current = current.replace(VAULT_RE, (_, arg) => {
+                changed = true;
+                return resolveVaultMacroReplacement(arg, effectiveVault);
+            });
+        }
+
+        LEAF_RANDOM_RE.lastIndex = 0;
+        if (LEAF_RANDOM_RE.test(current)) {
+            LEAF_RANDOM_RE.lastIndex = 0;
+            current = current.replace(LEAF_RANDOM_RE, (_, listStr) => {
+                changed = true;
+                const list = splitMacroChoiceList(listStr);
+                if (!list.length) return '';
+                const idx = Math.min(list.length - 1, Math.max(0, Math.floor(rand() * list.length)));
+                return list[idx];
+            });
+        }
+
+        LEAF_PICK_RE.lastIndex = 0;
+        if (LEAF_PICK_RE.test(current)) {
+            LEAF_PICK_RE.lastIndex = 0;
+            const rawSnap = current;
+            current = current.replace(LEAF_PICK_RE, (_, listStr, offset) => {
+                changed = true;
+                const list = splitMacroChoiceList(listStr);
+                if (!list.length) return '';
+                const h = deterministicHashUint32(`${pickSeed}|${rawSnap.length}|${offset}|${listStr}`);
+                return list[h % list.length];
+            });
+        }
+
+        LEAF_ROLL_RE.lastIndex = 0;
+        if (LEAF_ROLL_RE.test(current)) {
+            LEAF_ROLL_RE.lastIndex = 0;
+            current = current.replace(LEAF_ROLL_RE, (fullMatch, formula) => {
+                const rolled = evaluateSimpleDiceFormula(formula, rand);
+                if (rolled === null) return fullMatch;
+                changed = true;
+                return String(rolled);
+            });
+        }
+
+        if (!changed) break;
+    }
+
+    return current;
 }
 
 export function normalizeStoryModeIds(rawModes, customModes = null) {
@@ -3550,6 +3758,8 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
             gachaWallet: createDefaultGachaWallet(),
             customCardFormats: [],
             customStoryModes: [],
+            promptVaultEnabled: true,
+            promptVaultItems: [],
             builtinPromptOverrides: { formats: {}, storyModes: {}, greetingStyles: {} },
             userTagLibrary: [],
             savedAudioVibes: [],
@@ -3698,6 +3908,14 @@ export function normalizeAndMigrateSettings(rawCfg, { defaultTheme = 'tavern' } 
         gachaWallet,
         customCardFormats: normalizeCustomCardFormats(rawCfg.customCardFormats),
         customStoryModes: setActiveCustomStoryModes(rawCfg.customStoryModes),
+        promptVaultEnabled: rawCfg.promptVaultEnabled !== false,
+        promptVaultItems: (() => {
+            const synced = setActivePromptVaultConfig(
+                rawCfg.promptVaultEnabled !== false,
+                rawCfg.promptVaultItems,
+            );
+            return synced.items;
+        })(),
         builtinPromptOverrides: setActiveBuiltinPromptOverrides(rawCfg.builtinPromptOverrides),
         styleProfiles: (() => {
             const profs = normalizeStyleProfiles(rawCfg.styleProfiles);
@@ -5135,9 +5353,40 @@ export function buildReworkCardRequest(session, sourceCard, mode = 'prefill_user
 export function parseGachaPlusTags(rawInput) {
     const raw = String(rawInput ?? '').trim();
     if (!raw) return [];
-    const splitter = raw.includes('+') ? /\+/g : /[,;\n]+/g;
-    return raw
-        .split(splitter)
+    if (raw.includes('+')) {
+        return raw
+            .split(/\+/g)
+            .map((s) => s.replace(/^[+\s]+|[+\s]+$/g, '').replace(/\s+/g, ' ').trim())
+            .filter(Boolean)
+            .slice(0, 10);
+    }
+    // Protect commas inside {{random:a,b}} / {{pick:a,b}} / {{nmf_vault:...}} so a single macro tag is never shredded into broken pieces!
+    const parts = [];
+    let buf = '';
+    let braceDepth = 0;
+    for (let i = 0; i < raw.length; i += 1) {
+        const ch = raw[i];
+        if (ch === '{' && raw[i + 1] === '{') {
+            braceDepth += 1;
+            buf += '{{';
+            i += 1;
+            continue;
+        }
+        if (ch === '}' && raw[i + 1] === '}' && braceDepth > 0) {
+            braceDepth -= 1;
+            buf += '}}';
+            i += 1;
+            continue;
+        }
+        if (braceDepth === 0 && (ch === ',' || ch === ';' || ch === '\n')) {
+            parts.push(buf);
+            buf = '';
+            continue;
+        }
+        buf += ch;
+    }
+    if (buf) parts.push(buf);
+    return parts
         .map((s) => s.replace(/^[+\s]+|[+\s]+$/g, '').replace(/\s+/g, ' ').trim())
         .filter(Boolean)
         .slice(0, 10);

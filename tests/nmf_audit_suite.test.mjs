@@ -51,7 +51,7 @@ import {
     clearIntakeLorebookCatalogCache,
     syncIntakeLorebookDefaultSelection,
     maybeAutoAttachIntakeLorebookToCard,
-} from '../modules/nmf_templates_and_prompts.js?v=2.0.0-beta.3-mxxqtky2';
+} from '../modules/nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4mw2ti';
 
 import {
     setTestTavernContext,
@@ -85,7 +85,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=2.0.0-beta.3-mxxqtky2';
+} from '../modules/nmf_card_io_and_art.js?v=2.0.0-beta.5-my4mw2ti';
 
 import {
     saveMediaDataUrl,
@@ -102,15 +102,15 @@ import {
     clearMemoryVaultForTests,
     exportServerMediaUrlMap,
     importServerMediaUrlMap,
-} from '../modules/nmf_media_vault.js?v=2.0.0-beta.3-mxxqtky2';
+} from '../modules/nmf_media_vault.js?v=2.0.0-beta.5-my4mw2ti';
 
 import {
     detachHeavyCollectionsFromSettingsJson,
-} from '../modules/nmf_core_state.js?v=2.0.0-beta.3-mxxqtky2';
+} from '../modules/nmf_core_state.js?v=2.0.0-beta.5-my4mw2ti';
 
 import {
     syncLiveIntakeLorebookDom,
-} from '../modules/nmf_view_home_and_art.js?v=2.0.0-beta.3-mxxqtky2';
+} from '../modules/nmf_view_home_and_art.js?v=2.0.0-beta.5-my4mw2ti';
 
 import {
     REVEAL_ASSET_URLS,
@@ -5898,5 +5898,197 @@ test('Cloud-Host Feather-Light settings.json Vault (#76): Detaches heavy session
         assert.equal(JSON.parse(slimSettingsJson).externalVaultDetached, true);
     } finally {
         clearMemoryVaultForTests();
+    }
+});
+
+test('Live OpenAI/Custom Pipeline & Independent Streaming Toggle across BOTH modes (#77): zero presetToGeneratePayload stop:[] / top_k:0 pollution', async () => {
+    const aMod = await import('../modules/nmf_llm_runner.js');
+    const runnerSrc = fs.readFileSync(path.join(REPO_ROOT, 'modules/nmf_llm_runner.js'), 'utf8');
+    assert.equal(runnerSrc.includes('presetToGeneratePayload'), false, 'nmf_llm_runner must never call stale presetToGeneratePayload');
+
+    let capturedPresetReq = null;
+    try {
+        setTestTavernContext({
+            mainApi: 'openai',
+            extensionSettings: {
+                st_nexus_match_forge: { enableStreaming: true },
+            },
+            chatCompletionSettings: {
+                chat_completion_source: 'openai',
+                openai_model: 'gemini-4-neon-szn',
+                openai_max_tokens: 15000,
+                top_p_openai: 0.95,
+                top_k_openai: 0,
+            },
+            ChatCompletionService: {
+                createRequestData: (d) => ({ ...d, stop: [], top_k: 0 }),
+                sendRequest: async (req) => {
+                    capturedPresetReq = req;
+                    return async function* () {
+                        yield { text: 'Streamed preset hero reply', state: {} };
+                    };
+                },
+            },
+        });
+        const out1 = await aMod.runLlmGeneration({
+            system: '',
+            user: 'Summon hero',
+            transportMode: 'prefill_user_msg',
+        });
+        assert.equal(out1, 'Streamed preset hero reply');
+        assert.equal(capturedPresetReq.stream, true);
+        assert.equal(capturedPresetReq.stop, undefined);
+        assert.equal(capturedPresetReq.top_k, undefined);
+        assert.equal(capturedPresetReq.max_tokens, 15000);
+
+        let capturedSchemaReq = null;
+        setTestTavernContext({
+            mainApi: 'openai',
+            extensionSettings: {
+                st_nexus_match_forge: { enableStreaming: true },
+            },
+            chatCompletionSettings: {
+                chat_completion_source: 'custom',
+                custom_model: 'gemini-4-neon-szn',
+                openai_max_tokens: 15000,
+            },
+            ChatCompletionService: {
+                createRequestData: (d) => ({ ...d, stop: [], top_k: 0 }),
+                sendRequest: async (req) => {
+                    capturedSchemaReq = req;
+                    return async function* () {
+                        yield { text: '{"candidates":[]}', state: {} };
+                    };
+                },
+            },
+        });
+        const out2 = await aMod.runLlmGeneration({
+            system: 'Sys',
+            user: 'Schema task',
+            jsonSchema: { name: 'test', schema: { type: 'object' } },
+            transportMode: 'json_schema',
+        });
+        assert.equal(out2, '{"candidates":[]}');
+        assert.equal(capturedSchemaReq.stream, true);
+        assert.equal(capturedSchemaReq.stop, undefined);
+        assert.equal(capturedSchemaReq.top_k, undefined);
+    } finally {
+        setTestTavernContext(null);
+    }
+});
+
+test('v2.0.0-beta.5: Safe {{random}} / {{pick}} / {{roll}} expansion, Cross-Session Prompt Vault ({{nmf_vault}} / {{нмф}}), and Gacha macro-safe tag splitting', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js?v=vault_rand_test');
+    const aMod = await import('../modules/nmf_card_io_and_art.js?v=vault_rand_test');
+
+    // 1. {{random:...}}, {{random::...}}, {{random ...}}, {{pick:...}}, {{roll:1d20}} expand while keeping {{char}} / {{user}} untouched
+    const fixedRng = () => 0.51;
+    const expanded1 = tMod.expandSafeForgeUtilityMacros(
+        'Hero: {{random:Knight, Mage, Rogue}} / {{random::Silver::Gold}} / {{random Fire, Ice}} / {{pick:North,South}} / {{roll:1d10}} / keep {{char}} & { {user} }',
+        { rngFn: fixedRng, pickSeed: 'seed1' },
+    );
+    assert.ok(expanded1.includes('Hero: Mage / Gold / Ice / '), 'All three SillyTavern {{random}} syntaxes resolve cleanly');
+    assert.equal(expanded1.includes('{{random'), false, 'No unexpanded {{random}} left behind');
+    assert.equal(expanded1.includes('{{pick'), false, 'No unexpanded {{pick}} left behind');
+    assert.ok(/\/ 6 \/ keep \{\{char\}\} & \{ \{user\} \}$/.test(expanded1), 'Dice roll resolves and {{char}} / { {user} } remain shielded');
+
+    // 2. Prompt Vault ({{nmf_vault}} & {{нмф}} & {{nmf_vault::Title}}) with nested {{random}} and Master ON/OFF toggle
+    tMod.setActivePromptVaultConfig(true, [
+        { id: 'pvi_tone', title: 'Атмосфера', text: 'Atmospheric noir with {{random:rain, fog}}.', enabled: true },
+        { id: 'pvi_style', title: 'DialogueRule', text: 'Crisp natural dialogue without exposition dumps.', enabled: true },
+        { id: 'pvi_muted', title: 'MutedCard', text: 'SHOULD_NOT_APPEAR_WHEN_ITEM_OFF', enabled: false },
+    ]);
+
+    const vaultAll = tMod.expandSafeForgeUtilityMacros('Apply:\n{{nmf_vault}}\nEnd.', { rngFn: () => 0.9 });
+    assert.ok(vaultAll.includes('Atmospheric noir with fog.'), 'Vault item #1 + nested {{random}} expanded');
+    assert.ok(vaultAll.includes('Crisp natural dialogue without exposition dumps.'), 'Vault item #2 expanded');
+    assert.equal(vaultAll.includes('SHOULD_NOT_APPEAR_WHEN_ITEM_OFF'), false, 'Disabled Vault card is excluded');
+
+    const vaultAliasSingle = tMod.expandSafeForgeUtilityMacros('Only tone: {{нмф::Атмосфера}}', { rngFn: () => 0.1 });
+    assert.equal(vaultAliasSingle, 'Only tone: Atmospheric noir with rain.');
+
+    // Master switch OFF -> 0 tokens (clean empty string)
+    tMod.setActivePromptVaultConfig(false, [
+        { id: 'pvi_tone', title: 'Атмосфера', text: 'Atmospheric noir.', enabled: true },
+    ]);
+    assert.equal(tMod.expandSafeForgeUtilityMacros('Notes: {{nmf_vault}} / {{нмф::Атмосфера}}').trim(), 'Notes:  /');
+
+    // 3. Gacha comma-mode tag parser never shreds commas inside {{random:a, b, c}}
+    const gachaCommaTags = tMod.parseGachaPlusTags('{{random:эльф, вампир, демон}}, серебряный клинок, {{нмф::Атмосфера}}');
+    assert.deepEqual(gachaCommaTags, [
+        '{{random:эльф, вампир, демон}}',
+        'серебряный клинок',
+        '{{нмф::Атмосфера}}',
+    ]);
+
+    // 4. End-to-end LLM Runner test: {{random}} + {{nmf_vault}} expand in both Via Preset and JSON Schema while active chat character NEVER leaks
+    tMod.setActivePromptVaultConfig(true, [
+        { id: 'pvi_live', title: 'LiveRule', text: 'VAULT_INJECTED_{{random:ALPHA,BETA}}', enabled: true },
+    ]);
+    let presetMessages = null;
+    let schemaPrompt = null;
+    try {
+        aMod.setTestTavernContext({
+            mainApi: 'openai',
+            extensionSettings: {
+                st_nexus_match_forge: {
+                    enableStreaming: false,
+                    promptVaultEnabled: true,
+                    promptVaultItems: [
+                        { id: 'pvi_live', title: 'LiveRule', text: 'VAULT_INJECTED_{{random:ALPHA,BETA}}', enabled: true },
+                    ],
+                },
+            },
+            substituteParams: (s) => String(s)
+                .replace(/\{\{char\}\}/gi, 'LEAKED_ACTIVE_BOT')
+                .replace(/\{\{notebook\}\}/gi, 'LEAKED_NOTEBOOK'),
+            chatCompletionSettings: {
+                prompts: [
+                    { identifier: 'main', name: 'Main', role: 'system', marker: false, content: 'Preset block {{nmf_vault::LiveRule}} for {{char}}' },
+                    { identifier: 'chatHistory', name: 'Chat History', marker: true },
+                ],
+                prompt_order: [{
+                    character_id: 100001,
+                    order: [
+                        { identifier: 'main', enabled: true },
+                        { identifier: 'chatHistory', enabled: true },
+                    ],
+                }],
+            },
+            ChatCompletionService: {
+                sendRequest: async (req) => {
+                    presetMessages = req.messages;
+                    return { choices: [{ message: { content: 'OK_PRESET' } }] };
+                },
+            },
+            generateRawData: async (opts) => {
+                schemaPrompt = opts.prompt;
+                return 'OK_SCHEMA';
+            },
+        });
+
+        await aMod.runLlmGeneration({
+            system: '',
+            user: 'Summon {{random:Paladin,Warlock}} with {{нмф}} and {{char}} {{notebook}}',
+            transportMode: 'prefill_user_msg',
+        });
+        const dumpedPreset = JSON.stringify(presetMessages);
+        assert.equal(dumpedPreset.includes('LEAKED_ACTIVE_BOT'), false, 'Zero active chat leak');
+        assert.equal(dumpedPreset.includes('LEAKED_NOTEBOOK'), false, 'Zero notebook leak');
+        assert.equal(dumpedPreset.includes('{{random:'), false, '{{random}} expanded in preset task');
+        assert.equal(dumpedPreset.includes('{{нмф}}'), false, '{{нмф}} expanded in preset task');
+        assert.ok(/Summon (Paladin|Warlock) with VAULT_INJECTED_(ALPHA|BETA)/.test(dumpedPreset), 'Task body expanded both {{random}} and Vault macro');
+        assert.ok(/Preset block VAULT_INJECTED_(ALPHA|BETA)/.test(dumpedPreset), 'Preset block also supports {{nmf_vault}}');
+
+        await aMod.runLlmGeneration({
+            system: 'SYS {{nmf_vault}}',
+            user: 'JSON {{random:Sun,Moon}}',
+            jsonSchema: { name: 't', schema: { type: 'object' } },
+            transportMode: 'json_schema',
+        });
+        assert.ok(/^JSON (Sun|Moon)$/.test(String(schemaPrompt)), 'JSON Schema direct runner also expands {{random}}');
+    } finally {
+        aMod.setTestTavernContext(null);
+        tMod.setActivePromptVaultConfig(true, []);
     }
 });

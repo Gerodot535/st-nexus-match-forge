@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_i18n.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -28,6 +28,7 @@ import {
     createBlankCardSlot,
     createDefaultSession,
     normalizeAndMigrateSettings,
+    setActivePromptVaultConfig,
     syncGachaWalletState,
     listConceptSelectableCandidates,
     checkIntakeNsfwAgeViolation,
@@ -36,13 +37,13 @@ import {
     getIntakeLorebookCatalog,
     syncIntakeLorebookDefaultSelection,
     clearIntakeLorebookCatalogCache,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     fetchTavernLorebookCatalog,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -55,7 +56,7 @@ import {
     importServerMediaUrlMap,
     setOnServerMediaMapChanged,
     syncLocalMediaCacheToServer,
-} from './nmf_media_vault.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_media_vault.js?v=2.0.0-beta.5-my4mw2ti';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 export const NMF_EXTERNAL_VAULT_FILENAME = 'nexus_match_forge_vault_v1.json';
@@ -82,6 +83,7 @@ export const state = {
     homeOpenCards: {
         intake: false,
         setup: false,
+        promptVault: false,
         fineLang: false,
         sessions: false,
         mandatory: false,
@@ -430,6 +432,7 @@ export function getSettings() {
     if (!ctx || !isTavernSettingsLoaded(ctx)) {
         const fb = getFallbackStore();
         reconcileGachaWalletFromLocalStorage(fb);
+        setActivePromptVaultConfig(fb.promptVaultEnabled !== false, fb.promptVaultItems);
         setUiLang(fb.uiLang || 'ru');
         return fb;
     }
@@ -465,7 +468,9 @@ export function getSettings() {
             }
         }).catch(() => {});
     } else {
-        setUiLang(ctx.extensionSettings[EXT_KEY].uiLang || 'ru');
+        const liveExisting = ctx.extensionSettings[EXT_KEY];
+        setActivePromptVaultConfig(liveExisting.promptVaultEnabled !== false, liveExisting.promptVaultItems);
+        setUiLang(liveExisting.uiLang || 'ru');
     }
     return ctx.extensionSettings[EXT_KEY];
 }
@@ -538,7 +543,7 @@ function utf8ToBase64Vault(text) {
 export function detachHeavyCollectionsFromSettingsJson(cfg) {
     if (!cfg || typeof cfg !== 'object') return false;
     let changedAny = false;
-    for (const prop of ['sessions', 'savedVault', 'savedAudioVibes', 'userTagLibrary', '_preMigrationBackup']) {
+    for (const prop of ['sessions', 'savedVault', 'savedAudioVibes', 'userTagLibrary', 'promptVaultItems', '_preMigrationBackup']) {
         const desc = Object.getOwnPropertyDescriptor(cfg, prop);
         if (desc && desc.enumerable === false && typeof desc.get === 'function') {
             continue;
@@ -570,6 +575,8 @@ function buildExternalForgeVaultPayloadString(cfg) {
         savedVault: Array.isArray(cfg.savedVault) ? cfg.savedVault : [],
         savedAudioVibes: Array.isArray(cfg.savedAudioVibes) ? cfg.savedAudioVibes : [],
         userTagLibrary: cfg.userTagLibrary || {},
+        promptVaultEnabled: cfg.promptVaultEnabled !== false,
+        promptVaultItems: Array.isArray(cfg.promptVaultItems) ? cfg.promptVaultItems : [],
         mediaServerUrls: exportServerMediaUrlMap(refIds),
     };
     const stableCheck = JSON.stringify({
@@ -578,6 +585,8 @@ function buildExternalForgeVaultPayloadString(cfg) {
         savedVault: payload.savedVault,
         savedAudioVibes: payload.savedAudioVibes,
         userTagLibrary: payload.userTagLibrary,
+        promptVaultEnabled: payload.promptVaultEnabled,
+        promptVaultItems: payload.promptVaultItems,
         mediaServerUrls: payload.mediaServerUrls,
     });
     return { fullJson: JSON.stringify(payload), stableCheck };
@@ -702,12 +711,20 @@ export async function ensureExternalForgeVaultReady() {
                     savedVault: serverPayload.savedVault || [],
                     savedAudioVibes: serverPayload.savedAudioVibes || [],
                     userTagLibrary: serverPayload.userTagLibrary || {},
+                    promptVaultEnabled: serverPayload.promptVaultEnabled !== undefined
+                        ? serverPayload.promptVaultEnabled !== false
+                        : cfg.promptVaultEnabled !== false,
+                    promptVaultItems: Array.isArray(serverPayload.promptVaultItems)
+                        ? serverPayload.promptVaultItems
+                        : (cfg.promptVaultItems || []),
                     activeSessionId: serverPayload.activeSessionId || cfg.activeSessionId,
                 }, { defaultTheme: codexTheme });
                 cfg.sessions = hydratedNorm.settings.sessions;
                 cfg.savedVault = hydratedNorm.settings.savedVault;
                 cfg.savedAudioVibes = hydratedNorm.settings.savedAudioVibes;
                 cfg.userTagLibrary = hydratedNorm.settings.userTagLibrary;
+                cfg.promptVaultEnabled = hydratedNorm.settings.promptVaultEnabled;
+                cfg.promptVaultItems = hydratedNorm.settings.promptVaultItems;
                 cfg.activeSessionId = hydratedNorm.settings.activeSessionId;
             }
             detachHeavyCollectionsFromSettingsJson(cfg);
@@ -723,10 +740,13 @@ export async function ensureExternalForgeVaultReady() {
                     sessions: serverPayload.sessions,
                     savedVault: serverPayload.savedVault || [],
                     savedAudioVibes: serverPayload.savedAudioVibes || [],
+                    promptVaultItems: serverPayload.promptVaultItems || [],
                 }, { defaultTheme: codexTheme });
                 cfg.sessions = mergeArrayByIdPreferringPrimary(cfg.sessions, srvNorm.settings.sessions);
                 cfg.savedVault = mergeArrayByIdPreferringPrimary(cfg.savedVault, srvNorm.settings.savedVault);
                 cfg.savedAudioVibes = mergeArrayByIdPreferringPrimary(cfg.savedAudioVibes, srvNorm.settings.savedAudioVibes);
+                cfg.promptVaultItems = mergeArrayByIdPreferringPrimary(cfg.promptVaultItems || [], srvNorm.settings.promptVaultItems);
+                setActivePromptVaultConfig(cfg.promptVaultEnabled !== false, cfg.promptVaultItems);
             }
             await migrateInlineSessionMediaToVault(cfg.sessions, cfg.savedVault || []).catch(() => {});
             stripResidualInlineImagesSync(cfg);
@@ -1328,23 +1348,65 @@ export function renderFsExpandBtnHtml({
     return `<button type="button" class="nmf-label-fs-btn" data-act="open-fs-field" data-fs-kind="${esc(fsKind)}" data-fs-field="${esc(fsField)}" ${extraFsAttrs} data-fs-title="${esc(fsTitle)}" data-fs-ph="${esc(placeholder)}" title="${esc(tx('Раскрыть на весь экран [ ]', 'Expand fullscreen [ ]'))}">${NMF_ICONS.expandField}</button>`;
 }
 
+export function findNearestForgeScrollHost(el) {
+    if (!el || typeof el.closest !== 'function') return null;
+    return el.closest('.nmf-sheet-body, .nmf-body');
+}
+
+export function withPreservedForgeScroll(anchorEl, fn) {
+    const host = findNearestForgeScrollHost(anchorEl);
+    const savedHostScroll = host ? host.scrollTop : null;
+    const winScrollY = typeof window !== 'undefined' ? window.scrollY : null;
+    const res = fn();
+    if (host && savedHostScroll !== null && Math.abs(host.scrollTop - savedHostScroll) > 1) {
+        host.scrollTop = savedHostScroll;
+    }
+    if (typeof window !== 'undefined' && winScrollY !== null && Math.abs(window.scrollY - winScrollY) > 1) {
+        try { window.scrollTo(window.scrollX, winScrollY); } catch {}
+    }
+    return res;
+}
+
 export function syncAutoGrowTextarea(ta) {
     if (!ta || ta.classList?.contains('nmf-fs-editor-textarea')) return;
-    ta.style.height = 'auto';
-    const sh = Number(ta.scrollHeight) || 0;
-    if (sh > 0) {
-        ta.style.height = `${sh + 2}px`;
-    }
+    withPreservedForgeScroll(ta, () => {
+        const prevH = ta.offsetHeight || 0;
+        ta.style.height = '0px';
+        const sh = Number(ta.scrollHeight) || 0;
+        if (sh > 0) {
+            ta.style.height = `${sh + 2}px`;
+        } else if (prevH > 0) {
+            ta.style.height = `${prevH}px`;
+        } else {
+            ta.style.height = '';
+        }
+    });
 }
 
 export function syncAllAutoGrowTextareas(root) {
     if (!root || typeof root.querySelectorAll !== 'function') return;
     const run = () => {
         if (!root || typeof root.querySelectorAll !== 'function') return;
+        const bodyHost = typeof root.querySelector === 'function' ? root.querySelector('.nmf-body') : null;
+        const sheetHost = typeof root.querySelector === 'function' ? root.querySelector('.nmf-sheet-body') : null;
+        const savedBody = bodyHost ? bodyHost.scrollTop : null;
+        const savedSheet = sheetHost ? sheetHost.scrollTop : null;
         const list = root.querySelectorAll('textarea.nmf-textarea');
         for (const ta of list) {
-            syncAutoGrowTextarea(ta);
+            if (ta.classList?.contains('nmf-fs-editor-textarea')) continue;
+            const prevH = ta.offsetHeight || 0;
+            ta.style.height = '0px';
+            const sh = Number(ta.scrollHeight) || 0;
+            if (sh > 0) {
+                ta.style.height = `${sh + 2}px`;
+            } else if (prevH > 0) {
+                ta.style.height = `${prevH}px`;
+            } else {
+                ta.style.height = '';
+            }
         }
+        if (bodyHost && savedBody !== null) bodyHost.scrollTop = savedBody;
+        if (sheetHost && savedSheet !== null) sheetHost.scrollTop = savedSheet;
     };
     run();
     if (typeof requestAnimationFrame === 'function') {
@@ -1479,15 +1541,19 @@ export function refreshLiveTagAssistBoxInDom(win, targetKey, currentValue, sess,
     if (!win || !targetKey) return;
     const box = win.querySelector(`[data-tag-assist-box="${targetKey}"]`);
     if (!box) return;
+    const parentSpoiler = typeof box.closest === 'function' ? box.closest('details.nmf-spoiler[data-tag-spoiler]') : null;
+    if (parentSpoiler && !parentSpoiler.open) return;
     const category = box.dataset.tagCat || 'vibe';
     const separator = box.dataset.tagSep || ', ';
-    box.innerHTML = buildTagSuggestionInnerHtml({
-        targetKey,
-        category,
-        currentValue,
-        separator,
-        sess,
-        cfg,
+    withPreservedForgeScroll(box, () => {
+        box.innerHTML = buildTagSuggestionInnerHtml({
+            targetKey,
+            category,
+            currentValue,
+            separator,
+            sess,
+            cfg,
+        });
     });
 }
 
@@ -1713,6 +1779,10 @@ export const HELP_TOPICS = {
     gacha_questionnaire: {
         title: 'Анкета Призыва (только для Гачи)',
         body: 'Эта анкета действует строго только внутри Астральной Гачи и никогда не смешивается с Главной Сюжетной анкетой сессии.\n\nСовет: оставляйте поля свободными, если хотите максимум процедурного рандома по вашим «+» тегам призыва!',
+    },
+    prompt_vault_macro: {
+        title: 'Хранилище промптов и макрос {{nmf_vault}}',
+        body: 'Безопасное хранилище ваших текстовых заготовок и уточнялок без вмешательства во внутренние промпты расширения.\n\n• Вставьте макрос {{nmf_vault}} (или короткий {{нмф}}) в любое поле анкеты, пожеланий, правил первого сообщения, Гачи, Блица, Задумки или Арт-мастерской — перед отправкой запроса туда автоматически подставятся все включённые карточки из Хранилища.\n• Нужна только одна конкретная карточка? Нажмите на её личный макрос {{nmf_vault::Название}} (или {{нмф::Название}}).\n• Внутри карточек Хранилища и любых полей расширения работают макросы случайного выбора {{random:вариант 1, вариант 2}}, {{pick:...}} и кубики {{roll:1d20}}.\n• Если выключить общий тумблер Хранилища, макрос тихо превращается в пустоту (0 лишних токенов без удаления макроса из полей).',
     },
     music_vibe_guide: {
         title: 'Музыкальное Хранилище, смысл песни и закрепление',

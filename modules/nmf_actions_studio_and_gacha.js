@@ -7,20 +7,24 @@ import {
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_i18n.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     MAX_GACHA_COLLECTION,
     MAX_SAVED_VAULT,
+    MAX_PROMPT_VAULT_ITEMS,
     STORY_DYNAMIC_OPTIONS,
     setActiveCustomStoryModes,
     setActiveBuiltinPromptOverrides,
+    setActivePromptVaultConfig,
+    createPromptVaultEntry,
+    normalizePromptVaultItems,
     getBuiltinStoryModeDefaultPrompt,
     getEffectiveBuiltinStoryModePrompt,
     normalizeStoryModeIds,
@@ -59,7 +63,7 @@ import {
     resolveSelectedIntakeLorebookEntries,
     syncIntakeLorebookDefaultSelection,
     getIntakeLorebookCatalog,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -81,7 +85,7 @@ import {
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -93,7 +97,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_media_vault.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -126,17 +130,17 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_core_state.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
     syncLiveIntakeLorebookDom,
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
@@ -152,7 +156,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_runtime_actions.js?v=2.0.0-beta.5-my4mw2ti';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
@@ -674,19 +678,109 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             const rawKey = String(btn.dataset.hcard || '');
             const key = (rawKey === 'mandatory' || rawKey === 'langStyle') ? 'setup' : rawKey;
             if (!state.homeOpenCards || typeof state.homeOpenCards !== 'object') {
-                state.homeOpenCards = { intake: false, setup: false };
+                state.homeOpenCards = { intake: false, setup: false, promptVault: false };
             }
             if (key) {
                 const nextOpen = !Boolean(state.homeOpenCards[key]);
-                if (key === 'intake' && nextOpen) state.homeOpenCards.setup = false;
+                if (key === 'intake' && nextOpen) {
+                    state.homeOpenCards.setup = false;
+                    state.homeOpenCards.promptVault = false;
+                }
                 if (key === 'setup' && nextOpen) {
                     state.homeOpenCards.intake = false;
+                    state.homeOpenCards.promptVault = false;
                     state.homeOpenCards.mandatory = false;
                     state.homeOpenCards.langStyle = false;
+                }
+                if (key === 'promptVault' && nextOpen) {
+                    state.homeOpenCards.intake = false;
+                    state.homeOpenCards.setup = false;
                 }
                 state.homeOpenCards[key] = nextOpen;
             }
             return renderWindow();
+        }
+        if (act === 'toggle-prompt-vault-master') {
+            cfg.promptVaultEnabled = cfg.promptVaultEnabled === false;
+            setActivePromptVaultConfig(cfg.promptVaultEnabled !== false, cfg.promptVaultItems);
+            saveSettings();
+            notifySuccessToast(cfg.promptVaultEnabled !== false
+                ? tx('Хранилище промптов включено ({{nmf_vault}} активен)', 'Prompt Vault enabled ({{nmf_vault}} active)')
+                : tx('Хранилище промптов выключено ({{nmf_vault}} отключён)', 'Prompt Vault muted ({{nmf_vault}} off)'));
+            return renderWindow();
+        }
+        if (act === 'add-prompt-vault-item') {
+            if (!Array.isArray(cfg.promptVaultItems)) cfg.promptVaultItems = [];
+            if (cfg.promptVaultItems.length >= MAX_PROMPT_VAULT_ITEMS) {
+                notifyToast(tx(`Достигнут лимит записей Хранилища (${MAX_PROMPT_VAULT_ITEMS}).`, `Prompt Vault limit reached (${MAX_PROMPT_VAULT_ITEMS}).`), true);
+                return;
+            }
+            const nextNum = cfg.promptVaultItems.length + 1;
+            const created = createPromptVaultEntry({
+                title: tx(`Промпт ${nextNum}`, `Prompt ${nextNum}`),
+                text: '',
+                enabled: true,
+            }, nextNum);
+            cfg.promptVaultItems = normalizePromptVaultItems([...cfg.promptVaultItems, created]);
+            setActivePromptVaultConfig(cfg.promptVaultEnabled !== false, cfg.promptVaultItems);
+            if (!state.homeOpenCards || typeof state.homeOpenCards !== 'object') {
+                state.homeOpenCards = { intake: false, setup: false, promptVault: true };
+            } else {
+                state.homeOpenCards.promptVault = true;
+            }
+            saveSettings();
+            renderWindow();
+            setTimeout(() => {
+                const ta = typeof document !== 'undefined' ? document.querySelector(`[data-pvault-text="${created.id}"]`) : null;
+                if (ta) ta.focus({ preventScroll: true });
+            }, 30);
+            return;
+        }
+        if (act === 'toggle-prompt-vault-item') {
+            const pvid = String(btn.dataset.pvid || '');
+            if (!Array.isArray(cfg.promptVaultItems)) cfg.promptVaultItems = [];
+            const item = cfg.promptVaultItems.find((x) => x.id === pvid);
+            if (item) {
+                item.enabled = item.enabled === false;
+                item.updatedAt = Date.now();
+                setActivePromptVaultConfig(cfg.promptVaultEnabled !== false, cfg.promptVaultItems);
+                saveSettings();
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'delete-prompt-vault-item') {
+            const pvid = String(btn.dataset.pvid || '');
+            if (!Array.isArray(cfg.promptVaultItems)) cfg.promptVaultItems = [];
+            const before = cfg.promptVaultItems.length;
+            cfg.promptVaultItems = cfg.promptVaultItems.filter((x) => x.id !== pvid);
+            if (cfg.promptVaultItems.length !== before) {
+                setActivePromptVaultConfig(cfg.promptVaultEnabled !== false, cfg.promptVaultItems);
+                saveSettings();
+                notifySuccessToast(tx('Карточка промпта удалена.', 'Prompt card removed.'));
+                renderWindow();
+            }
+            return;
+        }
+        if (act === 'copy-prompt-vault-macro') {
+            const macroTxt = String(btn.dataset.macro || '{{nmf_vault}}');
+            if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(macroTxt).catch(() => {});
+            }
+            notifySuccessToast(tx(`Макрос ${macroTxt} скопирован в буфер!`, `Macro ${macroTxt} copied to clipboard!`));
+            return;
+        }
+        if (act === 'copy-prompt-vault-item-macro') {
+            const pvid = String(btn.dataset.pvid || '');
+            const itemIdx = (cfg.promptVaultItems || []).findIndex((x) => x.id === pvid);
+            const item = itemIdx >= 0 ? cfg.promptVaultItems[itemIdx] : null;
+            const cleanTitle = String(item?.title || '').trim() || tx(`Промпт ${itemIdx + 1}`, `Prompt ${itemIdx + 1}`);
+            const macroTxt = `{{nmf_vault::${cleanTitle}}}`;
+            if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(macroTxt).catch(() => {});
+            }
+            notifySuccessToast(tx(`Макрос ${macroTxt} скопирован!`, `Macro ${macroTxt} copied!`));
+            return;
         }
         if (act === 'save-inline-session-title') {
             const inp = typeof document !== 'undefined' ? document.getElementById('nmf-home-sess-title-input') : null;

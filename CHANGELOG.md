@@ -2,6 +2,19 @@
 
 All notable changes to **NexusMatch Forge** are documented in this file.
 
+## [2.0.0-beta.5] - Cross-Session Prompt Vault (`{{nmf_vault}}` / `{{нмф}}`), Safe `{{random}}` / `{{pick}}` / `{{roll}}` Expansion & Zero-Jump Mobile Gacha Input (`78/78` Audit Suite, 2026-12-26)
+
+### Added & Fixed
+- **Cross-Session Prompt & Tweak Vault on Home Launchpad (`{{nmf_vault}}` / `{{нмф}}`) (`nmf_view_home_and_art.js`, `nmf_templates_and_prompts.js`, `nmf_actions_studio_and_gacha.js`, `nmf_core_state.js`):** Added a collapsible **Prompt Vault** drawer right under *Before You Begin* on the Home Screen with a 1-tap master **On / Off** toggle, unlimited toggleable prompt cards (Title, fullscreen `[ ]` editor, per-card On/Off switch, and 1-tap macro copy), and server vault persistence (`nexus_match_forge_vault_v1.json`) keeping `settings.json` feather-light. Insert `{{nmf_vault}}` (or `{{нмф}}`) anywhere to expand all enabled cards, or `{{nmf_vault::Title}}` / `{{нмф::Название}}` for a single card — zero mutation of internal extension prompt templates, and 0 tokens when toggled off.
+- **Safe `{{random:...}}`, `{{pick:...}}`, and `{{roll:...}}` Expansion Across All Modes (`nmf_templates_and_prompts.js`, `nmf_llm_runner.js`, `nmf_art_engine.js`):** Resolved SillyTavern utility randomization macros (`{{random:a,b}}`, `{{random::a::b}}`, `{{random a,b}}`, `{{pick:...}}`, `{{roll:1d20}}`, and nested macros inside Prompt Vault cards) across both `Via Tavern Preset` and `Strict JSON Schema` modes (plus visual art prompts) while preserving the strict `substituteParams` quarantine that prevents open-chat character or Lorebook leakage. Also made Gacha comma-tag parsing macro-aware so commas inside `{{random:a, b, c}}` are never split prematurely.
+- **Eliminated Mobile Viewport Scroll Jump on Space / Enter in Gacha & Multiline Fields (`nmf_core_state.js`, `nmf_window_inputs.js`, `nmf_themes_and_icons.js`):** Added `overflow-anchor: none` to `.nmf-body` and `.nmf-sheet-body`, replaced `height = 'auto'` layout collapse in `syncAutoGrowTextarea` with scroll-locked measurement (`withPreservedForgeScroll`), skipped closed tag-spoiler DOM rebuilds during typing, and isolated `keydown` bubbling on editable inputs from external page listeners.
+
+## [2.0.0-beta.4] - Live OpenAI / Custom Provider Pipeline & Independent Streaming Toggle Across Both Modes (`77/77` Audit Suite, 2026-12-26)
+
+### Fixed & Improved
+- **Honest Live `createGenerationParameters` Pipeline for All 20+ SillyTavern Providers (`nmf_llm_runner.js`):** Eliminated `presetToGeneratePayload(presetObj)` disk-preset overwriting (which injected stale `chat_completion_source`, empty `stop: []`, unsupported `top_k: 0`, and stale `top_p` when switching from Google AI Studio to OpenAI / Custom / OpenRouter proxies, causing `Bad Request`). Now builds request parameters directly from SillyTavern's live `createGenerationParameters(oai_settings)` pipeline while stripping empty `stop: []` and unsupported `top_k`, preserving live `openai_max_tokens`.
+- **Independent Extension Streaming Toggle Visible & Active in Both Modes (`nmf_view_home_and_art.js`, `nmf_llm_runner.js`):** Moved the extension's independent streaming switch (`enableStreaming`, which never mutates SillyTavern's chat preset) out of the preset-only spoiler so it works cleanly in **both** `Through Active Preset` and `JSON Schema` modes (with automatic non-streaming retry if a proxy rejects streaming with `json_schema`).
+
 ## [2.0.0-beta.3] - Cloud-Host Feather-Light `settings.json` Vault, Cross-Device Server Portrait Sync & Anti-Jump Lorebook Spoiler (2026-12-22)
 
 ### Cloud-Host & Cross-Device (iOS / Android / PC) Server Vault (`76/76` Audit Suite, 2026-12-22)

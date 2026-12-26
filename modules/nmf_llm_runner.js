@@ -2,10 +2,34 @@ import {
     getTavernContext,
     lastRequestDiagnostics,
     sanitizePayloadStringForLog,
-} from './nmf_card_v2_io.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_card_v2_io.js?v=2.0.0-beta.5-my4mw2ti';
+import {
+    expandSafeForgeUtilityMacros,
+    getActivePromptVaultConfig,
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4mw2ti';
 
 const CHAT_LEAK_MACRO_RE = /\{\{\s*(?:description|charPrompt|char_prompt|personality|scenario|mesExamples|mesExamplesRaw|worldInfoBefore|worldInfoAfter|wiBefore|wiAfter|charDepthPrompt|depth_prompt|charJailbreak|char_version|persona|personaDescription|summary|authorsNote|char_GlobalNote|iig-book|iig_book|char_appearance|user_appearance|lastMessage|lastCharMessage|lastUserMessage|lastMessageId|group|charIfNotGroup|systemPrompt|jailbreak|example_dialogue|lorebook|memories|notebook)\s*\}\}/gi;
 const PRESET_IDENTITY_MACRO_RE = /\{\{\s*(char|char_name|чар|user|user_name|юзер)\s*\}\}/gi;
+
+function resolveRuntimeVaultConfigFromContext(ctx = null) {
+    const extCfg = ctx?.extensionSettings?.st_nexus_match_forge;
+    if (extCfg && typeof extCfg === 'object' && Array.isArray(extCfg.promptVaultItems)) {
+        return {
+            enabled: extCfg.promptVaultEnabled !== false,
+            items: extCfg.promptVaultItems,
+        };
+    }
+    return getActivePromptVaultConfig();
+}
+
+function expandOwnForgePromptText(str, ctx = null, shouldScrubLeaks = true) {
+    const raw = String(str ?? '');
+    if (!raw || !raw.includes('{{')) return raw;
+    const expanded = expandSafeForgeUtilityMacros(raw, {
+        vaultConfig: resolveRuntimeVaultConfigFromContext(ctx),
+    });
+    return scrubDirectPayloadLeakMacros(expanded, shouldScrubLeaks);
+}
 
 function shieldPresetIdentityMacros(str) {
     PRESET_IDENTITY_MACRO_RE.lastIndex = 0;
@@ -34,8 +58,15 @@ function scrubDirectPayloadLeakMacros(payload, shouldScrub = true) {
  * from leaking into NexusMatch Forge generations across any user preset.
  * IMPORTANT: Blocks that do NOT contain active-chat leak macros are returned 100% verbatim (preserving '\n' empty toggles & assistant prefills!).
  */
-export function stripActiveChatMacrosFromPresetBlock(rawBlockText) {
-    const src = String(rawBlockText ?? '');
+export function stripActiveChatMacrosFromPresetBlock(rawBlockText, ctx = null) {
+    const srcRaw = String(rawBlockText ?? '');
+    if (!srcRaw) return '';
+    // Resolve NexusMatch Prompt Vault macros ({{nmf_vault}} / {{нмф}}) even inside custom preset blocks,
+    // while leaving {{random:...}} / {{pick:...}} for SillyTavern's native substituteParams (or our fallback).
+    const VAULT_ONLY_RE = /\{\{\s*(?:nmf_vault|nmf_prompts|нмф)(?:\s*(?:::|:)\s*([^{}]*?))?\s*\}\}/i;
+    const src = VAULT_ONLY_RE.test(srcRaw)
+        ? expandSafeForgeUtilityMacros(srcRaw, { vaultConfig: resolveRuntimeVaultConfigFromContext(ctx) })
+        : srcRaw;
     if (!src) return '';
 
     CHAT_LEAK_MACRO_RE.lastIndex = 0;
@@ -118,8 +149,8 @@ export function buildPresetAlignedMessages(
         CHAT_LEAK_MACRO_RE.lastIndex = 0;
         const hadLeakMacro = stripActiveCharFromPreset && CHAT_LEAK_MACRO_RE.test(p.content);
         const finalContent = stripActiveCharFromPreset
-            ? stripActiveChatMacrosFromPresetBlock(p.content)
-            : p.content;
+            ? stripActiveChatMacrosFromPresetBlock(p.content, ctx)
+            : expandSafeForgeUtilityMacros(p.content, { vaultConfig: resolveRuntimeVaultConfigFromContext(ctx) });
 
         // Only skip if the block originally held an active-chat macro ({{description}}, {{persona}}, etc.) and became empty after stripping it!
         // Intentional '\n' / ' ' empty toggles and ALL assistant/user/system blocks without chat-leak macros are preserved 100% verbatim!
@@ -211,8 +242,8 @@ export function buildPresetAlignedMessages(
     // Append explicit oai.assistant_prefill if set in settings and not already covered by a post-chat assistant block
     if (oai.assistant_prefill && String(oai.assistant_prefill).length > 0) {
         const prefillStr = stripActiveCharFromPreset
-            ? stripActiveChatMacrosFromPresetBlock(oai.assistant_prefill)
-            : String(oai.assistant_prefill);
+            ? stripActiveChatMacrosFromPresetBlock(oai.assistant_prefill, ctx)
+            : expandSafeForgeUtilityMacros(oai.assistant_prefill, { vaultConfig: resolveRuntimeVaultConfigFromContext(ctx) });
         if (prefillStr.length > 0) {
             const alreadyHasSameAssistant = messages.some((m) => m.role === 'assistant' && m.content === prefillStr);
             if (!alreadyHasSameAssistant) {
@@ -344,6 +375,122 @@ function extractUniversalReasoningAndText(ctx, data, rawFallbackText = '') {
 
 export let lastGenerationReasoning = '';
 
+let cachedNativeOpenAiMod = undefined;
+async function loadNativeOpenAiModule() {
+    if (cachedNativeOpenAiMod !== undefined) return cachedNativeOpenAiMod;
+    if (typeof window === 'undefined') {
+        cachedNativeOpenAiMod = null;
+        return null;
+    }
+    try {
+        cachedNativeOpenAiMod = await import('/scripts/openai.js');
+    } catch {
+        cachedNativeOpenAiMod = null;
+    }
+    return cachedNativeOpenAiMod;
+}
+
+function sanitizeChatCompletionPayload(payload, liveOai = {}) {
+    if (!payload || typeof payload !== 'object') return payload;
+    if (Array.isArray(payload.stop) && payload.stop.length === 0) {
+        delete payload.stop;
+    }
+    const src = String(payload.chat_completion_source || liveOai.chat_completion_source || 'openai').trim().toLowerCase();
+    const TOP_K_SUPPORTED = new Set([
+        'claude', 'openrouter', 'makersuite', 'vertexai', 'cohere',
+        'perplexity', 'electronhub', 'chutes', 'workers_ai', 'nanogpt',
+    ]);
+    if (!TOP_K_SUPPORTED.has(src) && payload.top_k !== undefined) {
+        delete payload.top_k;
+    }
+    Object.keys(payload).forEach((k) => {
+        if (payload[k] === undefined) delete payload[k];
+    });
+    return payload;
+}
+
+async function buildLiveChatCompletionPayload({
+    ctx,
+    ccs,
+    oai,
+    messages,
+    useStream,
+    allowThoughts,
+    liveUserMaxTokens,
+    effectiveReasoningOverride,
+    schemaPayload,
+}) {
+    const activeModel = resolveActiveChatCompletionModelFromOai(oai, ctx) || undefined;
+    const oaiMod = await loadNativeOpenAiModule();
+    let reqData = null;
+    let customProviderId = null;
+
+    if (typeof oaiMod?.createGenerationParameters === 'function') {
+        const liveSettings = oaiMod.oai_settings || oai || {};
+        const modelToUse = (typeof oaiMod.getChatCompletionModel === 'function' ? oaiMod.getChatCompletionModel(liveSettings) : '') || activeModel;
+        const genType = useStream ? 'normal' : 'quiet';
+        const built = await oaiMod.createGenerationParameters(liveSettings, modelToUse, genType, messages, {
+            jsonSchema: schemaPayload || null,
+        });
+        reqData = { ...(built?.generate_data || {}) };
+        customProviderId = built?.customProviderId ?? null;
+    } else {
+        reqData = {
+            messages,
+            stream: useStream,
+            chat_completion_source: oai.chat_completion_source || 'openai',
+            model: activeModel,
+            max_tokens: liveUserMaxTokens > 0 ? liveUserMaxTokens : 4096,
+            temperature: Number.isFinite(Number(oai.temp_openai)) ? Number(oai.temp_openai) : 1,
+            top_p: Number.isFinite(Number(oai.top_p_openai)) ? Number(oai.top_p_openai) : undefined,
+            frequency_penalty: Number.isFinite(Number(oai.freq_pen_openai)) ? Number(oai.freq_pen_openai) : 0,
+            presence_penalty: Number.isFinite(Number(oai.pres_pen_openai)) ? Number(oai.pres_pen_openai) : 0,
+            custom_url: oai.custom_url || undefined,
+            reverse_proxy: oai.reverse_proxy || undefined,
+            proxy_password: oai.proxy_password || undefined,
+            custom_prompt_post_processing: oai.custom_prompt_post_processing || undefined,
+            use_sysprompt: oai.use_sysprompt !== undefined ? Boolean(oai.use_sysprompt) : true,
+            reasoning_effort: oai.reasoning_effort || undefined,
+            include_reasoning: allowThoughts,
+        };
+    }
+
+    if (liveUserMaxTokens > 0) {
+        if (reqData.max_completion_tokens !== undefined) {
+            reqData.max_completion_tokens = liveUserMaxTokens;
+            delete reqData.max_tokens;
+        } else {
+            reqData.max_tokens = liveUserMaxTokens;
+        }
+        if (typeof oaiMod?.applyOpenAITokenLimit === 'function') {
+            oaiMod.applyOpenAITokenLimit(reqData, oaiMod.oai_settings || oai, liveUserMaxTokens);
+        }
+    }
+    reqData.messages = messages;
+    reqData.stream = useStream;
+    delete reqData.n;
+    if (oai.use_sysprompt !== undefined) {
+        reqData.use_sysprompt = Boolean(oai.use_sysprompt);
+    }
+    reqData.include_reasoning = allowThoughts;
+    if (effectiveReasoningOverride) {
+        reqData.reasoning_effort = effectiveReasoningOverride;
+    }
+    if (schemaPayload) {
+        reqData.json_schema = schemaPayload;
+    } else {
+        delete reqData.json_schema;
+        delete reqData.response_format;
+    }
+
+    sanitizeChatCompletionPayload(reqData, oai);
+    if (typeof ccs?.createRequestData === 'function') {
+        reqData = ccs.createRequestData(reqData);
+        sanitizeChatCompletionPayload(reqData, oai);
+    }
+    return reqData;
+}
+
 // Isolated background LLM runner:
 // - Never invokes global chat stop or emits global GENERATION_STOPPED (fixes NMF-005)
 // - Never attaches global chat settings event mutators (fixes NMF-012)
@@ -423,7 +570,11 @@ export async function runLlmGeneration({
     const hasAudioClips = cleanAudioUrls.length > 0;
     const hasMultimodalMedia = hasVisionImages || hasAudioClips;
 
-    if (!hasMultimodalMedia && typeof rawDataFn !== 'function' && typeof rawFn !== 'function') {
+    const hasCcsFn = Boolean(
+        ctx?.ChatCompletionService
+        && (typeof ctx.ChatCompletionService.sendRequest === 'function' || typeof ctx.ChatCompletionService.processRequest === 'function'),
+    );
+    if (!hasMultimodalMedia && !hasCcsFn && typeof rawDataFn !== 'function' && typeof rawFn !== 'function') {
         throw new Error('API генерации SillyTavern недоступно. Проверьте подключение модели.');
     }
 
@@ -447,7 +598,10 @@ export async function runLlmGeneration({
     if (hasVisionImages && !isChatCompletion) {
         throw new Error('Генерация по фото (Vision) требует режим Chat Completion (Google AI Studio / Gemini, OpenAI, Claude, Grok, OpenRouter).');
     }
-    const correctionClean = String(presetCorrectionPrompt || '').trim();
+    const shouldScrubChatLeaks = stripActiveCharFromPreset !== false;
+    const resolvedUser = expandOwnForgePromptText(user, ctx, shouldScrubChatLeaks);
+    const resolvedSystem = expandOwnForgePromptText(system, ctx, shouldScrubChatLeaks);
+    const correctionClean = expandOwnForgePromptText(String(presetCorrectionPrompt || '').trim(), ctx, shouldScrubChatLeaks);
 
     let promptPayload;
     let sysPayload = '';
@@ -457,21 +611,21 @@ export async function runLlmGeneration({
 
     if (transportMode === 'prefill_user_msg') {
         if (isChatCompletion) {
-            promptPayload = buildPresetAlignedMessages(ctx, user, system, presetCorrectionPrompt, {
-                stripActiveCharFromPreset: stripActiveCharFromPreset !== false,
+            promptPayload = buildPresetAlignedMessages(ctx, resolvedUser, resolvedSystem, correctionClean, {
+                stripActiveCharFromPreset: shouldScrubChatLeaks,
                 outTrace: presetTrace,
             });
             sysPayload = '';
         } else {
             // Text Completion API (Kobold / TextGenWebUI / NovelAI): let Core apply active Text Completion Context & Instruct templates!
-            const combinedUser = correctionClean ? `${user}\n\n${correctionClean}` : user;
+            const combinedUser = correctionClean ? `${resolvedUser}\n\n${correctionClean}` : resolvedUser;
             promptPayload = combinedUser;
-            sysPayload = system;
+            sysPayload = resolvedSystem;
             prefillPayload = String(ctx?.textCompletionSettings?.start_reply_with || '');
         }
     } else {
-        promptPayload = user;
-        sysPayload = system;
+        promptPayload = resolvedUser;
+        sysPayload = resolvedSystem;
         schemaPayload = (isChatCompletion && jsonSchema && typeof jsonSchema === 'object')
             ? (jsonSchema.returnInvalid === false ? jsonSchema : { ...jsonSchema, returnInvalid: true })
             : (isChatCompletion && jsonSchema ? jsonSchema : null);
@@ -484,15 +638,19 @@ export async function runLlmGeneration({
     let visionMessagesPayload = null;
     if (hasMultimodalMedia) {
         const subParams = typeof ctx?.substituteParams === 'function'
-            ? (str) => String(ctx.substituteParams(String(str ?? '')) ?? '')
-            : (str) => String(str ?? '');
+            ? (str) => expandSafeForgeUtilityMacros(String(ctx.substituteParams(String(str ?? '')) ?? ''), {
+                vaultConfig: resolveRuntimeVaultConfigFromContext(ctx),
+            })
+            : (str) => expandSafeForgeUtilityMacros(String(str ?? ''), {
+                vaultConfig: resolveRuntimeVaultConfigFromContext(ctx),
+            });
         if (Array.isArray(promptPayload)) {
             let injectedOntoTask = false;
             visionMessagesPayload = promptPayload.map((m) => {
                 const rawContent = typeof m.content === 'string' ? m.content : '';
                 const isOwnMsg = Boolean(m._nmfTask || m._nmfOwn);
                 const textClean = isOwnMsg ? rawContent : subParams(rawContent);
-                const isTaskMsg = Boolean(m._nmfTask) || (!injectedOntoTask && m.role === 'user' && textClean.includes(user.slice(0, Math.min(36, user.length))));
+                const isTaskMsg = Boolean(m._nmfTask) || (!injectedOntoTask && m.role === 'user' && textClean.includes(resolvedUser.slice(0, Math.min(36, resolvedUser.length))));
                 if (!injectedOntoTask && isTaskMsg) {
                     injectedOntoTask = true;
                     return {
@@ -511,7 +669,7 @@ export async function runLlmGeneration({
                 visionMessagesPayload.push({
                     role: 'user',
                     content: [
-                        { type: 'text', text: String(user || '') },
+                        { type: 'text', text: String(resolvedUser || '') },
                         ...mediaParts,
                     ],
                 });
@@ -524,7 +682,7 @@ export async function runLlmGeneration({
             visionMessagesPayload.push({
                 role: 'user',
                 content: [
-                    { type: 'text', text: String(promptPayload || user) },
+                    { type: 'text', text: String(promptPayload || resolvedUser) },
                     ...mediaParts,
                 ],
             });
@@ -556,8 +714,8 @@ export async function runLlmGeneration({
             modeLabel: transportMode === 'json_schema'
                 ? 'Строгая JSON-схема (прямой системный запрос)'
                 : 'Через активный пресет SillyTavern',
-            systemFromExtension: String(system || '').trim(),
-            userFromExtension: String(user || '').trim(),
+            systemFromExtension: String(resolvedSystem || '').trim(),
+            userFromExtension: String(resolvedUser || '').trim(),
             presetCorrection: transportMode === 'prefill_user_msg' ? correctionClean : '',
             hasJsonSchema: Boolean(schemaPayload),
             visionAttachments: visionDiagSummary,
@@ -579,13 +737,23 @@ export async function runLlmGeneration({
     let cancelledLocally = false;
     const runPromise = (async () => {
         try {
-            if (isChatCompletion && (hasMultimodalMedia || (transportMode === 'prefill_user_msg' && ctx?.ChatCompletionService && typeof ctx.ChatCompletionService.sendRequest === 'function'))) {
-                const ccs = ctx?.ChatCompletionService;
-                if (ccs && typeof ccs.processRequest === 'function') {
+            const canUseChatCompletionService = isChatCompletion
+                && ctx?.ChatCompletionService
+                && (typeof ctx.ChatCompletionService.sendRequest === 'function' || typeof ctx.ChatCompletionService.processRequest === 'function');
+            const extStreamSetting = stream !== undefined
+                ? Boolean(stream)
+                : Boolean(ctx?.extensionSettings?.st_nexus_match_forge?.enableStreaming);
+            if (canUseChatCompletionService && (hasMultimodalMedia || transportMode === 'prefill_user_msg' || extStreamSetting)) {
+                const ccs = ctx.ChatCompletionService;
+                if (ccs && (typeof ccs.processRequest === 'function' || typeof ccs.sendRequest === 'function')) {
                     const oai = ctx?.chatCompletionSettings || {};
                     const subParams = typeof ctx?.substituteParams === 'function'
-                        ? (str) => String(ctx.substituteParams(String(str ?? '')) ?? '')
-                        : (str) => String(str ?? '');
+                        ? (str) => expandSafeForgeUtilityMacros(String(ctx.substituteParams(String(str ?? '')) ?? ''), {
+                            vaultConfig: resolveRuntimeVaultConfigFromContext(ctx),
+                        })
+                        : (str) => expandSafeForgeUtilityMacros(String(str ?? ''), {
+                            vaultConfig: resolveRuntimeVaultConfigFromContext(ctx),
+                        });
                     const finalMessages = hasMultimodalMedia
                         ? visionMessagesPayload
                         : (Array.isArray(promptPayload)
@@ -595,81 +763,65 @@ export async function runLlmGeneration({
                                 if (m.name) out.name = m.name;
                                 return out;
                             })
-                            : [{ role: 'user', content: String(promptPayload || user) }]);
-                    const extStreamSetting = stream !== undefined
-                        ? Boolean(stream)
-                        : Boolean(ctx?.extensionSettings?.st_nexus_match_forge?.enableStreaming);
-                    const useStream = Boolean(extStreamSetting && !hasMultimodalMedia && !schemaPayload);
+                            : [
+                                ...(sysPayload ? [{ role: 'system', content: scrubDirectPayloadLeakMacros(sysPayload, shouldScrubChatLeaks) }] : []),
+                                { role: 'user', content: scrubDirectPayloadLeakMacros(String(promptPayload || resolvedUser), shouldScrubChatLeaks) },
+                                ...(prefillPayload ? [{ role: 'assistant', content: String(prefillPayload) }] : []),
+                            ]);
+                    const useStream = Boolean(extStreamSetting && !hasMultimodalMedia);
                     const allowThoughts = Boolean(oai.show_thoughts);
-                    const presetMgr = ctx?.getPresetManager?.('openai');
-                    const activePresetName = presetMgr?.getSelectedPresetName?.() || '';
-                    let reqData = {
+                    const liveUserMaxTokens = Number(oai.openai_max_tokens)
+                        || Number(globalThis.oai_settings?.openai_max_tokens)
+                        || 0;
+                    const reqData = await buildLiveChatCompletionPayload({
+                        ctx,
+                        ccs,
+                        oai,
                         messages: finalMessages,
-                        stream: useStream,
-                        chat_completion_source: oai.chat_completion_source || 'openai',
-                        model: resolveActiveChatCompletionModelFromOai(oai, ctx) || undefined,
-                        max_tokens: Number(oai.openai_max_tokens) || 4096,
-                        temperature: Number.isFinite(Number(oai.temp_openai)) ? Number(oai.temp_openai) : 1,
-                        custom_url: oai.custom_url || undefined,
-                        reverse_proxy: oai.reverse_proxy || undefined,
-                        proxy_password: oai.proxy_password || undefined,
-                        custom_prompt_post_processing: oai.custom_prompt_post_processing || undefined,
-                        use_sysprompt: oai.use_sysprompt !== undefined ? Boolean(oai.use_sysprompt) : true,
-                        reasoning_effort: oai.reasoning_effort || undefined,
-                        include_reasoning: allowThoughts,
-                    };
-                    if (activePresetName && typeof presetMgr?.getCompletionPresetByName === 'function' && typeof ccs.presetToGeneratePayload === 'function') {
-                        const presetObj = presetMgr.getCompletionPresetByName(activePresetName);
-                        if (presetObj) {
-                            reqData = await ccs.presetToGeneratePayload({ ...presetObj }, {}, reqData);
-                        }
-                    }
-                    // Force request-local stream & reasoning_effort settings WITHOUT mutating the user's SillyTavern preset
-                    reqData.messages = finalMessages;
-                    reqData.stream = useStream;
-                    reqData.use_sysprompt = oai.use_sysprompt !== undefined ? Boolean(oai.use_sysprompt) : true;
-                    reqData.include_reasoning = allowThoughts;
-                    if (effectiveReasoningOverride) {
-                        reqData.reasoning_effort = effectiveReasoningOverride;
-                    }
-                    if (schemaPayload) {
-                        reqData.json_schema = schemaPayload;
-                    }
+                        useStream,
+                        allowThoughts,
+                        liveUserMaxTokens,
+                        effectiveReasoningOverride,
+                        schemaPayload,
+                    });
                     let vData;
                     try {
                         vData = typeof ccs.sendRequest === 'function'
-                            ? await ccs.sendRequest(
-                                typeof ccs.createRequestData === 'function' ? ccs.createRequestData(reqData) : reqData,
-                                false,
-                                signal || null,
-                            )
+                            ? await ccs.sendRequest(reqData, false, signal || null)
                             : await ccs.processRequest(reqData, {}, false, signal || null);
                     } catch (visionErr) {
                         const vMsg = String(visionErr?.message || visionErr || '');
                         const isRateOrServerErr = /\b(401|402|403|408|429|500|502|503|504)\b|quota|rate\s*limit|timeout|aborted/i.test(vMsg);
-                        const isCapabilityReject = !isRateOrServerErr && (
-                            /\b(400|404|415|422)\b/.test(vMsg)
-                            || /image_url|audio_url|input_audio|multimodal|vision|audio|modality|media|unsupported|content.*array/i.test(vMsg)
-                        );
-                        if (hasAudioClips && isCapabilityReject) {
-                            throw new Error('Текущая выбранная модель не поддерживает прослушивание аудиофайлов напрямую (аудио поддерживают модели линейки Gemini и мультимодальные аудио-модели).');
+                        if (useStream && schemaPayload && !isRateOrServerErr && !cancelledLocally && !signal?.aborted) {
+                            const retryNoStreamReq = { ...reqData, stream: false };
+                            vData = typeof ccs.sendRequest === 'function'
+                                ? await ccs.sendRequest(retryNoStreamReq, false, signal || null)
+                                : await ccs.processRequest(retryNoStreamReq, {}, false, signal || null);
+                        } else {
+                            const isCapabilityReject = !isRateOrServerErr && (
+                                /\b(400|404|415|422)\b/.test(vMsg)
+                                || /image_url|audio_url|input_audio|multimodal|vision|audio|modality|media|unsupported|content.*array/i.test(vMsg)
+                            );
+                            if (hasAudioClips && isCapabilityReject) {
+                                throw new Error('Текущая выбранная модель не поддерживает прослушивание аудиофайлов напрямую (аудио поддерживают модели линейки Gemini и мультимодальные аудио-модели).');
+                            }
+                            if (hasVisionImages && visionOptional && isCapabilityReject && !cancelledLocally && !signal?.aborted && (typeof rawDataFn === 'function' || typeof rawFn === 'function')) {
+                                return await runLlmGeneration({
+                                    system,
+                                    user,
+                                    jsonSchema,
+                                    transportMode,
+                                    presetCorrectionPrompt,
+                                    stripActiveCharFromPreset,
+                                    stream,
+                                    reasoningEffortOverride,
+                                    visionImageUrls: [],
+                                    visionOptional: false,
+                                    signal,
+                                });
+                            }
+                            throw visionErr;
                         }
-                        if (hasVisionImages && visionOptional && isCapabilityReject && !cancelledLocally && !signal?.aborted && (typeof rawDataFn === 'function' || typeof rawFn === 'function')) {
-                            return await runLlmGeneration({
-                                system,
-                                user,
-                                jsonSchema,
-                                transportMode,
-                                presetCorrectionPrompt,
-                                stripActiveCharFromPreset,
-                                stream,
-                                reasoningEffortOverride,
-                                visionImageUrls: [],
-                                visionOptional: false,
-                                signal,
-                            });
-                        }
-                        throw visionErr;
                     }
                     if (cancelledLocally || signal?.aborted) return '';
 

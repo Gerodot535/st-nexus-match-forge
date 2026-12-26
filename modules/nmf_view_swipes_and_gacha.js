@@ -1,16 +1,16 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     hasPhraseInCommaField,
     splitCommaFieldItems,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     isEn,
     tx,
     getThemeUnpackCopy,
     getRarityLabel,
-} from './nmf_i18n.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_i18n.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     SACRIFICE_FAIL_CHANCE_OPTIONS,
     GACHA_LUCK_OPTIONS,
@@ -27,15 +27,15 @@ import {
     createDefaultSession,
     parseGachaPlusTags,
     computeSacrificeWishGain,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
     detectImageExtensions,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_media_vault.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -60,14 +60,14 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_core_state.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     renderArtSyncTogglesBlock,
     isSessionStoryQuestionnaireFilled,
     consolidateLegacyStoryIntakeFields,
     consolidateLegacyGachaBans,
     renderStoryDynamicFieldHtml,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.5-my4mw2ti';
 
 export function renderFilterSummaryBanner(sess) {
     const it = sess.intake;

@@ -1,12 +1,13 @@
 import {
     resolveSimpleLangScenarioId,
     importTagsFromExternalText,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     tx,
-} from './nmf_i18n.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_i18n.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     setActiveBuiltinPromptOverrides,
+    setActivePromptVaultConfig,
     getBuiltinFormatDefaultInstructions,
     getBuiltinGreetingStyleDefaultPrompt,
     createDefaultGachaWishPrefs,
@@ -22,7 +23,7 @@ import {
     parseAudioVibeExtractionResponse,
     getIntakeLorebookCatalog,
     syncIntakeLorebookDefaultSelection,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     markCardFieldDirty,
     createCardStateFromImportedJson,
@@ -31,13 +32,13 @@ import {
     coerceAspectToSupported,
     runLlmGeneration,
     uploadAudioDataUrlToTavernDisk,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     resolveEntityAvatarUrl,
     assignEntityMediaWithFallback,
     saveAudioDataUrl,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_media_vault.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     state,
     esc,
@@ -60,30 +61,31 @@ import {
     syncExtSettingsPanel,
     syncAutoGrowTextarea,
     syncAllAutoGrowTextareas,
+    withPreservedForgeScroll,
     renderWindow,
-} from './nmf_core_state.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_core_state.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     buildTranslatedAltHintText,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     syncLiveCropperDom,
     summarizeProfileFieldSub,
-} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     upsertConceptVaultEntry,
     resetConceptLabDesk,
     loadConceptVaultItemIntoWorkspace,
     finalizeSwipeRejectModal,
     withBusy,
-} from './nmf_runtime_actions.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_runtime_actions.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     handleStudioAndGachaClick,
-} from './nmf_actions_studio_and_gacha.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_actions_studio_and_gacha.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     handleLabsAndCardsClick,
-} from './nmf_actions_labs_and_cards.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_actions_labs_and_cards.js?v=2.0.0-beta.5-my4mw2ti';
 
 const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
     'save-translation-to-vault',
@@ -194,23 +196,32 @@ export function bindWindowDelegation(win) {
     });
 
     win.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && e.target?.id === 'nmf-manual-ban-input') {
+        const tgt = e.target;
+        const isEditableControl = Boolean(
+            tgt
+            && (tgt.tagName === 'TEXTAREA' || tgt.tagName === 'INPUT' || tgt.isContentEditable),
+        );
+        if (isEditableControl && e.key !== 'Escape') {
+            // Stop SillyTavern / page global spacebar & enter listeners from hijacking typing or scrolling the viewport!
+            e.stopPropagation();
+        }
+        if (e.key === 'Enter' && tgt?.id === 'nmf-manual-ban-input') {
             e.preventDefault();
             win.querySelector('[data-act="add-manual-ban"]')?.click();
         }
-        if (e.key === 'Enter' && e.target?.id === 'nmf-home-sess-title-input') {
+        if (e.key === 'Enter' && tgt?.id === 'nmf-home-sess-title-input') {
             e.preventDefault();
             win.querySelector('[data-act="save-inline-session-title"]')?.click();
         }
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target?.dataset?.rejectBanDraft) {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && tgt?.dataset?.rejectBanDraft) {
             e.preventDefault();
             win.querySelector('[data-act="add-reject-ban-note"]')?.click();
         }
-        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target?.dataset?.gachaBanDraft) {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && tgt?.dataset?.gachaBanDraft) {
             e.preventDefault();
             win.querySelector('[data-act="add-gacha-ban-note"]')?.click();
         }
-        if (e.key === 'Enter' && e.target?.id === 'nmf-style-prof-name-input') {
+        if (e.key === 'Enter' && tgt?.id === 'nmf-style-prof-name-input') {
             e.preventDefault();
             win.querySelector('[data-act="save-style-profile-draft"]')?.click();
         }
@@ -257,6 +268,35 @@ export function bindWindowDelegation(win) {
 
         if (el.id === 'nmf-home-sess-title-input') {
             state.sessionTitleDraft = el.value;
+            return;
+        }
+        if (el.dataset.pvaultTitle || el.dataset.pvaultText) {
+            const pvid = String(el.dataset.pvaultTitle || el.dataset.pvaultText || '');
+            if (!Array.isArray(cfg.promptVaultItems)) cfg.promptVaultItems = [];
+            const idx = cfg.promptVaultItems.findIndex((x) => x.id === pvid);
+            if (idx >= 0 && cfg.promptVaultItems[idx]) {
+                const item = cfg.promptVaultItems[idx];
+                if (el.dataset.pvaultTitle) {
+                    item.title = String(el.value || '').slice(0, 90);
+                    const cleanTitle = item.title.trim() || tx(`Промпт ${idx + 1}`, `Prompt ${idx + 1}`);
+                    const prevSpan = win.querySelector(`[data-pvault-macro-preview="${pvid}"]`);
+                    if (prevSpan) prevSpan.textContent = `{{nmf_vault::${cleanTitle}}}`;
+                } else {
+                    item.text = String(el.value || '').slice(0, 24000);
+                }
+                item.updatedAt = Date.now();
+                setActivePromptVaultConfig(cfg.promptVaultEnabled !== false, cfg.promptVaultItems);
+                const sumNode = win.querySelector('#nmf-pvault-summary-line');
+                if (sumNode) {
+                    const pvOn = cfg.promptVaultEnabled !== false;
+                    const total = cfg.promptVaultItems.length;
+                    const actCnt = cfg.promptVaultItems.filter((x) => x && x.enabled !== false && String(x.text || '').trim().length > 0).length;
+                    sumNode.textContent = !pvOn
+                        ? tx(`Выключено · {{nmf_vault}} не отправляется (${total} в базе)`, `Disabled · {{nmf_vault}} muted (${total} saved)`)
+                        : tx(`Включено · активных: ${actCnt} из ${total} · макрос {{nmf_vault}} / {{нмф}}`, `Enabled · active: ${actCnt} of ${total} · macro {{nmf_vault}}`);
+                }
+                scheduleSaveSettings();
+            }
             return;
         }
         if (el.id === 'nmf-manual-ban-input') {
@@ -450,6 +490,14 @@ export function bindWindowDelegation(win) {
                 sess.architect[fs.field] = val;
             } else if (fs.kind === 'rework' && fs.field) {
                 sess.rework[fs.field] = val;
+            } else if (fs.kind === 'promptVault' && fs.field) {
+                if (!Array.isArray(cfg.promptVaultItems)) cfg.promptVaultItems = [];
+                const pvHit = cfg.promptVaultItems.find((x) => x.id === fs.field);
+                if (pvHit) {
+                    pvHit.text = val;
+                    pvHit.updatedAt = Date.now();
+                    setActivePromptVaultConfig(cfg.promptVaultEnabled !== false, cfg.promptVaultItems);
+                }
             } else if (fs.field) {
                 sess.card[fs.field] = val;
                 markCardFieldDirty(sess.card, fs.field);
@@ -562,26 +610,28 @@ export function bindWindowDelegation(win) {
             sess.gacha[gk] = el.value;
             scheduleSaveSettings();
             if (gk === 'tagsInput') {
-                const liveTags = parseGachaPlusTags(el.value);
-                const valid = liveTags.length >= 3 && liveTags.length <= 10;
-                const cntEl = document.getElementById('nmf-gacha-tag-counter');
-                if (cntEl) {
-                    cntEl.textContent = `${liveTags.length} / 10`;
-                    cntEl.style.color = valid ? 'var(--nmf-accent)' : 'var(--nmf-accent-2)';
-                }
-                const chipsBox = document.getElementById('nmf-gacha-live-chips');
-                if (chipsBox) {
-                    chipsBox.innerHTML = liveTags.length > 0
-                        ? liveTags.map((t, idx) => `<span class="nmf-plus-tag-chip"><span style="color:var(--nmf-accent)">+</span>${esc(t)}<button type="button" style="background:none;border:none;color:var(--nmf-text-muted);cursor:pointer;padding:0 0 0 3px;font-weight:700" data-act="gacha-remove-tag" data-idx="${idx}" title="Убрать тег">×</button></span>`).join('')
-                        : `<button type="button" class="nmf-chip" data-act="gacha-preset-tags" data-tags="босс синдиката + шрам + сухая ирония + ночной мегаполис">Пример: Мафия</button>
-                           <button type="button" class="nmf-chip" data-act="gacha-preset-tags" data-tags="паладин-отступник + серебряный клинок + клятва + пепел">Пример: Дарк-фэнтези</button>
-                           <button type="button" class="nmf-chip" data-act="gacha-preset-tags" data-tags="нейрохирург + бессонница + острый ум + закрытая клиника">Пример: Драма</button>`;
-                }
-                const b1 = document.getElementById('nmf-wish-btn-1');
-                if (b1) b1.disabled = Boolean(state.busy || sess.frozen || !valid || b1.dataset.canpull !== '1');
-                const b3 = document.getElementById('nmf-wish-btn-3');
-                if (b3) b3.disabled = Boolean(state.busy || sess.frozen || !valid || b3.dataset.canpull !== '1');
-                refreshLiveTagAssistBoxInDom(win, 'gacha_tagsInput', el.value, sess, getSettings());
+                withPreservedForgeScroll(el, () => {
+                    const liveTags = parseGachaPlusTags(el.value);
+                    const valid = liveTags.length >= 3 && liveTags.length <= 10;
+                    const cntEl = document.getElementById('nmf-gacha-tag-counter');
+                    if (cntEl) {
+                        cntEl.textContent = `${liveTags.length} / 10`;
+                        cntEl.style.color = valid ? 'var(--nmf-accent)' : 'var(--nmf-accent-2)';
+                    }
+                    const chipsBox = document.getElementById('nmf-gacha-live-chips');
+                    if (chipsBox) {
+                        chipsBox.innerHTML = liveTags.length > 0
+                            ? liveTags.map((t, idx) => `<span class="nmf-plus-tag-chip"><span style="color:var(--nmf-accent)">+</span>${esc(t)}<button type="button" style="background:none;border:none;color:var(--nmf-text-muted);cursor:pointer;padding:0 0 0 3px;font-weight:700" data-act="gacha-remove-tag" data-idx="${idx}" title="Убрать тег">×</button></span>`).join('')
+                            : `<button type="button" class="nmf-chip" data-act="gacha-preset-tags" data-tags="босс синдиката + шрам + сухая ирония + ночной мегаполис">Пример: Мафия</button>
+                               <button type="button" class="nmf-chip" data-act="gacha-preset-tags" data-tags="паладин-отступник + серебряный клинок + клятва + пепел">Пример: Дарк-фэнтези</button>
+                               <button type="button" class="nmf-chip" data-act="gacha-preset-tags" data-tags="нейрохирург + бессонница + острый ум + закрытая клиника">Пример: Драма</button>`;
+                    }
+                    const b1 = document.getElementById('nmf-wish-btn-1');
+                    if (b1) b1.disabled = Boolean(state.busy || sess.frozen || !valid || b1.dataset.canpull !== '1');
+                    const b3 = document.getElementById('nmf-wish-btn-3');
+                    if (b3) b3.disabled = Boolean(state.busy || sess.frozen || !valid || b3.dataset.canpull !== '1');
+                    refreshLiveTagAssistBoxInDom(win, 'gacha_tagsInput', el.value, sess, getSettings());
+                });
             }
             return;
         }
@@ -1557,7 +1607,19 @@ export function bindWindowDelegation(win) {
         if (!det || det.tagName !== 'DETAILS') return;
         if (det.dataset?.tagSpoiler) {
             if (!state.openTagSpoilers) state.openTagSpoilers = {};
-            state.openTagSpoilers[det.dataset.tagSpoiler] = Boolean(det.open);
+            const sk = det.dataset.tagSpoiler;
+            state.openTagSpoilers[sk] = Boolean(det.open);
+            if (det.open) {
+                const curSess = getActiveSession();
+                const curCfg = getSettings();
+                let curVal = '';
+                if (sk === 'gacha_tagsInput') curVal = curSess?.gacha?.tagsInput || '';
+                else if (sk === 'manual_ban') curVal = state.manualBanDraft || '';
+                else if (sk === 'tinder_promptHint') curVal = curSess?.tinder?.promptHint || '';
+                else if (sk.startsWith('gachaPref_')) curVal = curSess?.gacha?.wishPrefs?.[sk.slice(10)] || '';
+                else if (sk.startsWith('intake_')) curVal = curSess?.intake?.[sk.slice(7)] || '';
+                if (curSess) refreshLiveTagAssistBoxInDom(win, sk, curVal, curSess, curCfg);
+            }
         } else if (det.dataset?.intakeCoreSpoiler) {
             state.intakeCoreSpoilerOpen = Boolean(det.open);
         } else if (det.dataset?.intakePrefsSpoiler) {

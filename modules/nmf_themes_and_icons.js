@@ -373,6 +373,7 @@ body:has(#nmf-dialog[open]) #toast-container > div {
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
+    overflow-anchor: none;
     -webkit-overflow-scrolling: touch;
     touch-action: pan-y;
     overscroll-behavior: contain;
@@ -1609,6 +1610,7 @@ body:has(#nmf-dialog[open]) #toast-container > div {
     flex: 1 1 0%;
     min-height: 0;
     overflow-y: auto;
+    overflow-anchor: none;
     -webkit-overflow-scrolling: touch;
     touch-action: pan-y;
     padding: 12px 12px 22px;
@@ -4266,6 +4268,96 @@ details.nmf-spoiler[open] > summary {
     border-radius: 6px;
     border: 1px dashed var(--nmf-border-active);
     background: var(--nmf-bg);
+}
+
+/* PROMPT VAULT ({{nmf_vault}} / {{нмф}}) ON HOME SCREEN */
+.nmf-drawer-head-split {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-right: 11px;
+}
+.nmf-drawer-head-split > .nmf-drawer-trigger {
+    flex: 1 1 0%;
+    min-width: 0;
+    padding-right: 6px;
+}
+.nmf-drawer-head-split.nmf-open {
+    background: color-mix(in srgb, var(--nmf-accent) 8%, var(--nmf-bg-panel));
+}
+.nmf-drawer-head-split.nmf-open > .nmf-drawer-trigger {
+    background: transparent;
+}
+.nmf-pvault-head-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+.nmf-pvault-macro-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    border: 1px solid var(--nmf-border);
+    border-radius: var(--nmf-radius);
+    background: var(--nmf-bg);
+}
+.nmf-pvault-macro-code {
+    font-family: var(--nmf-font-mono);
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--nmf-accent);
+    background: rgba(128, 128, 128, 0.09);
+    border: 1px solid var(--nmf-border-active);
+    border-radius: 6px;
+    padding: 3px 8px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+.nmf-pvault-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.nmf-pvault-card {
+    border: 1px solid var(--nmf-border);
+    border-radius: var(--nmf-radius);
+    background: var(--nmf-bg);
+    padding: 9px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    transition: border-color 0.14s ease, opacity 0.14s ease;
+}
+.nmf-pvault-card.nmf-pvault-active {
+    border-color: var(--nmf-border-active);
+}
+.nmf-pvault-card.nmf-pvault-off {
+    opacity: 0.64;
+}
+.nmf-pvault-card-top {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.nmf-pvault-card-top input.nmf-input {
+    flex: 1 1 0%;
+    min-width: 0;
+    height: 31px !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+}
+.nmf-pvault-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
 }
 
 `;

@@ -1,13 +1,13 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
     PRESET_SESSION_TEMPLATES,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     getUiLang,
     isEn,
@@ -18,7 +18,7 @@ import {
     localizeGenreTag,
     localizeOptionLabel,
     HELP_TOPICS_EN,
-} from './nmf_i18n.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_i18n.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     STORY_DYNAMIC_OPTIONS,
     getEffectiveGreetingStylePrompt,
@@ -53,7 +53,7 @@ import {
     resolveCardFormat,
     getDefaultAntiSlopPreset,
     resolveSelectedIntakeLorebookEntries,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     getSupportedAspectRatiosForImageConfig,
     getRandomAspectPoolForSupported,
@@ -66,14 +66,14 @@ import {
     resolveAutoImageSourceSummary,
     getTavernContext,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_media_vault.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     renderTemplateManagerWidgetHtml,
-} from './nmf_labs_and_templates.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_labs_and_templates.js?v=2.0.0-beta.5-my4mw2ti';
 import {
     state,
     esc,
@@ -89,7 +89,7 @@ import {
     renderStudioRoomBar,
     HELP_TOPICS,
     helpBtn,
-} from './nmf_core_state.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_core_state.js?v=2.0.0-beta.5-my4mw2ti';
 
 export function humanizeImageSourceLabel(autoSummary) {
     if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');
@@ -1342,6 +1342,16 @@ export function renderHomeTab(sess) {
 
     const intakeOpen = Boolean(state.homeOpenCards?.intake);
     const setupOpen = Boolean(state.homeOpenCards?.setup || state.homeOpenCards?.mandatory || state.homeOpenCards?.langStyle);
+    const promptVaultOpen = Boolean(state.homeOpenCards?.promptVault);
+
+    const pvEnabled = cfg.promptVaultEnabled !== false;
+    const pvItems = Array.isArray(cfg.promptVaultItems) ? cfg.promptVaultItems : [];
+    const pvActiveCount = pvItems.filter((x) => x && x.enabled !== false && String(x.text || '').trim().length > 0).length;
+    const pvSummaryLine = !pvEnabled
+        ? tx(`Выключено · {{nmf_vault}} не отправляется (${pvItems.length} в базе)`, `Disabled · {{nmf_vault}} muted (${pvItems.length} saved)`)
+        : (pvItems.length === 0
+            ? tx('Включено · добавьте промпты и вставляйте через {{nmf_vault}} или {{нмф}}', 'Enabled · add prompts and insert via {{nmf_vault}} or {{нмф}}')
+            : tx(`Включено · активных: ${pvActiveCount} из ${pvItems.length} · макрос {{nmf_vault}} / {{нмф}}`, `Enabled · active: ${pvActiveCount} of ${pvItems.length} · macro {{nmf_vault}}`));
 
     const styleProfiles = Array.isArray(cfg.styleProfiles) ? cfg.styleProfiles : [];
     const defaultProfId = String(cfg.defaultStyleProfileId || '');
@@ -1527,14 +1537,15 @@ export function renderHomeTab(sess) {
                                     </div>`}
                                 </div>
 
+                                <div class="nmf-toggle-line" data-act="toggle-ext-streaming" style="margin-top:4px">
+                                    <span style="font-size:11.5px;font-weight:600">${esc(tx('Стриминг ответов внутри расширения (настройка чата Таверны не меняется)', 'Stream responses inside extension (Tavern chat setting untouched)'))}</span>
+                                    <div class="nmf-switch ${cfg.enableStreaming ? 'nmf-on' : ''}"></div>
+                                </div>
+
                                 ${curModeKey === 'prefill_user_msg' ? `
                                 <details class="nmf-spoiler">
-                                    <summary><span>${esc(tx('Дополнительно: потоковый режим, очистка чата и коррекция', 'Advanced: Streaming, Chat Cleanup & Override'))}</span>${NMF_ICONS.chevronDown}</summary>
+                                    <summary><span>${esc(tx('Дополнительно: очистка чата и коррекция пресета', 'Advanced: Chat Cleanup & Preset Override'))}</span>${NMF_ICONS.chevronDown}</summary>
                                     <div class="nmf-spoiler-body">
-                                        <div class="nmf-toggle-line" data-act="toggle-ext-streaming">
-                                            <span style="font-size:11.5px;font-weight:600">${esc(tx('Стриминг ответов внутри расширения (пресет Таверны не меняется)', 'Stream responses inside extension (Tavern preset untouched)'))}</span>
-                                            <div class="nmf-switch ${cfg.enableStreaming ? 'nmf-on' : ''}"></div>
-                                        </div>
                                         <div class="nmf-toggle-line" data-act="toggle-strip-active-char">
                                             <span style="font-size:11.5px;font-weight:600">${esc(tx('Исключать из пресета поля открытого чара и Лорбука', 'Strip open character & Lorebook macros from preset'))}</span>
                                             <div class="nmf-switch ${cfg.stripActiveCharFromPreset !== false ? 'nmf-on' : ''}"></div>
@@ -1768,6 +1779,106 @@ export function renderHomeTab(sess) {
                                 ${NMF_ICONS.trash} ${esc(tx('Очистить анкету', 'Clear Questionnaire'))}
                             </button>` : '<span></span>'}
                             <button type="button" class="nmf-btn-primary" data-act="toggle-home-card" data-hcard="intake">
+                                ${esc(tx('Готово · Свернуть', 'Done · Collapse'))}
+                            </button>
+                        </div>
+                    </div>` : ''}
+                </div>
+
+                <!-- DRAWER #3: CROSS-SESSION PROMPT & TWEAK VAULT ({{nmf_vault}} / {{нмф}}) -->
+                <div class="nmf-drawer-block">
+                    <div class="nmf-drawer-head-split ${promptVaultOpen ? 'nmf-open' : ''}">
+                        <button type="button" class="nmf-drawer-trigger ${promptVaultOpen ? 'nmf-open' : ''}" data-act="toggle-home-card" data-hcard="promptVault">
+                            <span class="nmf-tile-icon nmf-tint-warm">${NMF_ICONS.vault}</span>
+                            <span class="nmf-row-copy">
+                                <strong>${esc(tx('Хранилище промптов', 'Prompt Vault'))} · <span style="font-family:var(--nmf-font-mono);font-size:12px;color:var(--nmf-accent)">{{nmf_vault}}</span></strong>
+                                <small id="nmf-pvault-summary-line">${esc(pvSummaryLine)}</small>
+                            </span>
+                        </button>
+                        <div class="nmf-pvault-head-tools">
+                            <button type="button" class="nmf-chip" style="height:24px;padding:0 7px;font-family:var(--nmf-font-mono);font-size:10.5px" data-act="copy-prompt-vault-macro" data-macro="{{nmf_vault}}" title="${esc(tx('Скопировать макрос {{nmf_vault}}', 'Copy {{nmf_vault}} macro'))}">
+                                ${NMF_ICONS.copy}
+                            </button>
+                            <button type="button" class="nmf-switch ${pvEnabled ? 'nmf-on' : ''}" style="border:none;cursor:pointer" data-act="toggle-prompt-vault-master" title="${esc(pvEnabled ? tx('Хранилище включено (нажмите, чтобы отключить макрос)', 'Prompt Vault enabled (tap to mute macro)') : tx('Хранилище отключено (нажмите, чтобы включить)', 'Prompt Vault muted (tap to enable)'))}"></button>
+                            <button type="button" class="nmf-icon-btn nmf-sq" style="width:24px;height:24px;border:none;background:transparent" data-act="toggle-home-card" data-hcard="promptVault" aria-label="${esc(tx('Раскрыть Хранилище промптов', 'Toggle Prompt Vault'))}">
+                                <span class="nmf-row-chevron ${promptVaultOpen ? 'nmf-rot' : ''}">${NMF_ICONS.chevronRight}</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    ${promptVaultOpen ? `
+                    <div class="nmf-drawer-content">
+                        <div class="nmf-pvault-macro-bar">
+                            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                                <button type="button" class="nmf-pvault-macro-code" data-act="copy-prompt-vault-macro" data-macro="{{nmf_vault}}" title="${esc(tx('Нажмите, чтобы скопировать основной макрос', 'Tap to copy main macro'))}">
+                                    ${NMF_ICONS.copy} <span>{{nmf_vault}}</span>
+                                </button>
+                                <button type="button" class="nmf-pvault-macro-code" data-act="copy-prompt-vault-macro" data-macro="{{нмф}}" title="${esc(tx('Короткий русскоязычный синоним для быстрого ввода с телефона', 'Short Cyrillic alias for fast mobile typing'))}">
+                                    ${NMF_ICONS.copy} <span>{{нмф}}</span>
+                                </button>
+                                ${helpBtn('prompt_vault_macro')}
+                            </div>
+                            <button type="button" class="nmf-btn-primary" style="min-height:30px;height:30px;padding:0 11px;font-size:11.5px" data-act="add-prompt-vault-item">
+                                ${NMF_ICONS.plus} <span>${esc(tx('Добавить промпт', 'Add Prompt'))}</span>
+                            </button>
+                        </div>
+
+                        <div style="font-size:11.5px;line-height:1.42;color:var(--nmf-text-muted)">
+                            ${esc(tx('Вставьте макрос в любое поле пожеланий, анкеты, Гачи, Блица или правил сцены — все включённые карточки ниже безопасно подставятся перед отправкой запроса (внутри также работает {{random:А, Б}}).', 'Insert the macro into any wish, questionnaire, Gacha, Blitz, or scene rule field — all enabled cards below safely expand right before generation ({{random:A, B}} also works inside).'))}
+                        </div>
+
+                        ${!pvEnabled ? `
+                        <div class="nmf-warn-box" style="font-size:11.5px">
+                            ${NMF_ICONS.warn}
+                            <span>${esc(tx('Хранилище сейчас выключено общим тумблером: макросы {{nmf_vault}} и {{нмф}} временно не отправляют текст (0 токенов).', 'Prompt Vault is currently muted: {{nmf_vault}} and {{нмф}} expand to empty text (0 tokens).'))}</span>
+                        </div>` : ''}
+
+                        ${pvItems.length === 0 ? `
+                        <div class="nmf-panel-sub" style="display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:12px">
+                            <span style="font-size:12px;color:var(--nmf-text-muted)">${esc(tx('В Хранилище пока нет записей. Создайте карточки для любимых уточнений стиля, подачи, деталей мира или рандомизаторов.', 'No saved prompts yet. Create cards for your favorite style notes, world details, or randomizers.'))}</span>
+                            <button type="button" class="nmf-btn-secondary" style="height:32px;font-size:11.5px" data-act="add-prompt-vault-item">
+                                ${NMF_ICONS.plus} <span>${esc(tx('Создать первую карточку', 'Create First Prompt Card'))}</span>
+                            </button>
+                        </div>` : `
+                        <div class="nmf-pvault-list">
+                            ${pvItems.map((item, idx) => {
+                                const itemOn = item.enabled !== false;
+                                const cleanTitle = String(item.title || '').trim() || tx(`Промпт ${idx + 1}`, `Prompt ${idx + 1}`);
+                                const personalMacro = `{{nmf_vault::${cleanTitle}}}`;
+                                return `
+                                <div class="nmf-pvault-card ${itemOn && pvEnabled ? 'nmf-pvault-active' : ''} ${!itemOn ? 'nmf-pvault-off' : ''}" data-pvault-card="${esc(item.id)}">
+                                    <div class="nmf-pvault-card-top">
+                                        <input type="text" class="nmf-input" data-pvault-title="${esc(item.id)}" value="${esc(item.title || '')}" placeholder="${esc(tx('Название (напр. Подача и атмосфера)', 'Title (e.g. Tone & Atmosphere)'))}"/>
+                                        ${renderFsExpandBtnHtml({
+                                            fsKind: 'promptVault',
+                                            fsField: item.id,
+                                            fsTitle: `${tx('Хранилище промптов', 'Prompt Vault')} · ${cleanTitle}`,
+                                            placeholder: tx('Введите текст промпта или уточнения (поддерживается {{random:вариант 1, вариант 2}})...', 'Enter prompt or tweak text ({{random:option 1, option 2}} supported)...'),
+                                        })}
+                                        <button type="button" class="nmf-switch nmf-switch-sm ${itemOn ? 'nmf-on' : ''}" style="border:none;cursor:pointer" data-act="toggle-prompt-vault-item" data-pvid="${esc(item.id)}" title="${esc(itemOn ? tx('Включён в общий {{nmf_vault}}', 'Included in {{nmf_vault}}') : tx('Отключён', 'Disabled'))}"></button>
+                                        <button type="button" class="nmf-icon-btn nmf-sq" style="width:28px;height:28px" data-act="delete-prompt-vault-item" data-pvid="${esc(item.id)}" title="${esc(tx('Удалить карточку', 'Delete prompt card'))}">
+                                            ${NMF_ICONS.trash}
+                                        </button>
+                                    </div>
+                                    <textarea class="nmf-textarea" style="min-height:66px;font-size:12px" data-pvault-text="${esc(item.id)}" placeholder="${esc(tx('Текст промпта или уточнялки... (можно использовать {{random:А, Б, В}})', 'Prompt or refinement text... (you can use {{random:A, B, C}})'))}">${esc(item.text || '')}</textarea>
+                                    <div class="nmf-pvault-card-foot">
+                                        <button type="button" class="nmf-chip" style="height:23px;font-family:var(--nmf-font-mono);font-size:10px" data-act="copy-prompt-vault-item-macro" data-pvid="${esc(item.id)}" title="${esc(tx('Скопировать точечный макрос только этой карточки', 'Copy macro for this specific card only'))}">
+                                            ${NMF_ICONS.copy} <span data-pvault-macro-preview="${esc(item.id)}">${esc(personalMacro)}</span>
+                                        </button>
+                                        <span style="font-size:10.5px;color:var(--nmf-text-muted)" data-pvault-stat="${esc(item.id)}">
+                                            ${esc(itemOn ? tx('Участвует в {{nmf_vault}}', 'Active in {{nmf_vault}}') : tx('Выключен', 'Muted'))}
+                                        </span>
+                                    </div>
+                                </div>`;
+                            }).join('')}
+                        </div>`}
+
+                        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                            ${pvItems.length > 0 ? `
+                            <button type="button" class="nmf-btn-secondary" style="height:32px;font-size:11.5px" data-act="add-prompt-vault-item">
+                                ${NMF_ICONS.plus} <span>${esc(tx('Ещё карточка', 'Add Another'))}</span>
+                            </button>` : '<span></span>'}
+                            <button type="button" class="nmf-btn-primary" data-act="toggle-home-card" data-hcard="promptVault">
                                 ${esc(tx('Готово · Свернуть', 'Done · Collapse'))}
                             </button>
                         </div>

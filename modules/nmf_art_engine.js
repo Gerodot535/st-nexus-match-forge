@@ -10,7 +10,11 @@ import {
     sanitizeUrlForLog,
     fetchWithTimeout,
     urlToDataUrl,
-} from './nmf_card_v2_io.js?v=2.0.0-beta.3-mxxqtky2';
+} from './nmf_card_v2_io.js?v=2.0.0-beta.5-my4mw2ti';
+import {
+    expandSafeForgeUtilityMacros,
+    getActivePromptVaultConfig,
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4mw2ti';
 
 // ── SILLYIMAGES & PROVIDER ADAPTER (fixes NMF-007, NMF-008, NMF-009, NMF-016) ──
 
@@ -2187,7 +2191,14 @@ async function generateViaNativeStSd({
 }
 
 export async function generateCharacterPortrait(visualPrompt, options = {}) {
-    const cleanPrompt = String(visualPrompt || '').trim();
+    const artCtx = getTavernContext();
+    const extCfgForArt = artCtx?.extensionSettings?.st_nexus_match_forge;
+    const artVaultCfg = (extCfgForArt && typeof extCfgForArt === 'object' && Array.isArray(extCfgForArt.promptVaultItems))
+        ? { enabled: extCfgForArt.promptVaultEnabled !== false, items: extCfgForArt.promptVaultItems }
+        : getActivePromptVaultConfig();
+    const expandArtText = (txt) => expandSafeForgeUtilityMacros(String(txt || ''), { vaultConfig: artVaultCfg });
+
+    const cleanPrompt = expandArtText(visualPrompt).trim();
     if (!cleanPrompt) throw new Error('Промпт изображения пуст.');
 
     const sourcePref = typeof options === 'string' ? options : (options.imageSource || 'auto');
@@ -2195,8 +2206,8 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
     const styleId = typeof options === 'object' ? (options.imageStyleId || '') : '';
     const styleWrapMode = typeof options === 'object' ? (options.styleWrapMode || 'sillyimages_tag') : 'sillyimages_tag';
     const negativePromptId = typeof options === 'object' ? (options.imageNegativeId || '') : '';
-    const customNegativePrompt = typeof options === 'object' ? (options.imageCustomNegative || '') : '';
-    const stSdCustomStyle = typeof options === 'object' ? (options.stSdCustomStyle || '') : '';
+    const customNegativePrompt = typeof options === 'object' ? expandArtText(options.imageCustomNegative || '') : '';
+    const stSdCustomStyle = typeof options === 'object' ? expandArtText(options.stSdCustomStyle || '') : '';
     const stSdPromptOrder = typeof options === 'object' && options.stSdPromptOrder === 'character_first'
         ? 'character_first'
         : 'style_first';

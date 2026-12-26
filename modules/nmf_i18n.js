@@ -623,6 +623,10 @@ export const HELP_TOPICS_EN = Object.freeze({
         title: 'Gacha Summon Questionnaire',
         body: 'Applies strictly to Gacha summons and never mixes with the Session Story Questionnaire. Leave fields blank for maximum procedural randomness from your "+" tags!',
     },
+    prompt_vault_macro: {
+        title: 'Prompt Vault & {{nmf_vault}} Macro',
+        body: 'Safe cross-session storage for your reusable prompts, style notes, and tweaks without altering internal extension prompt templates.\n\n• Put {{nmf_vault}} (or short {{нмф}}) into any questionnaire, wish, greeting rule, Gacha, Blitz, Idea, or Art Studio field — all active cards from the Vault expand automatically right before generation.\n• Want just one specific card? Tap its personal macro {{nmf_vault::Title}}.\n• {{random:option 1, option 2}}, {{pick:...}}, and {{roll:1d20}} work both inside Vault cards and across all extension fields.\n• Turn the master Vault switch off to silence the macro everywhere (0 extra tokens without erasing it from your fields).',
+    },
     music_vibe_guide: {
         title: 'Musical Vibe, Song Meaning & Pinning',
         body: 'Each uploaded audio track is analyzed by AI strictly once: AI unpacks what the song is truly singing about (its emotional story, subtext, and metaphor — without quoting verbatim lyrics) plus its vocals, rhythm, and soundscape.\n\nSaved tracks live visually in Collection -> Music with a built-in audio player. Pin a song to let its meaning and atmosphere flow across Blitz, Concept Art Lab, Image & Music Lab, and V2 Card synthesis!',
