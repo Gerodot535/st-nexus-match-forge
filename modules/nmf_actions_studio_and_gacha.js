@@ -7,14 +7,14 @@ import {
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.7-my5ov26z';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
 import {
     MAX_GACHA_COLLECTION,
     MAX_SAVED_VAULT,
@@ -63,7 +63,7 @@ import {
     resolveSelectedIntakeLorebookEntries,
     syncIntakeLorebookDefaultSelection,
     getIntakeLorebookCatalog,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -79,13 +79,14 @@ import {
     detectImageExtensions,
     ensureLiveSillyImagesBridge,
     listSillyImagesReferenceCatalog,
+    listSillyImagesReferenceFolders,
     getActiveImageModelReferenceInfo,
     resolveAutoImageSourceSummary,
     computeLosslessCropGeometry,
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -97,7 +98,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -130,17 +131,18 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
     syncLiveIntakeLorebookDom,
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.5-my4y06fy';
+    renderNmfPickedReferencesTrayHtml,
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.7-my5ov26z';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.7-my5ov26z';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
@@ -156,7 +158,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_runtime_actions.js?v=2.0.0-beta.7-my5ov26z';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
@@ -201,10 +203,49 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                 : tx('Профили, стили, пропорции модели и референсы перечитаны из SillyImages!', 'Profiles, styles, model aspect ratios, and references reloaded from SillyImages!'));
             return renderWindow();
         }
+        const syncLiveNmfPickedRefsDom = (curList, fullCat) => {
+            const win = typeof document !== 'undefined' ? document.getElementById('nmf-window') : null;
+            if (!win || typeof win.querySelectorAll !== 'function') return renderWindow();
+            win.querySelectorAll('[data-nmf-picked-stat]').forEach((el) => {
+                el.textContent = tx(`Выбрано: ${curList.length} из ${fullCat.length}`, `Selected: ${curList.length} of ${fullCat.length}`);
+            });
+            win.querySelectorAll('[data-act="toggle-pick-silly-ref"]').forEach((cardEl) => {
+                const cUid = String(cardEl.dataset?.uid || '');
+                const ord = curList.indexOf(cUid);
+                if (cardEl.classList) cardEl.classList.toggle('nmf-selected', ord >= 0);
+                const chk = typeof cardEl.querySelector === 'function' ? cardEl.querySelector('.nmf-ref-check') : null;
+                if (chk) chk.textContent = ord >= 0 ? String(ord + 1) : '';
+            });
+            const folders = listSillyImagesReferenceFolders(cfg.imageSource, { includeDisabled: true });
+            win.querySelectorAll('[data-nmf-folder-chip]').forEach((chipEl) => {
+                const fId = String(chipEl.dataset?.nmfFolderChip || '');
+                const fObj = folders.find((f) => f.id === fId);
+                if (fObj) {
+                    const pCnt = fObj.items.filter((it) => curList.includes(it.uid)).length;
+                    chipEl.textContent = `${fObj.name} (${pCnt > 0 ? `${pCnt}/` : ''}${fObj.items.length})`;
+                }
+            });
+            win.querySelectorAll('[data-nmf-picked-tray]').forEach((trayEl) => {
+                const prevTop = typeof trayEl.querySelector === 'function' ? (trayEl.querySelector('.nmf-ref-picked-list')?.scrollTop || 0) : 0;
+                trayEl.innerHTML = renderNmfPickedReferencesTrayHtml(curList, fullCat);
+                const nextList = typeof trayEl.querySelector === 'function' ? trayEl.querySelector('.nmf-ref-picked-list') : null;
+                if (nextList && prevTop > 0) nextList.scrollTop = prevTop;
+            });
+        };
+        if (act === 'toggle-nmf-ref-folder-spoiler') {
+            state.refFolderSpoilerOpen = !state.refFolderSpoilerOpen;
+            return renderWindow();
+        }
+        if (act === 'select-nmf-ref-folder') {
+            state.activeRefFolder = String(btn.dataset.folder || '__all__');
+            state.refFolderSpoilerOpen = false;
+            return renderWindow();
+        }
         if (act === 'toggle-pick-silly-ref') {
             const uid = String(btn.dataset.uid || '').trim();
             if (!uid) return;
-            const validSet = new Set(listSillyImagesReferenceCatalog(cfg.imageSource, { includeDisabled: true }).map((r) => r.uid));
+            const fullCat = listSillyImagesReferenceCatalog(cfg.imageSource, { includeDisabled: true });
+            const validSet = new Set(fullCat.map((r) => r.uid));
             const rawCur = Array.isArray(cfg.imagePickedRefUids) && cfg.imagePickedRefUids.length > 0
                 ? cfg.imagePickedRefUids
                 : (cfg.imagePickedRefUid ? [cfg.imagePickedRefUid] : []);
@@ -218,24 +259,74 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             cfg.imagePickedRefUids = cur;
             cfg.imagePickedRefUid = cur[0] || '';
             saveSettings();
-            return renderWindow();
+            return syncLiveNmfPickedRefsDom(cur, fullCat);
+        }
+        if (act === 'pick-all-folder-silly-refs') {
+            const fullCat = listSillyImagesReferenceCatalog(cfg.imageSource, { includeDisabled: true });
+            const folders = listSillyImagesReferenceFolders(cfg.imageSource, { includeDisabled: true });
+            const fObj = folders.find((f) => f.id === state.activeRefFolder);
+            if (!fObj) return;
+            const validSet = new Set(fullCat.map((r) => r.uid));
+            const rawCur = Array.isArray(cfg.imagePickedRefUids) ? cfg.imagePickedRefUids : [];
+            const cur = [...new Set(rawCur.map((u) => String(u || '').trim()).filter((u) => u && validSet.has(u)))];
+            for (const it of fObj.items) {
+                if (!cur.includes(it.uid)) cur.push(it.uid);
+            }
+            cfg.imagePickedRefUids = cur;
+            cfg.imagePickedRefUid = cur[0] || '';
+            saveSettings();
+            return syncLiveNmfPickedRefsDom(cur, fullCat);
+        }
+        if (act === 'remove-picked-silly-ref') {
+            const uid = String(btn.dataset.uid || '').trim();
+            const fullCat = listSillyImagesReferenceCatalog(cfg.imageSource, { includeDisabled: true });
+            const validSet = new Set(fullCat.map((r) => r.uid));
+            const cur = (Array.isArray(cfg.imagePickedRefUids) ? cfg.imagePickedRefUids : [])
+                .map((u) => String(u || '').trim())
+                .filter((u) => u && u !== uid && validSet.has(u));
+            cfg.imagePickedRefUids = cur;
+            cfg.imagePickedRefUid = cur[0] || '';
+            saveSettings();
+            return syncLiveNmfPickedRefsDom(cur, fullCat);
+        }
+        if (act === 'move-picked-silly-ref') {
+            const uid = String(btn.dataset.uid || '').trim();
+            const dir = Number(btn.dataset.dir) || 0;
+            const fullCat = listSillyImagesReferenceCatalog(cfg.imageSource, { includeDisabled: true });
+            const validSet = new Set(fullCat.map((r) => r.uid));
+            const cur = [...new Set((Array.isArray(cfg.imagePickedRefUids) ? cfg.imagePickedRefUids : [])
+                .map((u) => String(u || '').trim())
+                .filter((u) => u && validSet.has(u)))];
+            const idx = cur.indexOf(uid);
+            const nextIdx = idx + dir;
+            if (idx >= 0 && nextIdx >= 0 && nextIdx < cur.length) {
+                const tmp = cur[idx];
+                cur[idx] = cur[nextIdx];
+                cur[nextIdx] = tmp;
+                cfg.imagePickedRefUids = cur;
+                cfg.imagePickedRefUid = cur[0] || '';
+                saveSettings();
+                return syncLiveNmfPickedRefsDom(cur, fullCat);
+            }
+            return;
         }
         if (act === 'pick-all-always-refs') {
-            const cat = listSillyImagesReferenceCatalog(cfg.imageSource);
-            const alwaysUids = cat
+            const fullCat = listSillyImagesReferenceCatalog(cfg.imageSource, { includeDisabled: true });
+            const alwaysUids = fullCat
                 .filter((r) => r.kind === 'lorebook' && r.bookEnabled && r.matchMode === 'always')
                 .map((r) => r.uid);
             cfg.imagePickedRefUids = alwaysUids;
             cfg.imagePickedRefUid = alwaysUids[0] || '';
             saveSettings();
             notifySuccessToast(tx(`Выбрано постоянных референсов: ${alwaysUids.length}`, `Selected ${alwaysUids.length} "Always" references`));
-            return renderWindow();
+            return syncLiveNmfPickedRefsDom(alwaysUids, fullCat);
         }
         if (act === 'clear-picked-silly-refs') {
+            const fullCat = listSillyImagesReferenceCatalog(cfg.imageSource, { includeDisabled: true });
             cfg.imagePickedRefUids = [];
             cfg.imagePickedRefUid = '';
             saveSettings();
-            return renderWindow();
+            return syncLiveNmfPickedRefsDom([], fullCat);
         }
         if (act === 'copy-req-log') {
             const diag = state.reqInspectorTab === 'llm' ? lastRequestDiagnostics.llm : lastRequestDiagnostics.art;

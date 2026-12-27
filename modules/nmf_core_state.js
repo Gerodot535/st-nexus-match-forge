@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.7-my5ov26z';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.7-my5ov26z';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -37,13 +37,13 @@ import {
     getIntakeLorebookCatalog,
     syncIntakeLorebookDefaultSelection,
     clearIntakeLorebookCatalogCache,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     fetchTavernLorebookCatalog,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -56,7 +56,7 @@ import {
     importServerMediaUrlMap,
     setOnServerMediaMapChanged,
     syncLocalMediaCacheToServer,
-} from './nmf_media_vault.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 export const NMF_EXTERNAL_VAULT_FILENAME = 'nexus_match_forge_vault_v1.json';
@@ -150,6 +150,8 @@ export const state = {
     sessionsDrawerOpen: false,
     themeDrawerOpen: false,
     settingsDrawerOpen: false,
+    refFolderSpoilerOpen: false,
+    activeRefFolder: '__all__',
     openTagSpoilers: {},
     intakeCoreSpoilerOpen: false,
     intakePrefsSpoilerOpen: false,

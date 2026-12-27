@@ -1,7 +1,7 @@
 // 8 Character, World & RPG Card Formats synthesized from ST / Chub / JanitorAI / GM-Authoring guides
 // Note (NMF-017): World Sandbox and RPG GM Engine are structured content templates packaged inside standard Character Card V2 (chara_card_v2).
-import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=2.0.0-beta.5-my4y06fy';
-import { normalizeUserTagLibrary, splitCommaFieldItems } from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4y06fy';
+import { isEn, tx, detectDefaultUiLang, normalizeUiLang } from './nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
+import { normalizeUserTagLibrary, splitCommaFieldItems } from './nmf_tags_and_presets.js?v=2.0.0-beta.7-my5ov26z';
 
 export const SETTINGS_SCHEMA_VERSION = 9;
 export const VALID_REASONING_EFFORTS = Object.freeze(['auto', 'min', 'low', 'medium', 'high', 'max']);

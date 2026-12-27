@@ -3,7 +3,7 @@ import {
     getCardBackupById,
     base64ToBytes,
     isValidNonEmptyPngBytes,
-} from './nmf_media_vault.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
 
 // CRC32 table for valid PNG tEXt ('chara') chunk embedding & verification
 const CRC_TABLE = (() => {
@@ -2213,7 +2213,7 @@ export async function fetchTavernLorebookCatalog(bookName, { signal = null } = {
 }
 
 // Network helper with unified per-request timeout & combined AbortSignal (fixes NMF-016)
-export const DEFAULT_IMAGE_REQUEST_TIMEOUT_MS = 120_000;
+export const DEFAULT_IMAGE_REQUEST_TIMEOUT_MS = 480_000;
 export const MAX_IMAGE_DOWNLOAD_BYTES = 60 * 1024 * 1024; // 60 MB guard for uncompressed 4K PNGs
 
 export function computeLosslessCropGeometry(imgW, imgH, { aspectRatio = '1:1', zoom = 1, panX = 50, panY = 10 } = {}) {

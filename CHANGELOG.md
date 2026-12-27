@@ -2,10 +2,17 @@
 
 All notable changes to **NexusMatch Forge** are documented in this file.
 
-## [2.0.0-beta.6] - Universal Support for All SillyImages Forks (`sillywardrobe3-0` / `Nya-Imagen` / `slayimages`, 2026-12-27)
+## [2.0.0-beta.7] - Future-Proof GPT Image / OpenAI Proxy Formats, Anti-Stall Proxy Fallback & Clean Style-Priority Rendering (2026-12-27)
 
 ### Fixed & Improved
-- **Universal Live Discovery Across All `inline_image_gen` Forks (`nmf_art_engine.js`):** Fixed false disabled status and empty reference libraries when `third-party/sillyimages` is disabled in SillyTavern while a compatible fork (`third-party/sillywardrobe3-0`, `Nya-Imagen`, `slayimages`, etc.) is active. Added live DOM script discovery, `src/providers/caps.js` capability resolution, `VoidProvider` (`void` / `rout.my`) support, `options.providerSettings` isolation, exact per-provider `references` payload formatting for split-provider forks, and read-only catalog support for `NPC`, `Avatar Library`, and `Wardrobe v4` collections.
+- **Future-Proof `GPT Image / OpenAI` Formats & Adaptive Proxy Size Fallback (`nmf_art_engine.js`, `nmf_card_v2_io.js`):** Blocked speculative fork `gpt-image-2` tables from injecting unverified `1152x2048` / `2048x1152` sizes on `gpt-image-2.6-*` proxy models, routed `apiType: 'openai'` through NexusMatch's own adaptive pipeline (`480s` render timeout + automatic `1024x1536 <-> 1024x1792` / `1536x1024 <-> 1792x1024` retry fallback when a proxy expects DALL-E vs GPT dimensions), and added dynamic `#iig_size` DOM discovery so any future new `WxH` formats added to `SillyImages` or user profiles are picked up automatically without code changes. All native formats for `xAI Grok` (13 ratios), `Gemini / Nano-Banana` (10–14 ratios & `1K–8K`), `NovelAI`, and `VoidAI` remain 100% intact.
+- **Clean Artistic Stylization & Style Priority (`nmf_art_engine.js`):** Removed hardcoded `Character reference descriptions:` and duplicate `IMAGE_1` / `Reference 1` text labels from outgoing image prompts (while faithfully respecting the user's own `Reference Instruction` toggle inside `SillyImages`) and elevated `[STYLE: ...]` with a primary artistic style mandate so reference images adapt naturally into the selected visual style.
+
+## [2.0.0-beta.6] - Universal Support for All SillyImages Forks (`sillywardrobe3-0` / `Nya-Imagen` / `slayimages`), Reference Folder Spoiler & Zero-Jump Ordered Tray (2026-12-27)
+
+### Fixed & Improved
+- **Collapsible Reference Folder Picker, Ordered Selected Tray & Zero-Jump Selection (`nmf_view_home_and_art.js`, `nmf_actions_studio_and_gacha.js`, `nmf_entry.js`):** Added a clean collapsible Folder spoiler (`All Folders`, per-Lorebook folders, `Character Library`, `User Personas`, `Wardrobe`, `NPC`, `Avatars`), multi-folder selection, an ordered selected-references tray underneath with up/down reordering and 1-tap removal, and in-place DOM updates (`syncLiveNmfPickedRefsDom` + `overflow-anchor: none`) so tapping references never jumps viewport scroll.
+- **Universal Live Discovery Across All `inline_image_gen` Forks (`nmf_art_engine.js`):** Fixed false disabled status and empty reference libraries when `third-party/sillyimages` is disabled in SillyTavern while a compatible fork (`third-party/sillywardrobe3-0`, `Nya-Imagen`, `slayimages`, etc.) is active. Added live DOM script discovery, `src/providers/caps.js` capability resolution, `VoidProvider` (`void` / `rout.my`) support, `options.providerSettings` isolation, exact per-provider `references` payload formatting for split-provider forks, and read-only catalog support for `NPC`, `Avatar Library`, and `silly_wardrobe` collections.
 
 ## [2.0.0-beta.5] - Cross-Session Prompt Vault (`{{nmf_vault}}` / `{{нмф}}`), Safe `{{random}}` / `{{pick}}` / `{{roll}}` Expansion & Zero-Jump Mobile Gacha Input (`78/78` Audit Suite, 2026-12-26)
 

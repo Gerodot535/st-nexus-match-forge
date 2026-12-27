@@ -3339,7 +3339,65 @@ details.nmf-spoiler[open] > summary {
     gap: 6px;
     max-height: 256px;
     overflow-y: auto;
+    overflow-anchor: none;
     padding-right: 2px;
+}
+.nmf-ref-folder-drawer {
+    border: 1px solid var(--nmf-border);
+    border-radius: var(--nmf-radius);
+    background: var(--nmf-bg);
+    overflow: hidden;
+}
+.nmf-ref-folder-trig {
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    background: transparent;
+    color: var(--nmf-text);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 700;
+    touch-action: manipulation;
+}
+.nmf-ref-folder-body {
+    border-top: 1px solid var(--nmf-border);
+    padding: 7px 8px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    background: var(--nmf-bg-card);
+}
+.nmf-ref-picked-tray {
+    border: 1px solid var(--nmf-border);
+    border-radius: var(--nmf-radius);
+    background: var(--nmf-bg);
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.nmf-ref-picked-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 170px;
+    overflow-y: auto;
+    overflow-anchor: none;
+}
+.nmf-ref-picked-row {
+    display: grid;
+    grid-template-columns: 20px 30px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 7px;
+    border-radius: var(--nmf-radius);
+    border: 1px solid var(--nmf-border);
+    background: var(--nmf-bg-card);
 }
 .nmf-ref-card {
     width: 100%;

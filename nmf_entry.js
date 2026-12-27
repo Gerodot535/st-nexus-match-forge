@@ -1,13 +1,13 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './modules/nmf_themes_and_icons.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_themes_and_icons.js?v=2.0.0-beta.7-my5ov26z';
 import {
     isEn,
     tx,
     getThemeDisplay,
     applyEnglishDomTranslation,
-} from './modules/nmf_i18n.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
 import {
     ensureLiveSillyImagesBridge,
     getSupportedAspectRatiosForImageConfig,
@@ -16,11 +16,11 @@ import {
     getTavernContext,
     lastGenerationReasoning,
     onLiveSillyImagesBridgeReady,
-} from './modules/nmf_card_io_and_art.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
 import {
     hydrateSessionsMedia,
     waitForActiveMediaMigration,
-} from './modules/nmf_media_vault.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
 import {
     state,
     esc,
@@ -41,7 +41,7 @@ import {
     openForgeDialog,
     closeForgeDialog,
     ensureExternalForgeVaultReady,
-} from './modules/nmf_core_state.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
 import {
     renderArtStudioTab,
     renderSessionsSheetModal,
@@ -53,7 +53,7 @@ import {
     renderRequestInspectorModal,
     renderLoadingOverlay,
     renderBackgroundBusyStrip,
-} from './modules/nmf_view_home_and_art.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_view_home_and_art.js?v=2.0.0-beta.7-my5ov26z';
 import {
     renderGachaPrefsSheetModal,
     renderCandidateDossierModal,
@@ -65,7 +65,7 @@ import {
     renderSwipeRejectModal,
     renderGachaBanModal,
     renderAltarTwoStageArtModal,
-} from './modules/nmf_view_swipes_and_gacha.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_view_swipes_and_gacha.js?v=2.0.0-beta.7-my5ov26z';
 import {
     attachCropperDragGestures,
     renderArtCropperModal,
@@ -83,17 +83,17 @@ import {
     renderPhotoLabTab,
     renderConceptLabTab,
     renderMusicLabTab,
-} from './modules/nmf_view_editor_and_collection.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_view_editor_and_collection.js?v=2.0.0-beta.7-my5ov26z';
 import {
     ensureLiveGachaCooldownTicker,
     maybeAutoTriggerCurrentCardArt,
     attachSwipeCardGestures,
     finalizeSwipeRejectModal,
     cancelPreBuildCardModal,
-} from './modules/nmf_runtime_actions.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_runtime_actions.js?v=2.0.0-beta.7-my5ov26z';
 import {
     bindWindowDelegation,
-} from './modules/nmf_window_inputs.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_window_inputs.js?v=2.0.0-beta.7-my5ov26z';
 
 export {
     REVEAL_ASSET_URLS,
@@ -106,11 +106,11 @@ export {
     closeForgeDialog,
     buildProceduralCoverDataUrl,
     renderWindow,
-} from './modules/nmf_core_state.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
 export {
     requestCancelBusyTask,
     withBusy,
-} from './modules/nmf_runtime_actions.js?v=2.0.0-beta.5-my4y06fy';
+} from './modules/nmf_runtime_actions.js?v=2.0.0-beta.7-my5ov26z';
 
 function ensureDialogMounted() {
     ensureStylesMounted();
@@ -248,6 +248,12 @@ function renderWindowImpl() {
     const prevSheetScrollTop = prevSheetBody ? prevSheetBody.scrollTop : 0;
     const prevLoreListsScroll = typeof win.querySelectorAll === 'function'
         ? [...win.querySelectorAll('.nmf-intake-lore-list')].map((el) => el.scrollTop || 0)
+        : [];
+    const prevRefGridsScroll = typeof win.querySelectorAll === 'function'
+        ? [...win.querySelectorAll('.nmf-ref-gallery-grid')].map((el) => el.scrollTop || 0)
+        : [];
+    const prevRefTrayScroll = typeof win.querySelectorAll === 'function'
+        ? [...win.querySelectorAll('.nmf-ref-picked-list')].map((el) => el.scrollTop || 0)
         : [];
     const getSpoilerSignature = (detEl, fallbackIdx) => {
         if (detEl?.dataset?.spoilerKey) {
@@ -563,6 +569,18 @@ function renderWindowImpl() {
         const nextLoreLists = [...win.querySelectorAll('.nmf-intake-lore-list')];
         nextLoreLists.forEach((el, idx) => {
             if (prevLoreListsScroll[idx] > 0) el.scrollTop = prevLoreListsScroll[idx];
+        });
+    }
+    if (prevRefGridsScroll.length > 0 && typeof win.querySelectorAll === 'function') {
+        const nextRefGrids = [...win.querySelectorAll('.nmf-ref-gallery-grid')];
+        nextRefGrids.forEach((el, idx) => {
+            if (prevRefGridsScroll[idx] > 0) el.scrollTop = prevRefGridsScroll[idx];
+        });
+    }
+    if (prevRefTrayScroll.length > 0 && typeof win.querySelectorAll === 'function') {
+        const nextRefTrays = [...win.querySelectorAll('.nmf-ref-picked-list')];
+        nextRefTrays.forEach((el, idx) => {
+            if (prevRefTrayScroll[idx] > 0) el.scrollTop = prevRefTrayScroll[idx];
         });
     }
 

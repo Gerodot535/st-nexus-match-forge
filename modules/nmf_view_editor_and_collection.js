@@ -1,12 +1,12 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.7-my5ov26z';
 import {
     getUiLang,
     isEn,
     tx,
     localizeOptionLabel,
-} from './nmf_i18n.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
 import {
     CARD_SLOT_DEFS,
     CARD_FORMAT_HUMAN_GUIDES,
@@ -28,19 +28,19 @@ import {
     resolveBlitzEffectiveSourceMode,
     resolveBlitzSeedCandidate,
     CARD_REFINEMENT_SCOPES,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
 import {
     getSupportedAspectRatiosForImageConfig,
     parseAspectRatioNumber,
     detectPocketCodex,
     detectImageExtensions,
     computeLosslessCropGeometry,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
 import {
     resolveEntityAvatarUrl,
     resolveOriginalEntityMediaUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
 import {
     renderTemplateManagerWidgetHtml,
     renderPhotoLabTabHtml,
@@ -49,7 +49,7 @@ import {
     renderMusicVaultCollectionHtml,
     renderConceptCollectionViewHtml,
     renderPhotoCollectionViewHtml,
-} from './nmf_labs_and_templates.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_labs_and_templates.js?v=2.0.0-beta.7-my5ov26z';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -78,10 +78,10 @@ import {
     renderWindow,
     renderFsExpandBtnHtml,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
 import {
     isSessionStoryQuestionnaireFilled,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.7-my5ov26z';
 
 export async function openArtCropperForTarget(sess, targetKind, pool = '', idx = 0) {
     const cfg = getSettings();

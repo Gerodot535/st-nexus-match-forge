@@ -1,13 +1,13 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.7-my5ov26z';
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
     PRESET_SESSION_TEMPLATES,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.7-my5ov26z';
 import {
     getUiLang,
     isEn,
@@ -18,7 +18,7 @@ import {
     localizeGenreTag,
     localizeOptionLabel,
     HELP_TOPICS_EN,
-} from './nmf_i18n.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
 import {
     STORY_DYNAMIC_OPTIONS,
     getEffectiveGreetingStylePrompt,
@@ -53,7 +53,7 @@ import {
     resolveCardFormat,
     getDefaultAntiSlopPreset,
     resolveSelectedIntakeLorebookEntries,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
 import {
     getSupportedAspectRatiosForImageConfig,
     getRandomAspectPoolForSupported,
@@ -62,18 +62,19 @@ import {
     detectNativeStSd,
     listImageExtensionBuckets,
     listSillyImagesReferenceCatalog,
+    listSillyImagesReferenceFolders,
     getActiveImageModelReferenceInfo,
     resolveAutoImageSourceSummary,
     getTavernContext,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
 import {
     renderTemplateManagerWidgetHtml,
-} from './nmf_labs_and_templates.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_labs_and_templates.js?v=2.0.0-beta.7-my5ov26z';
 import {
     state,
     esc,
@@ -89,7 +90,7 @@ import {
     renderStudioRoomBar,
     HELP_TOPICS,
     helpBtn,
-} from './nmf_core_state.js?v=2.0.0-beta.5-my4y06fy';
+} from './nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
 
 export function humanizeImageSourceLabel(autoSummary) {
     if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');
@@ -176,6 +177,43 @@ export function renderArtSyncTogglesBlock(sess, cfg, { context = 'studio' } = {}
     </div>`;
 }
 
+export function renderNmfPickedReferencesTrayHtml(pickedRefUids, fullCatalog) {
+    const cleanUids = Array.isArray(pickedRefUids) ? pickedRefUids : [];
+    const byUid = new Map((Array.isArray(fullCatalog) ? fullCatalog : []).map((r) => [r.uid, r]));
+    const resolved = cleanUids.map((u) => byUid.get(u)).filter(Boolean);
+    if (resolved.length === 0) {
+        return `<div style="font-size:11.2px;color:var(--nmf-text-muted);padding:2px 0">${esc(tx('Пока не выбран ни один референс.', 'No references selected yet.'))}</div>`;
+    }
+    const upSvg = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="square"><polyline points="18,15 12,9 6,15"/></svg>`;
+    return `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+            <span style="font-size:11.5px;font-weight:700;color:var(--nmf-accent)">${esc(tx(`Позиции выбранных референсов (${resolved.length}):`, `Selected Reference Positions (${resolved.length}):`))}</span>
+            <button type="button" class="nmf-chip" data-act="clear-picked-silly-refs">${esc(tx('Очистить всё', 'Clear All'))}</button>
+        </div>
+        <div class="nmf-ref-picked-list">
+            ${resolved.map((r, idx) => {
+                const thumb = safeRefThumbSrc(r.imagePath);
+                return `
+                <div class="nmf-ref-picked-row">
+                    <span class="nmf-ref-check" style="width:20px;height:20px;font-size:10.5px">${idx + 1}</span>
+                    <div class="nmf-ref-thumb" style="width:30px;height:30px">
+                        ${thumb ? `<img src="${esc(thumb)}" alt="Ref"/>` : NMF_ICONS.refFrame}
+                    </div>
+                    <div style="min-width:0">
+                        <div style="font-size:11.5px;font-weight:700;color:var(--nmf-text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.name)}</div>
+                        <div style="font-size:10px;color:var(--nmf-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.bookName || 'SillyImages')}</div>
+                    </div>
+                    <div style="display:inline-flex;gap:3px;align-items:center">
+                        <button type="button" class="nmf-chip" style="height:24px;padding:0 6px;${idx === 0 ? 'opacity:0.35' : ''}" data-act="move-picked-silly-ref" data-uid="${esc(r.uid)}" data-dir="-1" ${idx === 0 ? 'disabled' : ''}>${upSvg}</button>
+                        <button type="button" class="nmf-chip" style="height:24px;padding:0 6px;${idx === resolved.length - 1 ? 'opacity:0.35' : ''}" data-act="move-picked-silly-ref" data-uid="${esc(r.uid)}" data-dir="1" ${idx === resolved.length - 1 ? 'disabled' : ''}>${NMF_ICONS.chevronDown}</button>
+                        <button type="button" class="nmf-chip" style="height:24px;padding:0 6px" data-act="remove-picked-silly-ref" data-uid="${esc(r.uid)}">${NMF_ICONS.close}</button>
+                    </div>
+                </div>`;
+            }).join('')}
+        </div>
+    `;
+}
+
 export function renderOptionalArtSettingsBody(sess, cfg) {
     const buckets = listImageExtensionBuckets();
     const stSd = detectNativeStSd();
@@ -193,6 +231,19 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
     const refCatalog = (!isUsingStSd && activeBucket && activeBucket.enabled)
         ? listSillyImagesReferenceCatalog(cfg.imageSource, { includeDisabled: true })
         : [];
+    const refFolders = (!isUsingStSd && activeBucket && activeBucket.enabled)
+        ? listSillyImagesReferenceFolders(cfg.imageSource, { includeDisabled: true })
+        : [];
+    if (state.activeRefFolder !== '__all__' && !refFolders.some((f) => f.id === state.activeRefFolder)) {
+        state.activeRefFolder = '__all__';
+    }
+    const activeFolderObj = state.activeRefFolder !== '__all__'
+        ? (refFolders.find((f) => f.id === state.activeRefFolder) || null)
+        : null;
+    const visibleRefCatalog = activeFolderObj ? activeFolderObj.items : refCatalog;
+    const activeFolderTitle = activeFolderObj
+        ? `${activeFolderObj.name} (${activeFolderObj.items.length})`
+        : tx(`Все папки (${refCatalog.length})`, `All Folders (${refCatalog.length})`);
     const validCatalogUidSet = new Set(refCatalog.map((r) => r.uid));
     const rawPickedUids = Array.isArray(cfg.imagePickedRefUids) && cfg.imagePickedRefUids.length > 0
         ? cfg.imagePickedRefUids
@@ -388,21 +439,53 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
 
             ${cfg.imageRefMode === 'pick_sillyimages' ? `
             <div class="nmf-panel-sub" style="display:flex;flex-direction:column;gap:7px">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
-                    <span style="font-size:12px;font-weight:700;color:var(--nmf-accent)">
-                        ${esc(tx(`Выбрано: ${pickedRefUids.length} из ${refCatalog.length}`, `Selected: ${pickedRefUids.length} of ${refCatalog.length}`))}
-                    </span>
-                    <div style="display:inline-flex;gap:4px;flex-wrap:wrap">
-                        ${activeAlwaysRefs.length > 0 ? `<button type="button" class="nmf-chip" data-act="pick-all-always-refs">${esc(tx(`Взять «Всегда» (${activeAlwaysRefs.length})`, `Use "Always" (${activeAlwaysRefs.length})`))}</button>` : ''}
-                        ${pickedRefUids.length > 0 ? `<button type="button" class="nmf-chip" data-act="clear-picked-silly-refs">${esc(tx('Сбросить', 'Clear'))}</button>` : ''}
-                    </div>
-                </div>
                 ${refCatalog.length === 0 ? `
                 <div style="font-size:11.5px;color:var(--nmf-text-muted);padding:8px;text-align:center">
                     ${esc(tx('В SillyImages пока нет сохранённых референсов.', 'No saved references found in SillyImages yet.'))}
                 </div>` : `
+                <div class="nmf-ref-folder-drawer">
+                    <button type="button" class="nmf-ref-folder-trig" data-act="toggle-nmf-ref-folder-spoiler">
+                        <span style="display:inline-flex;align-items:center;gap:6px;min-width:0">
+                            ${NMF_ICONS.layers}
+                            <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(tx('Папка:', 'Folder:'))} <strong style="color:var(--nmf-accent)">${esc(activeFolderTitle)}</strong></span>
+                        </span>
+                        <span style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0;color:var(--nmf-text-muted);font-size:11px">
+                            <span>${esc(tx(`Папок: ${refFolders.length}`, `Folders: ${refFolders.length}`))}</span>
+                            ${NMF_ICONS.chevronDown}
+                        </span>
+                    </button>
+                    ${state.refFolderSpoilerOpen ? `
+                    <div class="nmf-ref-folder-body">
+                        <button type="button" class="nmf-chip ${state.activeRefFolder === '__all__' ? 'nmf-on' : ''}" data-act="select-nmf-ref-folder" data-folder="__all__">
+                            ${esc(tx(`Все папки (${refCatalog.length})`, `All Folders (${refCatalog.length})`))}
+                        </button>
+                        ${refFolders.map((f) => {
+                            const pCnt = f.items.filter((it) => pickedRefUids.includes(it.uid)).length;
+                            return `
+                            <button type="button" class="nmf-chip ${state.activeRefFolder === f.id ? 'nmf-on' : ''}" data-act="select-nmf-ref-folder" data-folder="${esc(f.id)}" data-nmf-folder-chip="${esc(f.id)}">
+                                ${esc(`${f.name} (${pCnt > 0 ? `${pCnt}/` : ''}${f.items.length})`)}
+                            </button>`;
+                        }).join('')}
+                    </div>` : ''}
+                </div>
+
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap">
+                    <span style="font-size:12px;font-weight:700;color:var(--nmf-accent)" data-nmf-picked-stat>
+                        ${esc(tx(`Выбрано: ${pickedRefUids.length} из ${refCatalog.length}`, `Selected: ${pickedRefUids.length} of ${refCatalog.length}`))}
+                    </span>
+                    <div style="display:inline-flex;gap:4px;flex-wrap:wrap">
+                        ${activeFolderObj ? `<button type="button" class="nmf-chip" data-act="pick-all-folder-silly-refs">${esc(tx('Выбрать папку', 'Select Folder'))}</button>` : ''}
+                        ${activeAlwaysRefs.length > 0 ? `<button type="button" class="nmf-chip" data-act="pick-all-always-refs">${esc(tx(`Взять «Всегда» (${activeAlwaysRefs.length})`, `Use "Always" (${activeAlwaysRefs.length})`))}</button>` : ''}
+                        ${pickedRefUids.length > 0 ? `<button type="button" class="nmf-chip" data-act="clear-picked-silly-refs">${esc(tx('Сбросить', 'Clear'))}</button>` : ''}
+                    </div>
+                </div>
+
+                ${visibleRefCatalog.length === 0 ? `
+                <div style="font-size:11.5px;color:var(--nmf-text-muted);padding:6px 2px">
+                    ${esc(tx('В этой папке пока нет референсов.', 'No references in this folder yet.'))}
+                </div>` : `
                 <div class="nmf-ref-gallery-grid">
-                    ${refCatalog.map((r) => {
+                    ${visibleRefCatalog.map((r) => {
                         const isSel = pickedRefUids.includes(r.uid);
                         const selOrder = isSel ? pickedRefUids.indexOf(r.uid) + 1 : 0;
                         const thumb = safeRefThumbSrc(r.imagePath);
@@ -420,6 +503,11 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
                         </button>`;
                     }).join('')}
                 </div>`}
+
+                <div class="nmf-ref-picked-tray" data-nmf-picked-tray>
+                    ${renderNmfPickedReferencesTrayHtml(pickedRefUids, refCatalog)}
+                </div>
+                `}
             </div>` : ''}
 
             ${cfg.imageRefMode === 'custom_photo' ? `
