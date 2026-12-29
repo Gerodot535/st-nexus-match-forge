@@ -3,7 +3,7 @@ import {
     getCardBackupById,
     base64ToBytes,
     isValidNonEmptyPngBytes,
-} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
 
 // CRC32 table for valid PNG tEXt ('chara') chunk embedding & verification
 const CRC_TABLE = (() => {
@@ -826,7 +826,16 @@ export function coerceAspectToSupported(rawAspect = 'native', supportedIds = [])
     if (!Array.isArray(supportedIds) || supportedIds.length === 0 || supportedIds.includes(clean)) {
         return clean;
     }
-    const num = parseAspectRatioNumber(clean);
+    const nativeSizes = supportedIds.filter((id) => /^\d+x\d+$/.test(id));
+    const requestedSize = clean.match(/^(\d+)x(\d+)$/);
+    const num = requestedSize ? Number(requestedSize[1]) / Number(requestedSize[2]) : parseAspectRatioNumber(clean);
+    if (nativeSizes.length && num !== null) {
+        return nativeSizes.reduce((best, size) => {
+            const [w, h] = size.split('x').map(Number);
+            const [bw, bh] = best.split('x').map(Number);
+            return Math.abs(w / h - num) < Math.abs(bw / bh - num) ? size : best;
+        });
+    }
     if (num !== null && num < 0.96) {
         for (const p of ['2:3', '3:4', '9:16', '4:5', '1:2', '9:19.5', '9:20']) {
             if (supportedIds.includes(p)) return p;
@@ -846,6 +855,7 @@ export function sanitizeAspectForProvider(rawAspect = 'native', apiType = '') {
     if (!clean || clean === 'native' || clean === 'sillyimages_default' || clean === 'auto') {
         return 'native';
     }
+    if (/^\d+x\d+$/i.test(clean) && ['openai', 'electronhub'].includes(String(apiType).toLowerCase())) return clean.toLowerCase();
     const allowedAll = new Set(EXTENDED_PROVIDER_ASPECT_OPTIONS.map((o) => o.id));
     if (!allowedAll.has(clean)) return 'native';
 

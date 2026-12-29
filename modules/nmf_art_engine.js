@@ -10,11 +10,11 @@ import {
     sanitizeUrlForLog,
     fetchWithTimeout,
     urlToDataUrl,
-} from './nmf_card_v2_io.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_card_v2_io.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     expandSafeForgeUtilityMacros,
     getActivePromptVaultConfig,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
 
 // ── SILLYIMAGES & PROVIDER ADAPTER (fixes NMF-007, NMF-008, NMF-009, NMF-016) ──
 
@@ -283,10 +283,6 @@ function discoverLiveSillyImagesBasePaths() {
     return [...bases];
 }
 
-export function getLiveSillyImagesBridge() {
-    return liveSillyImagesBridge;
-}
-
 export function onLiveSillyImagesBridgeReady(listener) {
     if (typeof listener !== 'function') return () => {};
     liveSillyImagesReadyListeners.add(listener);
@@ -339,6 +335,8 @@ export async function ensureLiveSillyImagesBridge({ forceReload = false } = {}) 
                     getOpenAIModelMaxReferences: capsMod?.getOpenAIModelMaxReferences,
                     aspectRatioToSize: capsMod?.aspectRatioToSize,
                     normalizeQualityForModel: capsMod?.normalizeQualityForModel,
+                    setLastRequestSnapshot: typeof settingsMod?.setLastRequestSnapshot === 'function' ? settingsMod.setLastRequestSnapshot : null,
+                    iigLog: typeof settingsMod?.iigLog === 'function' ? settingsMod.iigLog : null,
                     MAX_ADDITIONAL_REFERENCES: Number(settingsMod?.MAX_ADDITIONAL_REFERENCES) || 256,
                     MAX_GENERATION_REFERENCE_IMAGES: Number(settingsMod?.MAX_GENERATION_REFERENCE_IMAGES) || 5,
                 };
@@ -542,19 +540,95 @@ function deriveAspectLabelFromSize(rawSz) {
     return w < h ? '2:3' : '3:2';
 }
 
+const LEGACY_DALLE_ONLY_SIZES = new Set(['256x256', '512x512', '1024x1792', '1792x1024']);
+const SPECULATIVE_FORK_OPENAI_SIZES = new Set(['1152x2048', '2048x1152', '1152x1536', '1536x1152']);
+
 function collectLiveSillyImagesOpenAiSizes() {
     const found = new Set();
     try {
         if (typeof document !== 'undefined') {
             for (const opt of document.querySelectorAll('#iig_size option')) {
                 const v = String(opt?.value || '').trim().toLowerCase();
-                if (/^\d+x\d+$/.test(v) && !['512x512', '256x256', '1024x1792', '1792x1024'].includes(v)) {
+                if (/^\d+x\d+$/.test(v) && !LEGACY_DALLE_ONLY_SIZES.has(v) && !SPECULATIVE_FORK_OPENAI_SIZES.has(v)) {
                     found.add(v);
                 }
             }
         }
     } catch {}
     return found;
+}
+
+function getNativeOpenAiSizes(imgCfg = {}) {
+    const sizes = [...Object.values(GPT_IMAGE_SIZE_MAP)];
+    for (const uiSz of collectLiveSillyImagesOpenAiSizes()) {
+        if (!sizes.includes(uiSz)) sizes.push(uiSz);
+    }
+    const configured = String(imgCfg.size || '').trim().toLowerCase();
+    if (
+        /^\d+x\d+$/.test(configured)
+        && !LEGACY_DALLE_ONLY_SIZES.has(configured)
+        && !SPECULATIVE_FORK_OPENAI_SIZES.has(configured)
+        && !sizes.includes(configured)
+    ) {
+        sizes.push(configured);
+    }
+    return sizes;
+}
+
+function buildOpenAiSizeFallbackChain(primarySize) {
+    const sz = String(primarySize || '').trim().toLowerCase();
+    const chain = [];
+    const pushUnique = (v) => {
+        if (v && v !== sz && !chain.includes(v)) chain.push(v);
+    };
+    if (sz === '1024x1792' || sz === '1152x2048' || sz === '1152x1536') {
+        pushUnique('1024x1536');
+    } else if (sz === '1792x1024' || sz === '2048x1152' || sz === '1536x1152') {
+        pushUnique('1536x1024');
+    } else if (sz === '512x512' || sz === '256x256') {
+        pushUnique('1024x1024');
+    } else if (/^\d+x\d+$/.test(sz) && !Object.values(GPT_IMAGE_SIZE_MAP).includes(sz)) {
+        const [w, h] = sz.split('x').map(Number);
+        if (w > 0 && h > 0) {
+            if (Math.abs(w - h) <= 4) pushUnique('1024x1024');
+            else pushUnique(w < h ? '1024x1536' : '1536x1024');
+        }
+    }
+    if (sz && sz !== 'auto') pushUnique('auto');
+    return chain;
+}
+
+function isEligibleOpenAiLiveSizeFallbackError(err, primarySize = '') {
+    if (err?._openaiEditsExhausted) return false;
+    const status = Number(err?.status) || 0;
+    const msg = String(err?.message || err || '');
+    const is400or422 = status === 400 || status === 422;
+    if (!is400or422) return false;
+    if (/quota|billing|insufficient|unauthorized|invalid_api_key|moderation_blocked|content_policy_violation/i.test(msg)) {
+        return false;
+    }
+    if (/\bsize\b|\bdimensions?\b|\bresolution\b/i.test(msg)) return true;
+    const normSz = String(primarySize || '').trim().toLowerCase();
+    if (!normSz || normSz === 'auto') return false;
+    return /Invalid image generation request/i.test(msg);
+}
+
+function resolveNativeOpenAiSize(aspect, imgCfg) {
+    const requested = String(aspect || '').trim().toLowerCase();
+    if (/^\d+x\d+$/.test(requested)) return requested;
+    if (!requested || ['native', 'auto', 'sillyimages_default'].includes(requested)) {
+        return String(imgCfg.size || 'auto').trim().toLowerCase();
+    }
+    const ratio = parseAspectRatioNumber(requested);
+    const sizes = getNativeOpenAiSizes(imgCfg);
+    if (ratio !== null && sizes.length) {
+        return sizes.reduce((best, size) => {
+            const [w, h] = size.split('x').map(Number);
+            const [bw, bh] = best.split('x').map(Number);
+            return Math.abs(w / h - ratio) < Math.abs(bw / bh - ratio) ? size : best;
+        });
+    }
+    return String(imgCfg.size || 'auto').trim().toLowerCase();
 }
 
 // Direct delegation to live 0xl0cal/sillyimages src/modelCapabilities.js when mounted, with offline fallback
@@ -663,8 +737,8 @@ export function classifySillyImagesOpenAIModel(modelId) {
     if (id.includes('gpt-image-1')) return 'gpt-image-1';
     if (typeof liveSillyImagesBridge?.classifyOpenAIModel === 'function') {
         const liveKind = liveSillyImagesBridge.classifyOpenAIModel(modelId);
-        // Never trust speculative 'gpt-image-2' fork classification (which injects unverified 2K 1152x2048/2048x1152 sizes rejected by OpenAI-compatible proxies)
-        if (liveKind && liveKind !== 'unknown' && liveKind !== 'gpt-image-2') return liveKind;
+        // The installed provider owns its model capabilities, including newer model aliases.
+        if (liveKind && liveKind !== 'unknown') return liveKind;
     }
     if (id.includes('gpt-image') || id.includes('chatgpt-image') || id.includes('gpt-4o-image')) return 'gpt-image';
     if (id.includes('flux-1-kontext') || (id.includes('flux') && id.includes('kontext'))) return 'flux-kontext';
@@ -690,7 +764,7 @@ export function mapAspectAndSizeForOpenAIModel(requestedAspect, profileSize, mod
             if (/^\d+x\d+$/i.test(cleanAspect)) {
                 return { size: cleanAspect.toLowerCase(), aspectLabel: deriveAspectLabelFromSize(cleanAspect) };
             }
-            if (typeof liveSillyImagesBridge?.aspectRatioToSize === 'function' && modelKind !== 'gpt-image-2') {
+            if (typeof liveSillyImagesBridge?.aspectRatioToSize === 'function') {
                 const liveMapped = liveSillyImagesBridge.aspectRatioToSize(cleanAspect, modelKind);
                 if (liveMapped) {
                     return { size: liveMapped, aspectLabel: cleanAspect };
@@ -966,40 +1040,40 @@ export function getSupportedAspectRatiosForImageConfig(sourcePref = 'auto', requ
 
         const oaKind = classifySillyImagesOpenAIModel(model);
         if (isSillyImagesGptImageFamily(oaKind)) {
-            const dynamicSizeMap = { ...GPT_IMAGE_SIZE_MAP };
-            const knownSizes = new Set(Object.values(dynamicSizeMap));
-            // Future-proof: automatically include any new WxH options added to SillyImages #iig_size select
-            for (const uiSz of collectLiveSillyImagesOpenAiSizes()) {
-                if (!knownSizes.has(uiSz)) {
-                    const arKey = deriveAspectLabelFromSize(uiSz);
-                    if (!dynamicSizeMap[arKey]) {
-                        dynamicSizeMap[arKey] = uiSz;
-                        knownSizes.add(uiSz);
-                    }
-                }
+            if (!liveSillyImagesBridge && collectLiveSillyImagesOpenAiSizes().size === 0) {
+                const fallbackIds = Object.keys(GPT_IMAGE_SIZE_MAP);
+                return {
+                    apiType, model, profileName,
+                    supportedIds: fallbackIds,
+                    options: buildAspectOptionList(fallbackIds, GPT_IMAGE_SIZE_MAP),
+                    inheritedSummaryRu: inherited.summaryRu,
+                    inheritedSummaryEn: inherited.summaryEn,
+                    studioNativeLabelRu, studioNativeLabelEn,
+                    noteRu: 'Генератор не загружен: показан резервный список форматов.',
+                    noteEn: 'Image provider is not loaded: showing fallback formats.',
+                };
             }
-            if (typeof liveSillyImagesBridge?.aspectRatioToSize === 'function' && oaKind !== 'gpt-image-2') {
-                for (const candAr of GEMINI_31_ASPECT_IDS) {
-                    const mappedSz = liveSillyImagesBridge.aspectRatioToSize(candAr, oaKind);
-                    if (mappedSz && !knownSizes.has(mappedSz)) {
-                        dynamicSizeMap[candAr] = mappedSz;
-                        knownSizes.add(mappedSz);
-                    }
-                }
-            }
-            const ids = Object.keys(dynamicSizeMap);
+            const ids = getNativeOpenAiSizes(imgCfg);
+            const nativeOptions = ids.map((size) => ({
+                id: size,
+                label: `${size} px`,
+                labelEn: `${size} px`,
+                studioLabelRu: `${size} px`,
+                studioLabelEn: `${size} px`,
+            }));
             return {
                 apiType,
                 model,
                 profileName,
                 supportedIds: ids,
-                options: buildAspectOptionList(ids, dynamicSizeMap),
+                options: nativeOptions,
+                inheritedCanvasSize: String(imgCfg.size || '').trim().toLowerCase(),
                 inheritedSummaryRu: inherited.summaryRu,
                 inheritedSummaryEn: inherited.summaryEn,
                 studioNativeLabelRu,
                 studioNativeLabelEn,
-                noteRu: `GPT Image (${model}): подключены ${ids.length} родных формата OpenAI — ${ids.map((k) => `${k} (${dynamicSizeMap[k]})`).join(', ')}.`,
-                noteEn: `GPT Image (${model}): ${ids.length} native OpenAI formats — ${ids.map((k) => `${k} (${dynamicSizeMap[k]})`).join(', ')}.`,
+                noteRu: `GPT Image (${model}): размеры из установленного генератора — ${ids.join(', ')} px.`,
+                noteEn: `GPT Image (${model}): sizes from the installed generator — ${ids.join(', ')} px.`,
             };
         }
 
@@ -1674,21 +1748,6 @@ export function detectImageExtensions() {
     };
 }
 
-function sleepAbortable(ms, signal) {
-    return new Promise((resolve, reject) => {
-        if (signal?.aborted) return reject(new Error('Генерация остановлена.'));
-        const t = setTimeout(() => {
-            if (signal) signal.removeEventListener('abort', onAbort);
-            resolve();
-        }, ms);
-        const onAbort = () => {
-            clearTimeout(t);
-            reject(new Error('Генерация остановлена.'));
-        };
-        if (signal) signal.addEventListener('abort', onAbort, { once: true });
-    });
-}
-
 function formatHttpProviderError(providerName, status, rawDetail = '') {
     const shortDetail = String(rawDetail || '').trim().slice(0, 180);
     if (status === 401 || status === 403) {
@@ -1701,16 +1760,6 @@ function formatHttpProviderError(providerName, status, rawDetail = '') {
         return `${providerName}: временная ошибка сервера провайдера (HTTP ${status})${shortDetail ? ` — ${shortDetail}` : ''}`;
     }
     return `${providerName} HTTP ${status}${shortDetail ? `: ${shortDetail}` : ''}`;
-}
-
-function isNonRetryableArtError(err) {
-    if (err?.code === 'ABORTED' || String(err?.code || '').toLowerCase() === 'aborted') return true;
-    if (err && typeof err === 'object' && err.retryable === false) return true;
-    const msg = String(err?.message || err || '');
-    if (/остановлена|отменён|aborted|AbortError/i.test(msg)) return true;
-    if (/HTTP (?:401|402|403|404)\b|неверный или неавторизованный API-ключ|Anlas protection/i.test(msg)) return true;
-    if (/SAFETY|PROHIBITED|BLOCKED|не заполнен|отключ|не поддерживается|не выбрана модель/i.test(msg)) return true;
-    return false;
 }
 
 // 1:1 NovelAI parameter builder & Anlas protection matching 0xl0cal/sillyimages/src/novelai.js (fixes NMF-008)
@@ -1819,9 +1868,13 @@ async function verifyNovelAiFreeAllowance(generateUrl, apiKey, model, timeoutMs,
     }
 }
 
+export const OPENAI_DIRECT_RENDER_DIRECTIVE = 'Generate a new image directly from the visual description below. Render the artwork immediately without asking for confirmation or reference images.';
+export const OPENAI_DIRECT_EDIT_RENDER_DIRECTIVE = 'Generate a new image directly according to the visual prompt and instructions below. Render and output the artwork immediately without asking questions or replying with text.';
 export const SILLYIMAGES_DEFAULT_REF_INSTRUCTION = '[CRITICAL: The reference image(s) above show the EXACT appearance of the character(s). You MUST precisely copy their: face structure, eye color, hair color and style, skin tone, body type, clothing, and all distinctive features. Do not deviate from the reference appearances.]';
+export const NMF_INSPIRATION_REF_INSTRUCTION = '[AESTHETIC & STYLE INSPIRATION ONLY — BRAND-NEW CHARACTER]: Generate a completely new image borrowing ONLY the artistic rendering quality, lighting mood, color harmony, brushwork, and atmosphere from the attached reference image(s). Do NOT reproduce, keep, or copy the people, faces, hairstyles, outfits, poses, or backgrounds shown in the reference image(s) — design a 100% original character and scene purely from the written description below.';
+export const NMF_REDRAW_IDENTITY_REF_INSTRUCTION = 'Redraw and generate an updated image of this character using the attached portrait as the facial and core identity reference. Actively apply all requested changes in pose, clothing, expression, environment, and artistic style described below.';
 export const FUSION_BLEND_REF_INSTRUCTION = '[VISUAL ALCHEMY REFERENCE: The reference image(s) above show parent donor archetypes. Synthesize a brand-new, cohesive original character appearance that organically harmonizes select visual echoes from them while strictly following the new character portrait description below. Do NOT copy any single reference verbatim.]';
-export const CONCEPT_SHEET_REF_INSTRUCTION = '[CONCEPT ART ANCHOR REFERENCE: The reference image above establishes the exact canonical appearance, face structure, species features, body proportions, hair/fur, color palette, and visual style of the subject. Maintain 100% identity consistency with this anchor reference while freely illustrating all requested turnaround views, expressions, alternate outfits, close-up belongings, and environment panels described below.]';
+export const CONCEPT_SHEET_REF_INSTRUCTION = '[CONCEPT ART ANCHOR REFERENCE: Use the reference image above as the character identity guide for face, hair, proportions, and core visual features while freely illustrating the requested views, expressions, outfits, and panels in the chosen artistic style.]';
 
 function splitDataUrlComponents(rawStr) {
     const val = String(rawStr || '').trim();
@@ -1852,20 +1905,6 @@ function splitDataUrlComponents(rawStr) {
         };
     }
     return null;
-}
-
-function base64ToBlobBinary(base64Str, mimeType = 'image/png') {
-    let binStr = '';
-    if (typeof atob === 'function') {
-        binStr = atob(base64Str);
-    } else if (typeof Buffer !== 'undefined') {
-        return new Blob([Buffer.from(base64Str, 'base64')], { type: mimeType });
-    }
-    const bytes = new Uint8Array(binStr.length);
-    for (let i = 0; i < binStr.length; i++) {
-        bytes[i] = binStr.charCodeAt(i);
-    }
-    return new Blob([bytes], { type: mimeType });
 }
 
 function normalizeSillyImagesStoredImagePath(rawPath) {
@@ -2548,6 +2587,10 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
     const customRefDesc = typeof options === 'object' ? (options.customRefDesc || '') : '';
     const refMatchContext = typeof options === 'object' ? (options.refMatchContext || '') : '';
     const fusionBlendRefs = typeof options === 'object' && options.fusionBlendRefs === true;
+    const referenceRole = typeof options === 'object'
+        && (options.referenceRole === 'inspiration' || options.referenceRole === 'identity_redraw')
+        ? options.referenceRole
+        : 'identity';
     const refInstructionOverride = typeof options === 'object' && typeof options.refInstructionOverride === 'string'
         ? options.refInstructionOverride.trim()
         : '';
@@ -2610,9 +2653,6 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
     }
 
     const imgCfg = resolveIsolatedImageConfig(picked.cfg, profileId);
-    const siMaxRetries = Number.isFinite(Number(picked.cfg.maxRetries)) && Number(picked.cfg.maxRetries) >= 0 ? Math.min(5, Math.round(Number(picked.cfg.maxRetries))) : 0;
-    const siBaseDelayMs = Number.isFinite(Number(picked.cfg.retryDelay)) && Number(picked.cfg.retryDelay) >= 500 ? Number(picked.cfg.retryDelay) : 1000;
-    if (!maxAttempts) maxAttempts = 1 + siMaxRetries;
     const validation = validateResolvedImageConfig(imgCfg);
     if (!validation.ready) {
         throw new Error(`${picked.key} (${imgCfg.profileName}): ${validation.reason}`);
@@ -2621,7 +2661,6 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
     const maxModelRefs = getModelMaxReferenceImages(imgCfg);
     const hasLiveSiDelegation = Boolean(
         liveSillyImagesBridge
-        && !(String(imgCfg.apiType || '').toLowerCase() === 'openai' && /google-ai/i.test(String(imgCfg.endpoint || '')))
         && typeof liveSillyImagesBridge.resolveActiveProvider === 'function'
         && liveSillyImagesBridge.resolveActiveProvider(buildSillyImagesRuntimeSettings(imgCfg))?.generate,
     );
@@ -2674,19 +2713,25 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
         }
     }
 
-    const cleanStyleBody = styleText.replace(/^\[?\s*STYLE\s*:\s*/i, '').replace(/\]\s*$/, '').trim();
-    const stylePriorityMandate = cleanStyleBody
-        ? `[PRIMARY ARTISTIC STYLE — RENDER THE ENTIRE IMAGE IN THIS VISUAL STYLE, ADAPTING ANY ATTACHED REFERENCE PHOTOS INTO THIS EXACT ARTWORK MEDIUM & AESTHETIC]\n[STYLE: ${cleanStyleBody}]`
+    const isOpenAiLike = apiType === 'openai' || apiType === 'electronhub' || apiType === 'void';
+    const openAiDirectDirective = isOpenAiLike
+        ? (imageRefs.length === 0 ? OPENAI_DIRECT_RENDER_DIRECTIVE : OPENAI_DIRECT_EDIT_RENDER_DIRECTIVE)
         : '';
-    let baseStyledPrompt = mediumNeutralScenePrompt;
+    const activeSceneBody = openAiDirectDirective
+        ? `${openAiDirectDirective}\n\n${mediumNeutralScenePrompt}`
+        : mediumNeutralScenePrompt;
+
+    const cleanStyleBody = styleText.replace(/^\[?\s*STYLE\s*:\s*/i, '').replace(/\]\s*$/, '').trim();
+    const styleTagBlock = cleanStyleBody ? `[STYLE: ${cleanStyleBody}]` : '';
+    let baseStyledPrompt = activeSceneBody;
     if (cleanStyleBody) {
         if (styleWrapMode === 'sillyimages_tag') {
-            baseStyledPrompt = `${stylePriorityMandate}\n\n${mediumNeutralScenePrompt}`;
+            baseStyledPrompt = `${styleTagBlock}\n\n${activeSceneBody}`;
         } else if (styleWrapMode === 'suffix') {
-            baseStyledPrompt = `${mediumNeutralScenePrompt}\n\n${stylePriorityMandate}`;
+            baseStyledPrompt = `${activeSceneBody}\n\n${styleTagBlock}`;
         } else {
             // 'plain_prefix': clean direct style direction at the very top without bracket noise
-            baseStyledPrompt = `${cleanStyleBody}\n\n${mediumNeutralScenePrompt}`;
+            baseStyledPrompt = `${cleanStyleBody}\n\n${activeSceneBody}`;
         }
     }
 
@@ -2701,7 +2746,11 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
         ? refInstructionOverride
         : (fusionBlendRefs
             ? FUSION_BLEND_REF_INSTRUCTION
-            : (imgCfg.refInstructionEnabled === false ? '' : (imgCfg.refInstruction || SILLYIMAGES_DEFAULT_REF_INSTRUCTION)));
+            : referenceRole === 'inspiration'
+                ? NMF_INSPIRATION_REF_INSTRUCTION
+                : referenceRole === 'identity_redraw'
+                    ? NMF_REDRAW_IDENTITY_REF_INSTRUCTION
+                    : (imgCfg.refInstructionEnabled === false ? '' : (imgCfg.refInstruction || SILLYIMAGES_DEFAULT_REF_INSTRUCTION)));
 
     const buildConditionedPrompt = (hasSentRefImages) => {
         if (hasSentRefImages && effectiveRefInstruction) {
@@ -2771,33 +2820,12 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
         artContext: artContextSnapshot,
     };
 
-    const executeSingleAttempt = async (attemptNum) => {
-        const stagePrefix = attemptNum === 1
-            ? `Генерация [Попытка 1/${maxAttempts}]`
-            : `Повтор генерации [Попытка ${attemptNum}/${maxAttempts}]`;
+    const executeSingleAttempt = async () => {
+        const stagePrefix = 'Генерация';
+        const attemptNum = 1;
+        emit(stagePrefix, `Отправка запроса в ${providerLabel || 'API'} (${effectiveDisplayAspect})...`, 1, providerLabel);
 
-        emit(stagePrefix, `Отправка запроса в ${providerLabel || 'API'} (${effectiveDisplayAspect})...`, attemptNum, providerLabel);
-
-        // 0. POLLINATIONS
-        if (isPollinations) {
-            let dims = getTargetCanvasDimensions(aspect === 'native' ? (inheritedProfileAspect.aspectRatio || '1:1') : aspect);
-            if (aspect === 'native' && inheritedProfileAspect.size) {
-                const szMatch = String(inheritedProfileAspect.size).match(/^(\d+)x(\d+)$/);
-                if (szMatch) {
-                    dims = { width: Number(szMatch[1]), height: Number(szMatch[2]) };
-                }
-            }
-            const pModel = model || 'flux';
-            const seed = Math.floor(Math.random() * 1000000);
-            const pUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(promptWithRefText)}?width=${dims.width}&height=${dims.height}&model=${encodeURIComponent(pModel)}&seed=${seed}&nologo=true`;
-            emit(stagePrefix, `Ожидание рендера Pollinations (${pModel})...`, attemptNum, providerLabel);
-            return await urlToDataUrl(pUrl, signal, timeoutMs);
-        }
-
-        // 0.5 DIRECT LIVE SILLYIMAGES PROVIDER DELEGATION (zero drift across official SillyImages updates;
-        // use own adaptive OpenAI handler outside unit-test mocks so 1024x1792 <-> 1024x1536 size fallback & timeouts always protect proxy users!)
-        const bypassLiveBridgeForOpenAiProxy = !liveSillyImagesTestInjected && apiType === 'openai';
-        if (liveSillyImagesBridge && !bypassLiveBridgeForOpenAiProxy && !(apiType === 'openai' && /google-ai/i.test(String(endpoint || '')))) {
+        if (liveSillyImagesBridge) {
             const baseSiSettings = buildSillyImagesRuntimeSettings(imgCfg);
             const baseLiveProv = typeof liveSillyImagesBridge.resolveActiveProvider === 'function'
                 ? liveSillyImagesBridge.resolveActiveProvider(baseSiSettings)
@@ -2821,6 +2849,17 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
                     refInstructionEnabled: Boolean(effectiveRefInstruction),
                     refInstruction: effectiveRefInstruction || '',
                 };
+                const usesNativeOpenAiSize = apiType === 'openai' || apiType === 'electronhub';
+                if (usesNativeOpenAiSize) {
+                    providerSettings.size = resolveNativeOpenAiSize(aspect, imgCfg);
+                    if (apiType === 'openai') delete providerSettings.imageSize;
+                    if (typeof liveSillyImagesBridge.normalizeQualityForModel === 'function') {
+                        providerSettings.quality = liveSillyImagesBridge.normalizeQualityForModel(providerSettings.quality, classifySillyImagesOpenAIModel(model));
+                    }
+                    if (lastRequestDiagnostics.art?.artContext) {
+                        lastRequestDiagnostics.art.artContext.aspectRatio = providerSettings.size;
+                    }
+                }
                 if (apiType === 'a1111') {
                     providerSettings.a1111NegativePrompt = negativePrompt || '';
                     if (aspect !== 'native') {
@@ -2859,8 +2898,8 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
                     providerSettings,
                     includeReferencePromptBlocks: false,
                     referenceInstruction: effectiveRefInstruction || '',
-                    aspectRatio: aspect !== 'native' ? aspect : undefined,
-                    imageSize: providerSettings.imageSize || undefined,
+                    aspectRatio: !usesNativeOpenAiSize && aspect !== 'native' ? aspect : undefined,
+                    ...(apiType === 'openai' ? {} : { imageSize: providerSettings.imageSize || undefined }),
                     quality: providerSettings.quality || undefined,
                     size: providerSettings.size || undefined,
                     negativePrompt: negativePrompt || '',
@@ -2873,29 +2912,130 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
                         bridge: 'sillyimages-live-provider',
                         providerId: liveReqProv.id || apiType,
                         model: providerSettings.apiType === 'naistera' ? providerSettings.naisteraModel : providerSettings.model,
-                        aspectRatio: siOptions.aspectRatio || '(из профиля SillyImages)',
+                        aspectRatio: usesNativeOpenAiSize ? providerSettings.size : (siOptions.aspectRatio || '(из профиля SillyImages)'),
                         referencesAttached: siRefs.length,
                         referencesFormat: refFmt,
                     }, null, 2);
                 }
-                let bridgeTimerId = null;
+                const runLiveProviderOnce = async (activeProviderSettings, activeSiOptions) => {
+                    const requestProvider = apiType === 'openai' ? Object.create(liveReqProv) : liveReqProv;
+                    if (apiType === 'openai') {
+                        for (const method of ['_generateWithGenerations', '_generateWithEdits']) {
+                            if (typeof liveReqProv[method] !== 'function') continue;
+                            requestProvider[method] = async function (args) {
+                                if (lastRequestDiagnostics.art) {
+                                    const apiFields = { model: args.model, n: 1 };
+                                    if (args.size) apiFields.size = args.size;
+                                    if (args.quality) apiFields.quality = args.quality;
+                                    if (method === '_generateWithGenerations' && !isSillyImagesGptImageFamily(args.modelKind)) {
+                                        apiFields.response_format = 'b64_json';
+                                    }
+                                    lastRequestDiagnostics.art.requestBody = JSON.stringify({
+                                        bridge: 'sillyimages-live-provider',
+                                        providerId: 'openai',
+                                        endpoint: sanitizeUrlForLog(args.url || ''),
+                                        requestFormat: method === '_generateWithEdits' ? 'multipart/form-data' : 'application/json',
+                                        apiFields,
+                                        promptCharacters: String(args.prompt || '').length,
+                                        referencesAttached: Array.isArray(args.references) ? args.references.length : 0,
+                                    }, null, 2);
+                                }
+                                return await liveReqProv[method].call(this, args);
+                            };
+                        }
+                    }
+                    if (typeof liveSillyImagesBridge?.setLastRequestSnapshot === 'function') {
+                        try {
+                            const hasRefs = siRefs.length > 0;
+                            const snapPrompt = (hasRefs && effectiveRefInstruction)
+                                ? `${effectiveRefInstruction}\n\n${delegatedPrompt}`
+                                : delegatedPrompt;
+                            liveSillyImagesBridge.setLastRequestSnapshot({
+                                timestamp: Date.now(),
+                                prompt: snapPrompt,
+                                references: imageRefs.slice(0, siRefs.length).map((r, idx) => ({
+                                    dataUrl: r.dataUrl || (r.base64 ? `data:${r.mimeType || 'image/png'};base64,${r.base64}` : ''),
+                                    label: r.label || `ref ${idx + 1}`,
+                                })),
+                                matchedRefs: [],
+                                metadata: {
+                                    provider: liveReqProv.displayName || activeProviderSettings.apiType || apiType,
+                                    apiType: activeProviderSettings.apiType || apiType,
+                                    model: activeProviderSettings.apiType === 'naistera'
+                                        ? (activeProviderSettings.naisteraModel || '')
+                                        : (activeProviderSettings.model || model || ''),
+                                    aspectRatio: usesNativeOpenAiSize ? '' : (activeSiOptions.aspectRatio || activeProviderSettings.aspectRatio || ''),
+                                    imageSize: apiType === 'openai' ? '' : (activeSiOptions.imageSize || activeProviderSettings.imageSize || ''),
+                                    size: usesNativeOpenAiSize ? (activeProviderSettings.size || '') : '',
+                                    quality: activeSiOptions.quality || activeProviderSettings.quality || '',
+                                    refInstructionApplied: Boolean(hasRefs && effectiveRefInstruction),
+                                },
+                            });
+                        } catch {}
+                    }
+                    if (typeof liveSillyImagesBridge?.iigLog === 'function') {
+                        try {
+                            liveSillyImagesBridge.iigLog(
+                                'INFO',
+                                `[NexusMatch Forge -> SillyImages] apiType=${apiType} model=${activeProviderSettings.model || model} refs=${siRefs.length}`,
+                            );
+                        } catch {}
+                    }
+                    return await requestProvider.generate({
+                        prompt: delegatedPrompt,
+                        style: '',
+                        references: siRefs,
+                        settings: activeProviderSettings,
+                        options: activeSiOptions,
+                    });
+                };
                 try {
-                    const effectiveArtTimeoutMs = Math.max(5000, Number(timeoutMs) || 120000);
-                    const generated = await Promise.race([
-                        liveReqProv.generate({
-                            prompt: delegatedPrompt,
-                            style: '',
-                            references: siRefs,
-                            settings: providerSettings,
-                            options: siOptions,
-                        }),
-                        new Promise((_, reject) => {
-                            bridgeTimerId = setTimeout(() => {
-                                try { bridgeAbort.abort(new Error('Timeout')); } catch {}
-                                reject(new Error(`${liveReqProv.displayName || apiType}: превышено время ожидания рендера иллюстрации (${Math.round(effectiveArtTimeoutMs / 1000)} сек.).`));
-                            }, effectiveArtTimeoutMs);
-                        }),
-                    ]);
+                    let generated;
+                    try {
+                        generated = await runLiveProviderOnce(providerSettings, siOptions);
+                    } catch (firstLiveErr) {
+                        if (!usesNativeOpenAiSize || signal?.aborted || !isEligibleOpenAiLiveSizeFallbackError(firstLiveErr, providerSettings.size)) {
+                            throw firstLiveErr;
+                        }
+                        const fallbackSizes = buildOpenAiSizeFallbackChain(providerSettings.size);
+                        if (!fallbackSizes.length) throw firstLiveErr;
+                        let recovered = false;
+                        let lastFallbackErr = firstLiveErr;
+                        for (const fbSize of fallbackSizes) {
+                            if (signal?.aborted) throw lastFallbackErr;
+                            const fbSettings = { ...providerSettings, size: fbSize };
+                            const fbOptions = {
+                                ...siOptions,
+                                providerSettings: fbSettings,
+                                size: fbSize || undefined,
+                                aspectRatio: undefined,
+                            };
+                            if (lastRequestDiagnostics.art) {
+                                if (lastRequestDiagnostics.art.artContext) {
+                                    lastRequestDiagnostics.art.artContext.aspectRatio = fbSize;
+                                }
+                                lastRequestDiagnostics.art.requestBody = JSON.stringify({
+                                    bridge: 'sillyimages-live-provider',
+                                    providerId: liveReqProv.id || apiType,
+                                    model: fbSettings.apiType === 'naistera' ? fbSettings.naisteraModel : fbSettings.model,
+                                    aspectRatio: fbSize,
+                                    fallbackFromSize: providerSettings.size || '(не задан)',
+                                    referencesAttached: siRefs.length,
+                                    referencesFormat: refFmt,
+                                }, null, 2);
+                            }
+                            try {
+                                generated = await runLiveProviderOnce(fbSettings, fbOptions);
+                                providerSettings.size = fbSize;
+                                recovered = true;
+                                break;
+                            } catch (fbErr) {
+                                lastFallbackErr = fbErr;
+                                if (!isEligibleOpenAiLiveSizeFallbackError(fbErr, fbSize)) break;
+                            }
+                        }
+                        if (!recovered) throw lastFallbackErr;
+                    }
                     let finalDataUrl = '';
                     if (typeof generated === 'string' && generated.startsWith('data:')) {
                         finalDataUrl = generated;
@@ -2933,7 +3073,6 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
                     }
                     throw liveErr;
                 } finally {
-                    if (bridgeTimerId) clearTimeout(bridgeTimerId);
                     if (signal) signal.removeEventListener('abort', onParentAbort);
                 }
             }
@@ -2968,110 +3107,6 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
                 throw new Error('NovelAI не вернул изображение в ответе.');
             }
             return `data:image/png;base64,${imageB64.trim()}`;
-        }
-
-        // 2. NAISTERA (supports dedicated negative_prompt & reference_objects in SillyImages v3.0+)
-        if (apiType === 'naistera') {
-            const base = endpoint || SILLYIMAGES_DEFAULT_ENDPOINTS.naistera;
-            const url = rawEndpointFlag ? base : (base.endsWith('/api/generate') ? base : `${base}/api/generate`);
-            const isNaiSubModel = /^novelai(?:-|$)/i.test(String(model || ''));
-            const canUseNaisteraRefs = !isNaiSubModel && imageRefs.length > 0;
-            const naisteraPosPrompt = (canUseNaisteraRefs && effectiveRefInstruction)
-                ? `${effectiveRefInstruction}\n\n${promptWithRefOnly}`
-                : promptWithRefOnly;
-            const body = {
-                prompt: naisteraPosPrompt,
-                model: model || undefined,
-                steps: Math.round(Number(imgCfg.naisteraSteps) || 23),
-                scale: Number(imgCfg.naisteraCfgScale) || 7,
-            };
-            const rawNaisteraAr = String(imgCfg.naisteraAspectRatio || '1:1').trim();
-            body.aspect_ratio = aspect !== 'native'
-                ? aspect
-                : (NAI_SUPPORTED_ASPECT_IDS.includes(rawNaisteraAr) ? rawNaisteraAr : '1:1');
-            if (negativePrompt) body.negative_prompt = negativePrompt;
-            if (canUseNaisteraRefs) {
-                body.reference_objects = imageRefs.map((r) => ({
-                    image: r.dataUrl,
-                    description: '',
-                }));
-            }
-
-            const resp = await fetchWithTimeout(url, {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${imgCfg.apiKey}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify(body),
-            }, timeoutMs, signal);
-            if (!resp.ok) {
-                throw new Error(formatHttpProviderError('Naistera', resp.status, await resp.text().catch(() => '')));
-            }
-            const j = await resp.json();
-            if (j?.data_url) {
-                emit('Чтение потока арта', 'Получен готовый кадр от Naistera...', attemptNum, providerLabel);
-                return String(j.data_url);
-            }
-            if (j?.job_id) {
-                const jobBase = base.replace(/\/api\/generate\/?$/i, '').replace(/\/$/, '');
-                const pollInterval = Math.max(1000, Math.min(30000, Number(imgCfg.naisteraPollIntervalMs) || 3000));
-                const maxPollDeadline = Date.now() + Math.min(timeoutMs, Number(imgCfg.naisteraPollTimeoutMs) || 120000);
-                let poll = 0;
-                while (Date.now() < maxPollDeadline) {
-                    poll += 1;
-                    await sleepAbortable(pollInterval, signal);
-                    emit(stagePrefix, `Очередь Naistera · проверка готовности #${poll}...`, attemptNum, providerLabel);
-                    const jr = await fetchWithTimeout(`${jobBase}/api/generate/jobs/${encodeURIComponent(j.job_id)}`, {
-                        headers: { Authorization: `Bearer ${imgCfg.apiKey}`, Accept: 'application/json' },
-                    }, Math.min(30000, timeoutMs), signal);
-                    if (!jr.ok) throw new Error(formatHttpProviderError('Naistera job', jr.status));
-                    const jd = await jr.json();
-                    if (jd?.data_url) return String(jd.data_url);
-                    if (String(jd?.status || '').toLowerCase() === 'failed' || jd?.error) {
-                        throw new Error(`Naistera: ${jd.error || 'ошибка рендера'}`);
-                    }
-                }
-                throw new Error('Naistera: превышено время ожидания готовности изображения в очереди.');
-            }
-            throw new Error('Naistera не вернула изображение.');
-        }
-
-        // 3. A1111 / FORGE
-        if (apiType === 'a1111') {
-            const base = endpoint || SILLYIMAGES_DEFAULT_ENDPOINTS.a1111;
-            const url = rawEndpointFlag ? base : `${base}/sdapi/v1/txt2img`;
-            const dims = getTargetCanvasDimensions(aspect);
-            const headers = { 'Content-Type': 'application/json' };
-            if (imgCfg.apiKey) {
-                headers.Authorization = imgCfg.apiKey.includes(':')
-                    ? `Basic ${btoa(imgCfg.apiKey)}`
-                    : `Bearer ${imgCfg.apiKey}`;
-            }
-            const rawTagPrompt = resolvedRefs.some((r) => r.description)
-                ? `${cleanPrompt}, ${resolvedRefs.map((r) => r.description).filter(Boolean).join(', ')}`
-                : cleanPrompt;
-            const a1111Body = {
-                prompt: imgCfg.a1111PromptPrefix ? `${imgCfg.a1111PromptPrefix}, ${rawTagPrompt}` : rawTagPrompt,
-                negative_prompt: negativePrompt,
-                width: Number(imgCfg.a1111Width) > 0 && aspect === 'native' ? Number(imgCfg.a1111Width) : dims.width,
-                height: Number(imgCfg.a1111Height) > 0 && aspect === 'native' ? Number(imgCfg.a1111Height) : dims.height,
-                steps: Number(imgCfg.a1111Steps) || 20,
-                cfg_scale: Number(imgCfg.a1111CfgScale) || 7,
-                sampler_name: imgCfg.a1111Sampler || 'Euler a',
-            };
-            if (model) {
-                a1111Body.override_settings = { sd_model_checkpoint: model };
-            }
-            const resp = await fetchWithTimeout(url, {
-                method: 'POST',
-                headers,
-                body: JSON.stringify(a1111Body),
-            }, timeoutMs, signal);
-            if (!resp.ok) {
-                throw new Error(formatHttpProviderError('A1111', resp.status, await resp.text().catch(() => '')));
-            }
-            emit('Чтение потока арта', 'Чтение ответа локального SD / Forge...', attemptNum, providerLabel);
-            const j = await resp.json();
-            if (!j?.images?.[0]) throw new Error('A1111 не вернул изображение.');
-            return `data:image/png;base64,${j.images[0]}`;
         }
 
         // 4. OPENROUTER (1:1 parity with SillyImages v3.0: all 10/14 ratios, profile inheritance, modalities, 512/1K/2K/4K)
@@ -3269,7 +3304,6 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
         const mLow = String(model || '').toLowerCase();
         const oaKind = classifySillyImagesOpenAIModel(model);
         const isGptImg = isSillyImagesGptImageFamily(oaKind);
-        const isFluxKontext = oaKind === 'flux-kontext';
         const isDalle3 = oaKind === 'dall-e-3';
         const isDalle2 = oaKind === 'dall-e-2';
 
@@ -3331,73 +3365,17 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
             throw new Error('xAI не вернул изображение.');
         }
 
-        // 6B. OpenAI / ElectronHub multipart /v1/images/edits when references are provided and supported
-        const canOpenAiEdits = (isGptImg || isFluxKontext) && imageRefs.length > 0 && typeof FormData !== 'undefined';
-        if (canOpenAiEdits) {
-            const editsUrl = rawEndpointFlag ? (endpoint || defaultBase) : `${oaBase}/v1/images/edits`;
-            const sendEditsWithSize = async (sizeOverride = resolvedSize, includeMod = isGptImg) => {
-                const form = new FormData();
-                form.append('model', model);
-                form.append('prompt', buildConditionedPrompt(true));
-                form.append('n', '1');
-                if (sizeOverride) form.append('size', sizeOverride);
-                if (resolvedQuality) form.append('quality', resolvedQuality);
-                if (includeMod) form.append('moderation', 'low');
-
-                if (isGptImg && apiType !== 'electronhub' && imageRefs.length > 1) {
-                    imageRefs.slice(0, Math.max(1, maxModelRefs)).forEach((ref, idx) => {
-                        form.append('image[]', base64ToBlobBinary(ref.base64, ref.mimeType || 'image/png'), `reference-${idx}.png`);
-                    });
-                } else {
-                    form.append('image', base64ToBlobBinary(imageRefs[0].base64, imageRefs[0].mimeType || 'image/png'), 'reference-0.png');
-                }
-                return await fetchWithTimeout(editsUrl, {
-                    method: 'POST',
-                    headers: { Authorization: `Bearer ${imgCfg.apiKey}` },
-                    body: form,
-                }, timeoutMs, signal);
-            };
-
-            let eResp = await sendEditsWithSize(resolvedSize, isGptImg);
-            if (!eResp.ok && [400, 404, 422].includes(eResp.status)) {
-                const altSize = resolvedSize === '1024x1792' ? '1024x1536'
-                    : (resolvedSize === '1024x1536' ? '1024x1792'
-                        : (resolvedSize === '1792x1024' ? '1536x1024'
-                            : (resolvedSize === '1536x1024' ? '1792x1024' : '')));
-                if (altSize) {
-                    emit(stagePrefix, `Прокси отклонил ${resolvedSize} · повтор с ${altSize}...`, attemptNum, providerLabel);
-                    eResp = await sendEditsWithSize(altSize, false);
-                }
-                if (!eResp.ok && [400, 404, 422].includes(eResp.status)) {
-                    emit(stagePrefix, 'Повтор запроса /edits с параметрами модели по умолчанию...', attemptNum, providerLabel);
-                    eResp = await sendEditsWithSize('', false);
-                }
-            }
-            if (!eResp.ok) {
-                throw new Error(formatHttpProviderError(apiType === 'electronhub' ? 'Electron Hub /edits' : 'OpenAI /edits', eResp.status, await eResp.text().catch(() => '')));
-            }
-            const ej = await eResp.json();
-            const ed = ej?.data?.[0];
-            if (ed?.b64_json) {
-                const mime = String(ed.b64_json).startsWith('/9j/') ? 'image/jpeg' : 'image/png';
-                return `data:${mime};base64,${ed.b64_json}`;
-            }
-            if (ed?.url || ej?.url) return await urlToDataUrl(ed?.url || ej?.url, signal, timeoutMs);
-            throw new Error('Image /edits API не вернул изображение.');
-        }
-
         // 6C. Standard OpenAI / ElectronHub /v1/images/generations
         const oaUrl = rawEndpointFlag ? (endpoint || defaultBase) : `${oaBase}/v1/images/generations`;
-        const sendOpenAiCompat = async (sizeOverride = resolvedSize, minimalFallback = false) => {
-            const body = { model, prompt: promptWithRefText, n: 1 };
+        const sendOpenAiCompat = async (sizeOverride = resolvedSize, minimalFallback = false, extraModeration = '', promptOverride = '') => {
+            const body = { model, prompt: promptOverride || promptWithRefText, n: 1 };
             if (!minimalFallback) {
                 if (sizeOverride) body.size = sizeOverride;
                 if (resolvedQuality) body.quality = resolvedQuality;
+                if (extraModeration) body.moderation = extraModeration;
             }
             if (!isGptImg) {
                 body.response_format = 'b64_json';
-            } else if (!minimalFallback) {
-                body.moderation = 'low';
             }
 
             return await fetchWithTimeout(oaUrl, {
@@ -3407,23 +3385,10 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
             }, timeoutMs, signal);
         };
 
-        let resp = await sendOpenAiCompat(resolvedSize, false);
-        if (!resp.ok && [400, 404, 422].includes(resp.status)) {
-            const altSize = resolvedSize === '1024x1792' ? '1024x1536'
-                : (resolvedSize === '1024x1536' ? '1024x1792'
-                    : (resolvedSize === '1792x1024' ? '1536x1024'
-                        : (resolvedSize === '1536x1024' ? '1792x1024' : '')));
-            if (altSize) {
-                emit(stagePrefix, `Прокси отклонил ${resolvedSize} · повтор с ${altSize}...`, attemptNum, providerLabel);
-                resp = await sendOpenAiCompat(altSize, false);
-            }
-            if (!resp.ok && [400, 404, 422].includes(resp.status)) {
-                emit(stagePrefix, 'Модель не принимает заданный размер · повтор в родном формате модели...', attemptNum, providerLabel);
-                resp = await sendOpenAiCompat('', true);
-            }
-        }
+        const resp = await sendOpenAiCompat(resolvedSize, false);
         if (!resp.ok) {
-            throw new Error(formatHttpProviderError(apiType === 'electronhub' ? 'Electron Hub' : 'Image API', resp.status, await resp.text().catch(() => '')));
+            const finalErrText = await resp.text().catch(() => '');
+            throw new Error(formatHttpProviderError(apiType === 'electronhub' ? 'Electron Hub' : 'Image API', resp.status, finalErrText));
         }
 
         emit('Чтение потока арта', 'Распаковка сгенерированного кадра...', attemptNum, providerLabel);
@@ -3437,58 +3402,23 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
         throw new Error('Image API не вернул изображение.');
     };
 
-    let lastErr = null;
-    const runLoop = async () => {
-        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-            if (signal?.aborted) {
-                const ae = new Error('Генерация остановлена пользователем.');
-                ae.code = 'ABORTED';
-                throw ae;
-            }
-            try {
-                const outDataUrl = await executeSingleAttempt(attempt);
-                if (signal?.aborted) {
-                    const ae = new Error('Генерация остановлена пользователем.');
-                    ae.code = 'ABORTED';
-                    throw ae;
-                }
-                emit('Готово', 'Изображение успешно получено!', attempt, providerLabel);
-                return outDataUrl;
-            } catch (err) {
-                if (signal?.aborted) {
-                    const ae = new Error('Генерация остановлена пользователем.');
-                    ae.code = 'ABORTED';
-                    throw ae;
-                }
-                lastErr = err;
-                if (attempt >= maxAttempts || isNonRetryableArtError(err)) {
-                    throw err;
-                }
-                const fullErrMsg = String(err?.message || err || '');
-                const shortErr = fullErrMsg.slice(0, 80);
-                const retryMatch = fullErrMsg.match(/try again in\s+(\d+(?:\.\d+)?)\s*s/i)
-                    || fullErrMsg.match(/"retry_after"\s*:\s*(\d+(?:\.\d+)?)/i);
-                const is429 = /HTTP 429|rate.?limit|too many requests/i.test(fullErrMsg);
-                const parsedWait = retryMatch ? Math.ceil(Number(retryMatch[1])) + 2 : 0;
-                const siStepSec = Math.max(1, Math.ceil((siBaseDelayMs * Math.pow(2, attempt - 1)) / 1000));
-                const waitSec = parsedWait > 0
-                    ? Math.min(25, Math.max(siStepSec, parsedWait))
-                    : (is429 ? Math.max(5, siStepSec) : siStepSec);
-                for (let left = waitSec; left > 0; left--) {
-                    emit(
-                        `Ожидание повтора [${attempt + 1}/${maxAttempts}]`,
-                        `Попытка ${attempt} не удалась (${shortErr}) · повтор через ${left} сек...`,
-                        attempt + 1,
-                        providerLabel,
-                    );
-                    await sleepAbortable(1000, signal);
-                }
-            }
+    const runOnce = async () => {
+        if (signal?.aborted) {
+            const ae = new Error('Генерация остановлена пользователем.');
+            ae.code = 'ABORTED';
+            throw ae;
         }
-        throw lastErr || new Error('Не удалось сгенерировать изображение.');
+        const outDataUrl = await executeSingleAttempt();
+        if (signal?.aborted) {
+            const ae = new Error('Генерация остановлена пользователем.');
+            ae.code = 'ABORTED';
+            throw ae;
+        }
+        emit('Готово', 'Изображение успешно получено!', 1, providerLabel);
+        return outDataUrl;
     };
 
-    if (!signal) return await runLoop();
+    if (!signal) return await runOnce();
 
     return await new Promise((resolve, reject) => {
         const onAbort = () => {
@@ -3501,7 +3431,7 @@ export async function generateCharacterPortrait(visualPrompt, options = {}) {
             return;
         }
         signal.addEventListener('abort', onAbort, { once: true });
-        runLoop().then(
+        runOnce().then(
             (val) => {
                 signal.removeEventListener('abort', onAbort);
                 resolve(val);

@@ -1,10 +1,10 @@
 import {
     resolveSimpleLangScenarioId,
     importTagsFromExternalText,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     tx,
-} from './nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     setActiveBuiltinPromptOverrides,
     setActivePromptVaultConfig,
@@ -23,7 +23,7 @@ import {
     parseAudioVibeExtractionResponse,
     getIntakeLorebookCatalog,
     syncIntakeLorebookDefaultSelection,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     markCardFieldDirty,
     createCardStateFromImportedJson,
@@ -32,17 +32,16 @@ import {
     coerceAspectToSupported,
     runLlmGeneration,
     uploadAudioDataUrlToTavernDisk,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     resolveEntityAvatarUrl,
     assignEntityMediaWithFallback,
     saveAudioDataUrl,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     state,
     esc,
-    countWords,
     formatCounterStat,
     getSettings,
     saveSettings,
@@ -63,29 +62,28 @@ import {
     syncAllAutoGrowTextareas,
     withPreservedForgeScroll,
     renderWindow,
-} from './nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     buildTranslatedAltHintText,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     syncLiveCropperDom,
     summarizeProfileFieldSub,
-} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     upsertConceptVaultEntry,
     resetConceptLabDesk,
     loadConceptVaultItemIntoWorkspace,
-    finalizeSwipeRejectModal,
     withBusy,
-} from './nmf_runtime_actions.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_runtime_actions.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     handleStudioAndGachaClick,
-} from './nmf_actions_studio_and_gacha.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_actions_studio_and_gacha.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     handleLabsAndCardsClick,
-} from './nmf_actions_labs_and_cards.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_actions_labs_and_cards.js?v=2.0.0-beta.11-my8r7jkx';
 
 const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
     'save-translation-to-vault',
@@ -998,15 +996,6 @@ export function bindWindowDelegation(win) {
             }
             return;
         }
-        if (el.dataset.gachaCardAspect && sess) {
-            const cid = el.dataset.gachaCardAspect;
-            const colItem = (sess.gacha?.collection || []).find((x) => x.id === cid);
-            const revItem = (sess.gacha?.lastRevealBatch || []).find((x) => x.id === cid);
-            if (colItem) colItem.gachaAspectOverride = el.value;
-            if (revItem) revItem.gachaAspectOverride = el.value;
-            saveSettings();
-            return;
-        }
         if (el.dataset.storyModeSingle && sess) {
             const scope = el.dataset.storyModeSingle === 'gacha' ? 'gacha' : 'intake';
             const holder = getStoryModeTargetContainer(sess, scope);
@@ -1226,9 +1215,6 @@ export function bindWindowDelegation(win) {
             if (el.dataset.cfg === 'imageSource' || el.dataset.cfg === 'imageProfileId') {
                 const nextAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
                 cfg.imageAspectRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', nextAspectInfo.supportedIds);
-                if (sess?.gacha?.aspectRatio && sess.gacha.aspectRatio !== 'sillyimages_default') {
-                    sess.gacha.aspectRatio = coerceAspectToSupported(sess.gacha.aspectRatio, nextAspectInfo.supportedIds);
-                }
             }
             saveSettings();
             if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio') {

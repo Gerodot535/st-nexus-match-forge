@@ -1,11 +1,9 @@
 import {
-    hasPhraseInCommaField,
-    togglePhraseInCommaField,
     appendPhrasesToCommaField,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     tx,
-} from './nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     MAX_LIKED_CANDIDATES,
     MAX_PASSED_CANDIDATES,
@@ -25,7 +23,7 @@ import {
     createDefaultConceptLabState,
     normalizeAttachedMusicVibe,
     maybeAutoAttachIntakeLorebookToCard,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     createCardStateFromGeneratedDraft,
     computeCardDiff,
@@ -36,13 +34,13 @@ import {
     detectImageExtensions,
     generateCharacterPortrait,
     runLlmGeneration,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     resolveEntityAvatarUrl,
     loadMediaDataUrl,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     state,
     getSettings,
@@ -68,10 +66,10 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderWindow,
-} from './nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 
 let nextBusyRunId = 1;
 
@@ -88,7 +86,7 @@ export async function buildPortraitRefOptions(sess, cfg, matchContextText = '', 
         };
     }
 
-    // Direct 1-tap override: "Фото = Реф" sends the currently attached card/candidate photo as a reference!
+    // Direct 1-tap override: "Фото = Реф" sends the currently attached card/candidate photo for redrawing/updating this card's main artwork!
     if (state.useAttachedPhotoAsRef && targetEntity) {
         const entityImg = await resolveEntityAvatarUrlAsync(targetEntity);
         if (entityImg) {
@@ -104,6 +102,7 @@ export async function buildPortraitRefOptions(sess, cfg, matchContextText = '', 
                 customRefDesc: String(targetEntity.appearance || sess?.artRefCustom?.description || '').trim(),
                 refMatchContext: matchContextText,
                 fusionBlendRefs: false,
+                referenceRole: 'identity_redraw',
             };
         }
     }
@@ -118,15 +117,6 @@ export async function buildPortraitRefOptions(sess, cfg, matchContextText = '', 
         let customLabel = tx('Своё реф-фото сессии', 'Session Custom Ref Photo');
         let customDesc = String(sess?.artRefCustom?.description || '').trim();
 
-        // Fallback 1: If user attached a photo directly onto the card/candidate instead of Point 4 slot, use it!
-        if (!customUrl && targetEntity) {
-            const entPhoto = await resolveEntityAvatarUrlAsync(targetEntity);
-            if (entPhoto) {
-                customUrl = entPhoto;
-                customLabel = targetEntity.name || tx('Прикреплённое фото карточки', 'Attached Card Photo');
-                if (!customDesc && targetEntity.appearance) customDesc = String(targetEntity.appearance).trim();
-            }
-        }
         // Fallback 2: If user uploaded custom_photo in another session and switched sessions while global custom_photo stayed ON
         if (!customUrl && Array.isArray(cfg.sessions)) {
             for (const otherSess of cfg.sessions) {
@@ -151,6 +141,7 @@ export async function buildPortraitRefOptions(sess, cfg, matchContextText = '', 
             customRefDesc: customDesc,
             refMatchContext: matchContextText,
             fusionBlendRefs: false,
+            referenceRole: 'inspiration',
         };
     }
 
@@ -162,6 +153,7 @@ export async function buildPortraitRefOptions(sess, cfg, matchContextText = '', 
         customRefDesc: '',
         refMatchContext: matchContextText,
         fusionBlendRefs: false,
+        referenceRole: 'inspiration',
     };
 }
 
@@ -345,12 +337,28 @@ export function maybeAutoTriggerCurrentCardArt() {
     return;
 }
 
+function buildAscensionPortraitRefOptions(portraitUrl, refMatchContext) {
+    const hasPortrait = Boolean(portraitUrl);
+    return {
+        refMode: hasPortrait ? 'explicit' : 'off',
+        pickedRefUid: '',
+        pickedRefUids: [],
+        customRefDataUrls: hasPortrait ? [portraitUrl] : [],
+        customRefDesc: '',
+        refMatchContext,
+        fusionBlendRefs: false,
+        referenceRole: hasPortrait ? 'identity_redraw' : 'inspiration',
+    };
+}
+
 export async function generateImmediateArtForEntity(cand, {
     sess,
     cfg,
     signal,
     isGacha = false,
+    isAscension = false,
     explicitFusionRefUrls = null,
+    explicitPortraitRefUrl = '',
     index = 0,
     total = 1,
 } = {}) {
@@ -370,19 +378,17 @@ export async function generateImmediateArtForEntity(cand, {
     syncUnifiedVisualizerDom();
 
     try {
-        const refOpts = await buildPortraitRefOptions(
-            sess,
-            cfg,
-            `${cand.name || ''} ${(cand.tags || []).join(' ')} ${worldAnchorForRef}`,
-            explicitFusionRefUrls,
-            cand,
-        );
+        const refMatchContext = `${cand.name || ''} ${(cand.tags || []).join(' ')} ${worldAnchorForRef}`;
+        const isAscensionArt = isAscension || cand.ascensionArtPending === true;
+        const portraitRefUrl = isAscensionArt && sess?.gacha?.ascendKeepPortraitRef
+            ? (explicitPortraitRefUrl || await resolveEntityAvatarUrlAsync(cand))
+            : '';
+        const refOpts = (isAscensionArt && portraitRefUrl)
+            ? buildAscensionPortraitRefOptions(portraitRefUrl, refMatchContext)
+            : await buildPortraitRefOptions(sess, cfg, refMatchContext, explicitFusionRefUrls, cand);
         if (signal?.aborted) throw new Error('Cancelled');
         const portAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
-        const gachaSessAr = sess?.gacha?.aspectRatio || 'sillyimages_default';
-        const rawChosenAspect = isGacha
-            ? (cand.gachaAspectOverride || (gachaSessAr !== 'sillyimages_default' ? gachaSessAr : (cfg.imageAspectRatio === 'random' ? 'random' : 'sillyimages_default')))
-            : (cfg.imageAspectRatio || 'native');
+        const rawChosenAspect = cfg.imageAspectRatio || 'native';
         const effectiveAspect = resolveEffectiveGenerationAspect(rawChosenAspect, portAspectInfo.supportedIds);
 
         const dataUrl = await generateCharacterPortrait(prompt, {
@@ -414,6 +420,7 @@ export async function generateImmediateArtForEntity(cand, {
         if (dims.w && dims.h) cand.artNaturalRatio = dims.w / dims.h;
         state.unseenArtIds.delete(String(cand.id));
         await assignEntityMediaWithFallback(cand, dataUrl, cand.avatarId || '');
+        delete cand.ascensionArtPending;
         state.artErrors.delete(cand.id);
         return true;
     } catch (err) {
@@ -441,7 +448,7 @@ export function tryAcquireArtTapLock(nowTs = Date.now()) {
     return true;
 }
 
-export async function triggerCandidateArtInBackground(cand, isManual = false, explicitFusionRefUrls = null) {
+export async function triggerCandidateArtInBackground(cand, isManual = false, explicitFusionRefUrls = null, { skipAscensionReference = false } = {}) {
     if (!cand || state.loadingArtIds.has(cand.id)) return;
     const nowTs = Date.now();
     if (isManual && !tryAcquireArtTapLock(nowTs)) return;
@@ -488,19 +495,16 @@ export async function triggerCandidateArtInBackground(cand, isManual = false, ex
         : (sess?.intake?.fandomName || '');
 
     try {
-        const refOpts = await buildPortraitRefOptions(
-            sess,
-            cfg,
-            `${cand.name || ''} ${(cand.tags || []).join(' ')} ${worldAnchorForRef}`,
-            explicitFusionRefUrls,
-            cand,
-        );
-        const isGachaItem = String(cand.id || '').startsWith('gacha_');
+        const refMatchContext = `${cand.name || ''} ${(cand.tags || []).join(' ')} ${worldAnchorForRef}`;
+        const isAscensionArt = !skipAscensionReference && cand.ascensionArtPending === true;
+        const portraitRefUrl = isAscensionArt && sess?.gacha?.ascendKeepPortraitRef
+            ? await resolveEntityAvatarUrlAsync(cand)
+            : '';
+        const refOpts = (isAscensionArt && portraitRefUrl)
+            ? buildAscensionPortraitRefOptions(portraitRefUrl, refMatchContext)
+            : await buildPortraitRefOptions(sess, cfg, refMatchContext, explicitFusionRefUrls, cand);
         const portAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
-        const gachaSessAr = sess?.gacha?.aspectRatio || 'sillyimages_default';
-        const rawChosenAspect = isGachaItem
-            ? (cand.gachaAspectOverride || (gachaSessAr !== 'sillyimages_default' ? gachaSessAr : (cfg.imageAspectRatio === 'random' ? 'random' : 'sillyimages_default')))
-            : (cfg.imageAspectRatio || 'native');
+        const rawChosenAspect = cfg.imageAspectRatio || 'native';
         const effectiveAspect = resolveEffectiveGenerationAspect(rawChosenAspect, portAspectInfo.supportedIds);
         const dataUrl = await generateCharacterPortrait(prompt, {
             imageSource: cfg.imageSource,
@@ -531,6 +535,7 @@ export async function triggerCandidateArtInBackground(cand, isManual = false, ex
         if (dims.w && dims.h) cand.artNaturalRatio = dims.w / dims.h;
         state.unseenArtIds.add(String(cand.id));
         const mediaRes = await assignEntityMediaWithFallback(cand, dataUrl, cand.avatarId || '');
+        delete cand.ascensionArtPending;
         state.artErrors.delete(cand.id);
         saveSettings();
         if (!mediaRes.durable) {

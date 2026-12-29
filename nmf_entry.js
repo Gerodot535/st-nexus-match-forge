@@ -1,13 +1,13 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './modules/nmf_themes_and_icons.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_themes_and_icons.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     isEn,
     tx,
     getThemeDisplay,
     applyEnglishDomTranslation,
-} from './modules/nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     ensureLiveSillyImagesBridge,
     getSupportedAspectRatiosForImageConfig,
@@ -16,11 +16,11 @@ import {
     getTavernContext,
     lastGenerationReasoning,
     onLiveSillyImagesBridgeReady,
-} from './modules/nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     hydrateSessionsMedia,
     waitForActiveMediaMigration,
-} from './modules/nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     state,
     esc,
@@ -41,7 +41,7 @@ import {
     openForgeDialog,
     closeForgeDialog,
     ensureExternalForgeVaultReady,
-} from './modules/nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     renderArtStudioTab,
     renderSessionsSheetModal,
@@ -53,7 +53,7 @@ import {
     renderRequestInspectorModal,
     renderLoadingOverlay,
     renderBackgroundBusyStrip,
-} from './modules/nmf_view_home_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     renderGachaPrefsSheetModal,
     renderCandidateDossierModal,
@@ -65,7 +65,7 @@ import {
     renderSwipeRejectModal,
     renderGachaBanModal,
     renderAltarTwoStageArtModal,
-} from './modules/nmf_view_swipes_and_gacha.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_view_swipes_and_gacha.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     attachCropperDragGestures,
     renderArtCropperModal,
@@ -83,17 +83,17 @@ import {
     renderPhotoLabTab,
     renderConceptLabTab,
     renderMusicLabTab,
-} from './modules/nmf_view_editor_and_collection.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_view_editor_and_collection.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     ensureLiveGachaCooldownTicker,
     maybeAutoTriggerCurrentCardArt,
     attachSwipeCardGestures,
     finalizeSwipeRejectModal,
     cancelPreBuildCardModal,
-} from './modules/nmf_runtime_actions.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_runtime_actions.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     bindWindowDelegation,
-} from './modules/nmf_window_inputs.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_window_inputs.js?v=2.0.0-beta.11-my8r7jkx';
 
 export {
     REVEAL_ASSET_URLS,
@@ -106,11 +106,11 @@ export {
     closeForgeDialog,
     buildProceduralCoverDataUrl,
     renderWindow,
-} from './modules/nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
 export {
     requestCancelBusyTask,
     withBusy,
-} from './modules/nmf_runtime_actions.js?v=2.0.0-beta.7-my5ov26z';
+} from './modules/nmf_runtime_actions.js?v=2.0.0-beta.11-my8r7jkx';
 
 function ensureDialogMounted() {
     ensureStylesMounted();
@@ -308,7 +308,6 @@ function renderWindowImpl() {
     const cfg = getSettings();
     const sess = getActiveSession();
     const activeTheme = NMF_THEMES.find((t) => t.id === cfg.theme) || NMF_THEMES[0];
-    const activeThemeDisp = getThemeDisplay(activeTheme.id);
 
     const gridAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
     const effectiveGridRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', gridAspectInfo.supportedIds);

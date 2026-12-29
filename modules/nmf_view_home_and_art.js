@@ -1,13 +1,13 @@
 import {
     NMF_THEMES,
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     hasPhraseInCommaField,
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
     PRESET_SESSION_TEMPLATES,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     getUiLang,
     isEn,
@@ -18,7 +18,7 @@ import {
     localizeGenreTag,
     localizeOptionLabel,
     HELP_TOPICS_EN,
-} from './nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     STORY_DYNAMIC_OPTIONS,
     getEffectiveGreetingStylePrompt,
@@ -53,7 +53,7 @@ import {
     resolveCardFormat,
     getDefaultAntiSlopPreset,
     resolveSelectedIntakeLorebookEntries,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     getSupportedAspectRatiosForImageConfig,
     getRandomAspectPoolForSupported,
@@ -67,14 +67,14 @@ import {
     resolveAutoImageSourceSummary,
     getTavernContext,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     renderTemplateManagerWidgetHtml,
-} from './nmf_labs_and_templates.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_labs_and_templates.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     state,
     esc,
@@ -90,7 +90,7 @@ import {
     renderStudioRoomBar,
     HELP_TOPICS,
     helpBtn,
-} from './nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
 
 export function humanizeImageSourceLabel(autoSummary) {
     if (autoSummary?.mode === 'off') return tx('Выключено', 'Off');
@@ -114,29 +114,17 @@ export function renderArtSyncTogglesBlock(sess, cfg, { context = 'studio' } = {}
     const autoSummary = resolveAutoImageSourceSummary(cfg.imageSource, cfg.imageProfileId);
     const cleanAutoLabel = humanizeImageSourceLabel(autoSummary);
     const hasGen = cfg.imageSource !== 'off' && detectImageExtensions().hasAny;
-    const isGachaCtx = context === 'gacha';
     const syncAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
     const syncInherited = isEn() ? syncAspectInfo.inheritedSummaryEn : syncAspectInfo.inheritedSummaryRu;
     const nativeSrcTag = autoSummary.mode === 'st_sd'
         ? tx('из SD Таверны', 'Tavern SD')
         : tx('из SillyImages', 'SillyImages');
     const effectiveStudioAr = coerceAspectToSupported(cfg.imageAspectRatio || 'native', syncAspectInfo.supportedIds);
-    const effectiveGachaAr = (sess?.gacha?.aspectRatio && sess.gacha.aspectRatio !== 'sillyimages_default')
-        ? coerceAspectToSupported(sess.gacha.aspectRatio, syncAspectInfo.supportedIds)
-        : 'sillyimages_default';
-    const aspectLabel = isGachaCtx
-        ? (effectiveGachaAr === 'random'
-            ? tx('Случайный', 'Random')
-            : ((effectiveGachaAr && effectiveGachaAr !== 'sillyimages_default' && effectiveGachaAr !== 'native')
-                ? effectiveGachaAr
-                : (effectiveStudioAr === 'random'
-                    ? tx('Случайный', 'Random')
-                    : `${nativeSrcTag} (${syncInherited})`)))
-        : (effectiveStudioAr === 'random'
-            ? tx('Случайный', 'Random')
-            : (effectiveStudioAr === 'native'
-                ? `${nativeSrcTag} (${syncInherited})`
-                : effectiveStudioAr));
+    const aspectLabel = effectiveStudioAr === 'random'
+        ? tx('Случайный', 'Random')
+        : (effectiveStudioAr === 'native'
+            ? `${nativeSrcTag} (${syncInherited})`
+            : effectiveStudioAr);
     const isInArtStudio = context === 'studio';
 
     return `
@@ -252,13 +240,9 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
     const activeAlwaysRefs = refCatalog.filter((r) => r.kind === 'lorebook' && r.bookEnabled && r.matchMode === 'always');
     const enabledKeywordRefsCount = refCatalog.filter((r) => r.kind === 'lorebook' && r.bookEnabled && r.matchMode !== 'always').length;
     const customRefUrl = safeImgSrc(resolveEntityDisplayUrl(sess.artRefCustom));
-    const gc = sess.gacha || (sess.gacha = createDefaultSession(1).gacha);
     const studioAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
     const randomPool = getRandomAspectPoolForSupported(studioAspectInfo.supportedIds);
     const effectiveStudioAspect = coerceAspectToSupported(cfg.imageAspectRatio || 'native', studioAspectInfo.supportedIds);
-    const effectiveGachaStudioAspect = (gc.aspectRatio && gc.aspectRatio !== 'sillyimages_default')
-        ? coerceAspectToSupported(gc.aspectRatio, studioAspectInfo.supportedIds)
-        : 'sillyimages_default';
     const studioAspectNote = isEn() ? studioAspectInfo.noteEn : studioAspectInfo.noteRu;
 
     return `
@@ -374,7 +358,8 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
             </div>
 
             <div class="nmf-field">
-                <label class="nmf-label">${esc(tx('Формат генерируемых артов', 'Generated Portrait Aspect Ratio'))}</label>
+                <label class="nmf-label">${esc(tx('Единый формат артов', 'Unified Artwork Format'))}</label>
+                <small>${esc(tx('Один выбор для обычных артов, Гачи и возвышения.', 'One selection for regular artwork, Gacha, and ascension.'))}</small>
                 <select class="nmf-select" data-cfg="imageAspectRatio">
                     <option value="native" ${effectiveStudioAspect === 'native' ? 'selected' : ''}>${esc(isEn() ? studioAspectInfo.studioNativeLabelEn : studioAspectInfo.studioNativeLabelRu)}</option>
                     <option value="random" ${effectiveStudioAspect === 'random' ? 'selected' : ''}>${esc(tx(`Случайный — На каждый кадр из списка модели (${randomPool.length} форм.)`, `Random — Per frame from model's list (${randomPool.length} ratios)`))}</option>
@@ -556,14 +541,6 @@ export function renderOptionalArtSettingsBody(sess, cfg) {
                         ${STYLE_WRAP_OPTIONS.map((sw) => `<option value="${sw.id}" ${(cfg.styleWrapMode || 'sillyimages_tag') === sw.id ? 'selected' : ''}>${esc(localizeOptionLabel('styleWrap', sw.id, sw.label))}</option>`).join('')}
                     </select>
                 </div>` : ''}
-                <div class="nmf-field">
-                    <label class="nmf-label">${esc(tx('Формат артов для Гачи в этой сессии', 'Gacha Art Aspect Ratio (This Session)'))}</label>
-                    <select class="nmf-select" data-gacha="aspectRatio" ${sess.frozen ? 'disabled' : ''}>
-                        <option value="sillyimages_default" ${effectiveGachaStudioAspect === 'sillyimages_default' || effectiveGachaStudioAspect === 'native' ? 'selected' : ''}>${esc(isEn() ? studioAspectInfo.studioNativeLabelEn : studioAspectInfo.studioNativeLabelRu)}</option>
-                        <option value="random" ${effectiveGachaStudioAspect === 'random' ? 'selected' : ''}>${esc(tx(`Случайный на каждый призыв (${randomPool.length} форм. модели)`, `Random per pull (${randomPool.length} model ratios)`))}</option>
-                        ${studioAspectInfo.options.map((opt) => `<option value="${esc(opt.id)}" ${effectiveGachaStudioAspect === opt.id ? 'selected' : ''}>${esc(isEn() ? (opt.studioLabelEn || opt.labelEn) : (opt.studioLabelRu || opt.label))}</option>`).join('')}
-                    </select>
-                </div>
             </div>
         </details>` : ''}` : ''}
     `;
@@ -1413,18 +1390,12 @@ export function renderHomeTab(sess) {
     const curFmt = resolveCardFormat(curFmtId, cfg.customCardFormats, it);
     const fmtGuideRu = CARD_FORMAT_HUMAN_GUIDES[curFmt.id] || { shortBtn: curFmt.shortBtn || curFmt.name, explain: curFmt.desc || '' };
     const fmtShort = curFmt.isCustom ? (curFmt.shortBtn || curFmt.name) : localizeOptionLabel('cardFormatShort', curFmt.id, fmtGuideRu.shortBtn || curFmt.name);
-    const fmtFullTitle = curFmt.isCustom ? curFmt.name : localizeOptionLabel('cardFormatName', curFmt.id, fmtGuideRu.name || curFmt.name);
-    const fmtExplain = curFmt.isCustom ? (curFmt.desc || '') : localizeOptionLabel('cardFormatExplain', curFmt.id, fmtGuideRu.explain);
-
     const curModeKey = cfg.transportMode === 'json_schema' ? 'json_schema' : 'prefill_user_msg';
     const trGuideRu = TRANSPORT_MODE_GUIDES[curModeKey] || TRANSPORT_MODE_GUIDES.prefill_user_msg;
     const trShort = localizeOptionLabel('transport', `${curModeKey}_short`, trGuideRu.shortLabel);
-    const trExplain = localizeOptionLabel('transport', `${curModeKey}_explain`, trGuideRu.explain);
 
     const hasStoryFilled = isSessionStoryQuestionnaireFilled(it);
 
-    const worldMode = isWorldOrRpgMode(it) || it.originType === 'artifact_object';
-    const ratingObj = RATING_OPTIONS.find((r) => r.id === it.rating) || RATING_OPTIONS[0];
     const personaName = getTavernContext()?.name1 || '';
     const dispSessTitle = displaySessionTitle(sess.title);
 

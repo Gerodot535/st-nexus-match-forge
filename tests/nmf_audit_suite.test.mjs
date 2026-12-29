@@ -51,7 +51,7 @@ import {
     clearIntakeLorebookCatalogCache,
     syncIntakeLorebookDefaultSelection,
     maybeAutoAttachIntakeLorebookToCard,
-} from '../modules/nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
+} from '../modules/nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
 
 import {
     setTestTavernContext,
@@ -85,7 +85,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from '../modules/nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 
 import {
     saveMediaDataUrl,
@@ -102,15 +102,15 @@ import {
     clearMemoryVaultForTests,
     exportServerMediaUrlMap,
     importServerMediaUrlMap,
-} from '../modules/nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
+} from '../modules/nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
 
 import {
     detachHeavyCollectionsFromSettingsJson,
-} from '../modules/nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
+} from '../modules/nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
 
 import {
     syncLiveIntakeLorebookDom,
-} from '../modules/nmf_view_home_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from '../modules/nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 
 import {
     REVEAL_ASSET_URLS,

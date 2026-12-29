@@ -1,12 +1,12 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     getUiLang,
     isEn,
     tx,
     localizeOptionLabel,
-} from './nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     CARD_SLOT_DEFS,
     CARD_FORMAT_HUMAN_GUIDES,
@@ -28,19 +28,19 @@ import {
     resolveBlitzEffectiveSourceMode,
     resolveBlitzSeedCandidate,
     CARD_REFINEMENT_SCOPES,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     getSupportedAspectRatiosForImageConfig,
     parseAspectRatioNumber,
     detectPocketCodex,
     detectImageExtensions,
     computeLosslessCropGeometry,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     resolveEntityAvatarUrl,
     resolveOriginalEntityMediaUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     renderTemplateManagerWidgetHtml,
     renderPhotoLabTabHtml,
@@ -49,13 +49,12 @@ import {
     renderMusicVaultCollectionHtml,
     renderConceptCollectionViewHtml,
     renderPhotoCollectionViewHtml,
-} from './nmf_labs_and_templates.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_labs_and_templates.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     REVEAL_ASSET_URLS,
     state,
     esc,
     safeImgSrc,
-    countWords,
     formatCounterStat,
     describeQuestionnaireSourceClarification,
     renderPinnedMusicBannerHtml,
@@ -78,10 +77,10 @@ import {
     renderWindow,
     renderFsExpandBtnHtml,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     isSessionStoryQuestionnaireFilled,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 
 export async function openArtCropperForTarget(sess, targetKind, pool = '', idx = 0) {
     const cfg = getSettings();
@@ -695,6 +694,14 @@ export function renderGachaCollectionView(sess) {
                             fsField: 'ascendHint',
                             fsTitle: tx('Пожелания к Возвышению карты', 'Card Upgrade Wishes'),
                         })}` : ''}` : ''}
+
+                        <div class="nmf-toggle-line" data-act="toggle-gacha-ascend-portref">
+                            <div class="nmf-toggle-copy">
+                                <strong>${esc(tx('Отправлять прежний портрет', 'Send Previous Portrait'))}</strong>
+                                <small>${esc(tx('Сохраняет узнаваемые черты героя при перерисовке (если у карты есть арт и выбранная модель поддерживает референсы)', 'Preserves recognizable features when redrawing (if the card has art and the active model supports image inputs)'))}</small>
+                            </div>
+                            <div class="nmf-switch ${gc.ascendKeepPortraitRef ? 'nmf-on' : ''}"></div>
+                        </div>
 
                         <div class="nmf-btn-row">
                             ${hasAscendActive ? `<button type="button" class="nmf-btn-secondary" data-act="gacha-clear-ascend">${esc(tx('Очистить', 'Clear'))}</button>` : ''}
@@ -1539,8 +1546,6 @@ export function renderFullscreenFieldEditorModal(sess) {
         curVal = String(c[fs.field] ?? '');
     }
     const isFsDisabled = fs.kind === 'promptVault' ? false : Boolean(sess.frozen);
-    const words = countWords(curVal);
-    const chars = curVal.length;
 
     return `
     <div class="nmf-sheet-backdrop" id="nmf-fs-field-backdrop">
@@ -1635,12 +1640,6 @@ export function renderPostCardSavedModal(sess) {
     </div>`;
 }
 
-export function renderVaultTab(sess) {
-    return `
-    <div class="nmf-home-stack">
-        ${renderSavedVaultView(sess)}
-    </div>`;
-}
 
 
 // 5. PROFILE EDITOR — 2-COLUMN ACCENT CARDS (.nmf-home-mode-btn) MATCHING START SCREEN + SINGLE [ ] INSIDE OPENED SPOILER

@@ -2,11 +2,11 @@ import {
     getTavernContext,
     lastRequestDiagnostics,
     sanitizePayloadStringForLog,
-} from './nmf_card_v2_io.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_card_v2_io.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     expandSafeForgeUtilityMacros,
     getActivePromptVaultConfig,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
 
 const CHAT_LEAK_MACRO_RE = /\{\{\s*(?:description|charPrompt|char_prompt|personality|scenario|mesExamples|mesExamplesRaw|worldInfoBefore|worldInfoAfter|wiBefore|wiAfter|charDepthPrompt|depth_prompt|charJailbreak|char_version|persona|personaDescription|summary|authorsNote|char_GlobalNote|iig-book|iig_book|char_appearance|user_appearance|lastMessage|lastCharMessage|lastUserMessage|lastMessageId|group|charIfNotGroup|systemPrompt|jailbreak|example_dialogue|lorebook|memories|notebook)\s*\}\}/gi;
 const PRESET_IDENTITY_MACRO_RE = /\{\{\s*(char|char_name|чар|user|user_name|юзер)\s*\}\}/gi;
@@ -423,7 +423,6 @@ async function buildLiveChatCompletionPayload({
     const activeModel = resolveActiveChatCompletionModelFromOai(oai, ctx) || undefined;
     const oaiMod = await loadNativeOpenAiModule();
     let reqData = null;
-    let customProviderId = null;
 
     if (typeof oaiMod?.createGenerationParameters === 'function') {
         const liveSettings = oaiMod.oai_settings || oai || {};
@@ -433,7 +432,6 @@ async function buildLiveChatCompletionPayload({
             jsonSchema: schemaPayload || null,
         });
         reqData = { ...(built?.generate_data || {}) };
-        customProviderId = built?.customProviderId ?? null;
     } else {
         reqData = {
             messages,

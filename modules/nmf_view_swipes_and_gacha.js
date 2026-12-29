@@ -1,16 +1,16 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     hasPhraseInCommaField,
     splitCommaFieldItems,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     isEn,
     tx,
     getThemeUnpackCopy,
     getRarityLabel,
-} from './nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     SACRIFICE_FAIL_CHANCE_OPTIONS,
     GACHA_LUCK_OPTIONS,
@@ -20,22 +20,17 @@ import {
     TARGET_GENDER_OPTIONS,
     getThemedSacrificeWarning,
     normalizeGachaWishPrefs,
-    resolveUserLanguageSpec,
-    resolveCardLanguageSpec,
-    resolveGenderSummary,
     isWorldOrRpgMode,
     createDefaultSession,
     parseGachaPlusTags,
     computeSacrificeWishGain,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
 import {
-    getSupportedAspectRatiosForImageConfig,
-    coerceAspectToSupported,
     detectImageExtensions,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -60,97 +55,13 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
 import {
-    renderArtSyncTogglesBlock,
     isSessionStoryQuestionnaireFilled,
     consolidateLegacyStoryIntakeFields,
     consolidateLegacyGachaBans,
     renderStoryDynamicFieldHtml,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.7-my5ov26z';
-
-export function renderFilterSummaryBanner(sess) {
-    const it = sess.intake;
-    const effectiveOriginKey = it.originType || 'oc';
-    const originShort = {
-        oc: 'Персонаж OC',
-        canon: 'Канон',
-        fandom_au: 'Фандом AU',
-        fandom_oc: 'OC в Фандоме',
-        duo_group: '2–3 Персонажа',
-        artifact_object: 'Предмет / Реликвия',
-        world_sandbox: 'Мир-Песочница',
-        rpg_gm: 'РПГ-Мастер',
-    }[effectiveOriginKey] || 'OC';
-    const styleShort = {
-        fanfic: 'Фанфик-проза',
-        classic_rp: 'РП *звёздочки*',
-        manhwa: 'Манхва-ритм',
-        rpg_hud: 'РПГ-хроника',
-        preserve: 'Стиль оригинала',
-        custom: 'Свой стиль',
-    }[it.greetingStyle || 'fanfic'] || 'Фанфик';
-    const genreSample = (it.genres || []).slice(0, 2);
-    const { userSpec, targetSpec } = resolveGenderSummary(it);
-    const cardLangShort = resolveCardLanguageSpec(it).shortLabel;
-    const userLangShort = resolveUserLanguageSpec(it).shortLabel;
-    const langTagLabel = userLangShort === cardLangShort
-        ? cardLangShort.slice(0, 16)
-        : `${userLangShort.slice(0, 8)} -> ${cardLangShort.slice(0, 10)}`;
-    const genderShort = (userSpec || targetSpec)
-        ? `${userSpec ? `Я: ${userSpec.split(' ')[0].slice(0, 12)}` : 'Я: *'} -> ${targetSpec ? targetSpec.split(' ')[0].slice(0, 12) : '*'}`
-        : '';
-
-    return `
-    <div class="nmf-filter-banner">
-        <div class="nmf-filter-tags">
-            <span class="nmf-mini-tag" style="border-color:var(--nmf-accent);color:var(--nmf-accent)">${esc(originShort)}</span>
-            <span class="nmf-mini-tag">${esc(it.rating.toUpperCase())}</span>
-            ${genderShort ? `<span class="nmf-mini-tag">${esc(genderShort)}</span>` : ''}
-            <span class="nmf-mini-tag">${esc(langTagLabel)}</span>
-            <span class="nmf-mini-tag">${esc(styleShort)}</span>
-            ${it.settingEra ? `<span class="nmf-mini-tag">${esc(it.settingEra.slice(0, 20))}</span>` : ''}
-            ${genreSample.map((g) => `<span class="nmf-mini-tag">${esc(g)}</span>`).join('')}
-        </div>
-        <button type="button" class="nmf-btn-secondary" style="height:26px;padding:0 8px;font-size:10.5px;flex-shrink:0" data-act="open-intake-sheet">
-            ${NMF_ICONS.sliders} ${esc(tx('Сюжетная анкета', 'Story Questionnaire'))}
-        </button>
-    </div>`;
-}
-
-export function renderGachaFilterBanner(sess) {
-    consolidateLegacyGachaBans(sess);
-    const it = sess.intake;
-    const wp = normalizeGachaWishPrefs(sess.gacha?.wishPrefs);
-    const targetShort = {
-        oc: 'Гача: OC по тегам',
-        fandom_oc: 'Гача: OC в фандоме',
-        canon_au: 'Гача: Канон / AU',
-        duo_group: 'Гача: 2–3 героя',
-        artifact: 'Гача: Артефакт',
-        world_rpg: 'Гача: Мир / РПГ',
-    }[wp.targetType] || 'Гача: OC по тегам';
-    const genderLabel = TARGET_GENDER_OPTIONS.find((g) => g.id === wp.targetGender)?.label?.split(' ')[0] || 'Любой';
-    const cardLangShort = resolveCardLanguageSpec(it).shortLabel;
-    const userLangShort = resolveUserLanguageSpec(it).shortLabel;
-    const langTagLabel = userLangShort === cardLangShort
-        ? cardLangShort.slice(0, 16)
-        : `${userLangShort.slice(0, 8)} -> ${cardLangShort.slice(0, 10)}`;
-
-    return `
-    <div class="nmf-filter-banner">
-        <div class="nmf-filter-tags">
-            <span class="nmf-mini-tag" style="border-color:var(--nmf-accent);color:var(--nmf-accent)">${esc(targetShort)}</span>
-            <span class="nmf-mini-tag">${esc((wp.rating || 'mature').toUpperCase())}</span>
-            <span class="nmf-mini-tag">Пол: ${esc(wp.targetGender === 'custom' ? (wp.targetGenderCustom || 'Свой').slice(0, 12) : genderLabel)}</span>
-            <span class="nmf-mini-tag">${esc(langTagLabel)}</span>
-            ${wp.fandomOrWorld.trim() ? `<span class="nmf-mini-tag">${esc(wp.fandomOrWorld.trim().slice(0, 20))}</span>` : ''}
-        </div>
-        <button type="button" class="nmf-btn-secondary" style="height:26px;padding:0 8px;font-size:10.5px;flex-shrink:0" data-act="open-gacha-prefs">
-            ${NMF_ICONS.sliders} Пожелания Гачи
-        </button>
-    </div>`;
-}
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 
 export function renderGachaPrefsSheetModal(sess) {
     if (!state.gachaPrefsOpen) return '';
@@ -1053,22 +964,6 @@ export function renderWishRevealOverlay(sess) {
 
                         <div class="nmf-profile-body">
                             ${colItem.archetype ? `<div class="nmf-hero-arch">${esc(colItem.archetype)}</div>` : ''}
-                            ${canArt ? (() => {
-                                const cardAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
-                                const curCardOv = colItem.gachaAspectOverride
-                                    ? coerceAspectToSupported(colItem.gachaAspectOverride, cardAspectInfo.supportedIds)
-                                    : '';
-                                return `
-                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-                                <span style="font-size:11px;color:var(--nmf-text-muted)">${esc(tx('Формат арта этой карты:', 'Art format for this card:'))}</span>
-                                <select class="nmf-select" style="width:auto;max-width:190px;height:28px;font-size:11px;padding:0 8px" data-gacha-card-aspect="${esc(colItem.id)}">
-                                    <option value="" ${!curCardOv ? 'selected' : ''}>${esc(tx('По настройке Гачи', 'Use Gacha Setting'))}</option>
-                                    <option value="sillyimages_default" ${curCardOv === 'sillyimages_default' || curCardOv === 'native' ? 'selected' : ''}>${esc(tx(`Наследовать (${isEn() ? cardAspectInfo.inheritedSummaryEn : cardAspectInfo.inheritedSummaryRu})`, `Inherit (${isEn() ? cardAspectInfo.inheritedSummaryEn : cardAspectInfo.inheritedSummaryRu})`))}</option>
-                                    <option value="random" ${curCardOv === 'random' ? 'selected' : ''}>${esc(tx('Случайный (из модели)', 'Random (model list)'))}</option>
-                                    ${cardAspectInfo.options.map((opt) => `<option value="${esc(opt.id)}" ${curCardOv === opt.id ? 'selected' : ''}>${esc(isEn() ? opt.labelEn : opt.label)}</option>`).join('')}
-                                </select>
-                            </div>`;
-                            })() : ''}
                             ${colItem.quote ? `<div class="nmf-profile-quote">«${esc(parseCleanQuote(colItem.quote))}»</div>` : ''}
                             <div class="nmf-profile-bio">${esc(colItem.pitch)}</div>
                             ${colItem.appearance ? `
@@ -1630,13 +1525,11 @@ export function renderAltarTwoStageArtModal(sess) {
                     <textarea class="nmf-textarea" data-altar-stage-field="imagePrompt" rows="4" style="width:100%;min-height:92px;padding:9px 11px;font-family:var(--nmf-font-mono);font-size:11.5px;line-height:1.42">${esc(c.imagePrompt || '')}</textarea>
                 </div>
 
-                ${canArt && hasRefSource ? `
+                ${canArt && hasRefSource && isFusion ? `
                 <div class="nmf-toggle-line" data-act="toggle-altar-stage-ref">
                     <div class="nmf-toggle-copy">
-                        <strong>${esc(isFusion ? tx('Опираться на портреты доноров', 'Use Donor Portraits as Reference') : tx('Опираться на старое фото для лица', 'Use Previous Portrait as Face Reference'))}</strong>
-                        <small>${esc(isFusion
-                            ? tx('Смешать черты исходных портретов при генерации', 'Blend visual cues from donor portraits')
-                            : tx('Выключено по умолчанию, чтобы одежда, поза и детали менялись максимально ярко и свободно', 'Off by default so new attire, pose, and details change freely without locking to the old image'))}</small>
+                        <strong>${esc(tx('Опираться на портреты доноров', 'Use Donor Portraits as Reference'))}</strong>
+                        <small>${esc(tx('Смешать черты исходных портретов при генерации', 'Blend visual cues from donor portraits'))}</small>
                     </div>
                     <div class="nmf-switch ${stg.useRef ? 'nmf-on' : ''}"></div>
                 </div>` : ''}

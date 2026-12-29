@@ -7,16 +7,15 @@ import {
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
 import {
-    MAX_GACHA_COLLECTION,
     MAX_SAVED_VAULT,
     MAX_PROMPT_VAULT_ITEMS,
     STORY_DYNAMIC_OPTIONS,
@@ -63,7 +62,7 @@ import {
     resolveSelectedIntakeLorebookEntries,
     syncIntakeLorebookDefaultSelection,
     getIntakeLorebookCatalog,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -80,13 +79,12 @@ import {
     ensureLiveSillyImagesBridge,
     listSillyImagesReferenceCatalog,
     listSillyImagesReferenceFolders,
-    getActiveImageModelReferenceInfo,
     resolveAutoImageSourceSummary,
     computeLosslessCropGeometry,
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -98,7 +96,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -131,7 +129,7 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
@@ -139,10 +137,10 @@ import {
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
     renderNmfPickedReferencesTrayHtml,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.11-my8r7jkx';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
@@ -158,7 +156,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=2.0.0-beta.7-my5ov26z';
+} from './nmf_runtime_actions.js?v=2.0.0-beta.11-my8r7jkx';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
@@ -194,9 +192,6 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             const nextAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
             const nextSummary = resolveAutoImageSourceSummary(cfg.imageSource, cfg.imageProfileId);
             cfg.imageAspectRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', nextAspectInfo.supportedIds);
-            if (sess?.gacha?.aspectRatio && sess.gacha.aspectRatio !== 'sillyimages_default') {
-                sess.gacha.aspectRatio = coerceAspectToSupported(sess.gacha.aspectRatio, nextAspectInfo.supportedIds);
-            }
             saveSettings();
             notifySuccessToast(nextSummary.mode === 'st_sd'
                 ? tx('Статус, провайдер и размеры перечитаны из родного Image Generation (SD) Таверны!', 'Status, provider, and dimensions reloaded from native Tavern Image Generation (SD)!')
@@ -1967,7 +1962,6 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
         }
         if (act === 'reset-builtin-story-mode') {
             if (sess.frozen) return;
-            const scope = btn.dataset.scope === 'gacha' ? 'gacha' : 'intake';
             const modeId = String(btn.dataset.modeId || '').trim();
             if (!modeId) return;
             if (cfg.builtinPromptOverrides?.storyModes) {
@@ -2559,7 +2553,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
         }
         if (act === 'toggle-gacha-ascend-portref') {
             if (!sess.gacha) return;
-            sess.gacha.ascendKeepPortraitRef = !(sess.gacha.ascendKeepPortraitRef !== false);
+            sess.gacha.ascendKeepPortraitRef = !Boolean(sess.gacha.ascendKeepPortraitRef);
             saveSettings();
             return renderWindow();
         }
@@ -2619,7 +2613,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
 
             try {
                 await withBusy(tx(`Возвышение карты: ${prog.curStars} -> ${nextStars} зв.`, `Card Ascension: ${prog.curStars} -> ${nextStars} st.`), async (signal) => {
-                    const prevPortraitUrl = resolveEntityAvatarUrl(targetCard) || '';
+                    const prevPortraitUrl = await resolveEntityAvatarUrlAsync(targetCard) || '';
                     const req = buildGachaStarAscensionRequest(sess, targetCard, nextStars, cfg.transportMode, {
                         safeFandomArtPrompt: Boolean(cfg.safeFandomArtPrompt),
                         ascendHint: sess.gacha.ascendHint || '',
@@ -2645,6 +2639,9 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                     if (evolved.appearance) targetCard.appearance = evolved.appearance;
                     if (evolved.quote) targetCard.quote = evolved.quote;
                     if (evolved.imagePrompt) targetCard.imagePrompt = evolved.imagePrompt;
+                    const canRenderArt = detectImageExtensions().hasAny && cfg.imageSource !== 'off';
+                    const willRenderAscensionArt = Boolean(canRenderArt && !sess.gacha.altarReviewPromptModal && sess.gacha.ascendUpdateArt !== false);
+                    if (willRenderAscensionArt) targetCard.ascensionArtPending = true;
 
                     sess.gacha.collection = (sess.gacha.collection || []).filter((x) => !sacSet.has(x.id));
                     sess.gacha.fusionSlotIds = (sess.gacha.fusionSlotIds || []).filter((id) => !sacSet.has(id));
@@ -2655,7 +2652,6 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                     await pruneOrphanedMedia(cfg.sessions, [], cfg.savedVault || []);
                     saveSettingsImmediate();
 
-                    const canRenderArt = detectImageExtensions().hasAny && cfg.imageSource !== 'off';
                     if (sess.gacha.altarReviewPromptModal) {
                         state.altarArtStageModal = {
                             kind: 'ascend',
@@ -2666,19 +2662,23 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                         };
                     } else {
                         if (sess.gacha.ascendUpdateArt !== false && canRenderArt && !signal.aborted) {
-                            const refList = (sess.gacha.ascendKeepPortraitRef && prevPortraitUrl) ? [prevPortraitUrl] : null;
+                            const portraitRefUrl = sess.gacha.ascendKeepPortraitRef ? prevPortraitUrl : '';
                             state.unseenArtIds.delete(String(targetCard.id));
                             try {
-                                await generateImmediateArtForEntity(targetCard, {
+                                const artCreated = await generateImmediateArtForEntity(targetCard, {
                                     sess,
                                     cfg,
                                     signal,
                                     isGacha: true,
-                                    explicitFusionRefUrls: refList,
+                                    isAscension: true,
+                                    explicitPortraitRefUrl: portraitRefUrl,
                                     index: 0,
                                     total: 1,
                                 });
                                 saveSettingsImmediate();
+                                if (!artCreated && !signal.aborted) {
+                                    throw new Error(state.artErrors.get(targetCard.id) || tx('Не удалось обновить портрет.', 'Could not update the portrait.'));
+                                }
                             } catch (ascArtErr) {
                                 if (!signal.aborted) {
                                     notifyToast(tx(`Карта возвышена, но фото не удалось создать: ${ascArtErr.message || ascArtErr}`, `Card ascended, but art failed: ${ascArtErr.message || ascArtErr}`), true);
@@ -2832,9 +2832,10 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
 
             const isFusion = stg.kind === 'fusion';
             const cardRef = stg.card;
-            const refList = stg.useRef
-                ? (isFusion ? (stg.donorRefUrls || []) : (stg.prevPortraitUrl ? [stg.prevPortraitUrl] : []))
-                : [];
+            const refList = isFusion && stg.useRef ? (stg.donorRefUrls || []) : [];
+            const portraitRefUrl = !isFusion && sess.gacha?.ascendKeepPortraitRef
+                ? (stg.prevPortraitUrl || await resolveEntityAvatarUrlAsync(cardRef))
+                : '';
             state.altarArtStageModal = null;
 
             if (act === 'altar-stage-generate-art' && detectImageExtensions().hasAny && cfg.imageSource !== 'off') {
@@ -2844,16 +2845,22 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
                         : tx(`Этап 2 · Обновляем фото «${cardRef.name}»`, `Stage 2 · Rendering upgraded photo for "${cardRef.name}"`),
                     async (signal) => {
                         state.unseenArtIds.delete(String(cardRef.id));
-                        await generateImmediateArtForEntity(cardRef, {
+                        if (!isFusion) cardRef.ascensionArtPending = true;
+                        const artCreated = await generateImmediateArtForEntity(cardRef, {
                             sess,
                             cfg,
                             signal,
                             isGacha: true,
+                            isAscension: !isFusion,
+                            explicitPortraitRefUrl: portraitRefUrl,
                             explicitFusionRefUrls: refList.length > 0 ? refList : null,
                             index: 0,
                             total: 1,
                         });
                         saveSettings();
+                        if (!artCreated && !signal.aborted) {
+                            throw new Error(state.artErrors.get(cardRef.id) || tx('Не удалось создать портрет.', 'Could not generate the portrait.'));
+                        }
                     },
                     { taskType: 'art', cancellable: true },
                 );
@@ -2951,7 +2958,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             const cid = String(btn.dataset.id || '');
             const item = (sess.gacha?.collection || []).find((x) => x.id === cid)
                 || (sess.gacha?.lastRevealBatch || []).find((x) => x.id === cid);
-            if (item) triggerCandidateArtInBackground(item, true);
+            if (item) triggerCandidateArtInBackground(item, true, null, { skipAscensionReference: true });
             return;
         }
         if (act === 'expand-gacha') {
