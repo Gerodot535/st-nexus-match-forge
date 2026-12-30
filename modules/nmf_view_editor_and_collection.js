@@ -1,12 +1,12 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.13-my98wj3l';
 import {
     getUiLang,
     isEn,
     tx,
     localizeOptionLabel,
-} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_i18n.js?v=2.0.0-beta.13-my98wj3l';
 import {
     CARD_SLOT_DEFS,
     CARD_FORMAT_HUMAN_GUIDES,
@@ -28,19 +28,19 @@ import {
     resolveBlitzEffectiveSourceMode,
     resolveBlitzSeedCandidate,
     CARD_REFINEMENT_SCOPES,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.13-my98wj3l';
 import {
     getSupportedAspectRatiosForImageConfig,
     parseAspectRatioNumber,
     detectPocketCodex,
     detectImageExtensions,
     computeLosslessCropGeometry,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.13-my98wj3l';
 import {
     resolveEntityAvatarUrl,
     resolveOriginalEntityMediaUrl,
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_media_vault.js?v=2.0.0-beta.13-my98wj3l';
 import {
     renderTemplateManagerWidgetHtml,
     renderPhotoLabTabHtml,
@@ -49,7 +49,7 @@ import {
     renderMusicVaultCollectionHtml,
     renderConceptCollectionViewHtml,
     renderPhotoCollectionViewHtml,
-} from './nmf_labs_and_templates.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_labs_and_templates.js?v=2.0.0-beta.13-my98wj3l';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -77,10 +77,10 @@ import {
     renderWindow,
     renderFsExpandBtnHtml,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_core_state.js?v=2.0.0-beta.13-my98wj3l';
 import {
     isSessionStoryQuestionnaireFilled,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.13-my98wj3l';
 
 export async function openArtCropperForTarget(sess, targetKind, pool = '', idx = 0) {
     const cfg = getSettings();

@@ -3,8 +3,8 @@
 // Strictly zero emojis in code/UI/prompts, zero pill radius, explicit SVG dimensions.
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { NMF_ICONS } from './nmf_themes_and_icons.js?v=2.0.0-beta.11-my8r7jkx';
-import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
+import { NMF_ICONS } from './nmf_themes_and_icons.js?v=2.0.0-beta.13-my98wj3l';
+import { tx, isEn, localizeOptionLabel } from './nmf_i18n.js?v=2.0.0-beta.13-my98wj3l';
 import {
     CARD_FORMAT_HUMAN_GUIDES,
     CONCEPT_SERIES_COUNT_OPTIONS,
@@ -18,13 +18,14 @@ import {
     formatQuestionUserDecision,
     listMusicSelectableTargets,
     resolveMusicSelectableTarget,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
-import { resolveEntityDisplayUrl, resolveAudioPlayableUrl } from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.13-my98wj3l';
+import { resolveEntityDisplayUrl, resolveAudioPlayableUrl } from './nmf_media_vault.js?v=2.0.0-beta.13-my98wj3l';
 import {
     detectImageExtensions,
     listImageExtensionBuckets,
     getSupportedAspectRatiosForImageConfig,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+    getAvailableModelsForImageProfile,
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.13-my98wj3l';
 
 function renderLabHelpBtn(cfg, esc, key) {
     if (cfg && cfg.showHelpButtons === false) return '';
@@ -661,7 +662,31 @@ export function renderConceptLabTabHtml({
                         <option value="" ${!cfg.imageProfileId ? 'selected' : ''}>${esc(tx('Активный профиль SillyImages', 'Active SillyImages Profile'))}</option>
                         ${profiles.map((p) => `<option value="${esc(p.id)}" ${cfg.imageProfileId === p.id ? 'selected' : ''}>${esc(p.name || p.id)} (${esc(p.apiType || '')})</option>`).join('')}
                     </select>
-                </div>` : ''}
+                </div>
+                ${(() => {
+                    const labModelInfo = getAvailableModelsForImageProfile(cfg.imageSource, cfg.imageProfileId);
+                    if (!labModelInfo.supported) return '';
+                    return `
+                    <div class="nmf-field">
+                        <label class="nmf-label">${esc(tx('Модель генерации', 'Generation Model'))}</label>
+                        ${state.siModelManualOpen ? `
+                        <div style="display:flex;align-items:center;gap:6px;width:100%">
+                            <input type="text" class="nmf-input" data-nmf-si-model-in="1" value="${esc(state.siModelManualDraft || labModelInfo.currentModel || '')}" placeholder="${esc(tx('Введите ID модели...', 'Enter model ID...'))}" style="flex:1;min-width:0" />
+                            <button type="button" class="nmf-chip nmf-active" data-act="save-si-manual-model" style="min-height:36px;padding:0 11px;flex-shrink:0">${NMF_ICONS.check}</button>
+                            <button type="button" class="nmf-chip" data-act="cancel-si-manual-model" style="min-height:36px;padding:0 10px;flex-shrink:0">${NMF_ICONS.close}</button>
+                        </div>
+                        ` : `
+                        <div style="display:flex;align-items:center;gap:6px;width:100%">
+                            <select class="nmf-select" data-nmf-si-model="1" style="flex:1;min-width:0">
+                                ${labModelInfo.models.length === 0 ? `<option value="">${esc(tx('Модель не выбрана', 'No model selected'))}</option>` : ''}
+                                ${labModelInfo.models.map((m) => `<option value="${esc(m.id)}" ${labModelInfo.currentModel === m.id ? 'selected' : ''}>${esc(m.label || m.id)}</option>`).join('')}
+                            </select>
+                            <button type="button" class="nmf-chip" data-act="fetch-si-models" style="min-height:36px;padding:0 10px;flex-shrink:0" ${state.siModelsFetching ? 'disabled' : ''}>${NMF_ICONS.rework}</button>
+                            <button type="button" class="nmf-chip" data-act="open-si-manual-model" style="min-height:36px;padding:0 10px;flex-shrink:0">${NMF_ICONS.editSmall}</button>
+                        </div>
+                        `}
+                    </div>`;
+                })()}` : ''}
 
                 <div class="nmf-grid-2-compact">
                     <div class="nmf-field">

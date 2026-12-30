@@ -1,16 +1,16 @@
 import {
     NMF_ICONS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.13-my98wj3l';
 import {
     hasPhraseInCommaField,
     splitCommaFieldItems,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.13-my98wj3l';
 import {
     isEn,
     tx,
     getThemeUnpackCopy,
     getRarityLabel,
-} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_i18n.js?v=2.0.0-beta.13-my98wj3l';
 import {
     SACRIFICE_FAIL_CHANCE_OPTIONS,
     GACHA_LUCK_OPTIONS,
@@ -24,13 +24,13 @@ import {
     createDefaultSession,
     parseGachaPlusTags,
     computeSacrificeWishGain,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.13-my98wj3l';
 import {
     detectImageExtensions,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.13-my98wj3l';
 import {
     resolveEntityDisplayUrl,
-} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_media_vault.js?v=2.0.0-beta.13-my98wj3l';
 import {
     REVEAL_ASSET_URLS,
     state,
@@ -55,13 +55,13 @@ import {
     formatRemainingMs,
     syncGachaWallClockCooldown,
     renderExpandableTextareaHtml,
-} from './nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_core_state.js?v=2.0.0-beta.13-my98wj3l';
 import {
     isSessionStoryQuestionnaireFilled,
     consolidateLegacyStoryIntakeFields,
     consolidateLegacyGachaBans,
     renderStoryDynamicFieldHtml,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.13-my98wj3l';
 
 export function renderGachaPrefsSheetModal(sess) {
     if (!state.gachaPrefsOpen) return '';
@@ -173,6 +173,36 @@ export function renderGachaPrefsSheetModal(sess) {
                             spoilerLabelEn: 'Setting & Era Ideas (380+)',
                         })}
                     </div>
+
+                    ${wp.targetType !== 'world_rpg' ? `
+                    <div class="nmf-field">
+                        <label class="nmf-label">${esc(wp.targetType === 'artifact'
+                            ? tx('Внешний вид артефакта (необязательно)', 'Artifact Visual Appearance (Optional)')
+                            : tx('Внешность и телосложение (необязательно)', 'Physical Appearance & Build (Optional)'))}</label>
+                        ${renderExpandableTextareaHtml({
+                            dataAttr: 'data-gacha-pref="appearanceWanted"',
+                            value: wp.appearanceWanted || '',
+                            placeholder: wp.targetType === 'artifact'
+                                ? tx('Опишите форму, материалы и визуальные детали артефакта...', 'Describe form, materials & visual details...')
+                                : tx('Опишите телосложение, рост или черты внешности — не влияет на профессию и образ жизни...', 'Describe build, height or looks — never dictates job or hobbies...'),
+                            minHeight: 50,
+                            disabled: sess.frozen,
+                            fsKind: 'gachaPref',
+                            fsField: 'appearanceWanted',
+                            fsTitle: tx('Внешность и телосложение в Гаче', 'Gacha Physical Appearance & Build'),
+                        })}
+                        ${renderTagAssistBoxHtml({
+                            targetKey: 'gachaPref_appearanceWanted',
+                            category: 'appearance',
+                            currentValue: wp.appearanceWanted || '',
+                            separator: ', ',
+                            sess,
+                            cfg: getSettings(),
+                            collapsible: true,
+                            spoilerLabelRu: 'Подборка деталей внешности и телосложения',
+                            spoilerLabelEn: 'Appearance & Build Ideas',
+                        })}
+                    </div>` : ''}
 
                     <div class="nmf-field">
                         <label class="nmf-label">${esc(tx('Особые пожелания к призыву (необязательно)', 'Special Summon Wishes (Optional)'))}</label>
@@ -476,6 +506,7 @@ export function renderGachaSummonSubScreen(sess) {
     const ratingObj = RATING_OPTIONS.find((r) => r.id === wp.rating) || RATING_OPTIONS[1];
     const hasGachaPrefsFilled = Boolean(
         wp.fandomOrWorld.trim()
+        || wp.appearanceWanted.trim()
         || wp.wishesNote.trim()
         || wp.hardBans.trim()
         || wp.targetType !== 'oc'
@@ -600,6 +631,36 @@ export function renderGachaSummonSubScreen(sess) {
                             spoilerLabelEn: 'Setting & Era Ideas (380+)',
                         })}
                     </div>
+
+                    ${wp.targetType !== 'world_rpg' ? `
+                    <div class="nmf-field">
+                        <label class="nmf-label">${esc(wp.targetType === 'artifact'
+                            ? tx('Внешний вид артефакта (необязательно)', 'Artifact Visual Appearance (Optional)')
+                            : tx('Внешность и телосложение (необязательно)', 'Physical Appearance & Build (Optional)'))}</label>
+                        ${renderExpandableTextareaHtml({
+                            dataAttr: 'data-gacha-pref="appearanceWanted"',
+                            value: wp.appearanceWanted || '',
+                            placeholder: wp.targetType === 'artifact'
+                                ? tx('Опишите форму, материалы и визуальные детали артефакта...', 'Describe form, materials & visual details...')
+                                : tx('Опишите телосложение, рост или черты внешности — не влияет на профессию и образ жизни...', 'Describe build, height or looks — never dictates job or hobbies...'),
+                            minHeight: 50,
+                            disabled: sess.frozen,
+                            fsKind: 'gachaPref',
+                            fsField: 'appearanceWanted',
+                            fsTitle: tx('Внешность и телосложение в Гаче', 'Gacha Physical Appearance & Build'),
+                        })}
+                        ${renderTagAssistBoxHtml({
+                            targetKey: 'gachaPref_appearanceWanted',
+                            category: 'appearance',
+                            currentValue: wp.appearanceWanted || '',
+                            separator: ', ',
+                            sess,
+                            cfg,
+                            collapsible: true,
+                            spoilerLabelRu: 'Подборка деталей внешности и телосложения',
+                            spoilerLabelEn: 'Appearance & Build Ideas',
+                        })}
+                    </div>` : ''}
 
                     <div class="nmf-field">
                         <label class="nmf-label">${esc(tx('Особые пожелания к призыву (необязательно)', 'Special Wishes (Optional)'))}</label>

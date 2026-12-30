@@ -1,10 +1,10 @@
 import {
     resolveSimpleLangScenarioId,
     importTagsFromExternalText,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.13-my98wj3l';
 import {
     tx,
-} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_i18n.js?v=2.0.0-beta.13-my98wj3l';
 import {
     setActiveBuiltinPromptOverrides,
     setActivePromptVaultConfig,
@@ -23,22 +23,23 @@ import {
     parseAudioVibeExtractionResponse,
     getIntakeLorebookCatalog,
     syncIntakeLorebookDefaultSelection,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.13-my98wj3l';
 import {
     markCardFieldDirty,
     createCardStateFromImportedJson,
     extractCharaJsonFromPng,
     getSupportedAspectRatiosForImageConfig,
     coerceAspectToSupported,
+    setSillyImagesProfileModel,
     runLlmGeneration,
     uploadAudioDataUrlToTavernDisk,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.13-my98wj3l';
 import {
     resolveEntityAvatarUrl,
     assignEntityMediaWithFallback,
     saveAudioDataUrl,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_media_vault.js?v=2.0.0-beta.13-my98wj3l';
 import {
     state,
     esc,
@@ -62,28 +63,28 @@ import {
     syncAllAutoGrowTextareas,
     withPreservedForgeScroll,
     renderWindow,
-} from './nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_core_state.js?v=2.0.0-beta.13-my98wj3l';
 import {
     buildTranslatedAltHintText,
     syncLiveIntakeIndicatorsInDom,
     getStoryModeTargetContainer,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.13-my98wj3l';
 import {
     syncLiveCropperDom,
     summarizeProfileFieldSub,
-} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.13-my98wj3l';
 import {
     upsertConceptVaultEntry,
     resetConceptLabDesk,
     loadConceptVaultItemIntoWorkspace,
     withBusy,
-} from './nmf_runtime_actions.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_runtime_actions.js?v=2.0.0-beta.13-my98wj3l';
 import {
     handleStudioAndGachaClick,
-} from './nmf_actions_studio_and_gacha.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_actions_studio_and_gacha.js?v=2.0.0-beta.13-my98wj3l';
 import {
     handleLabsAndCardsClick,
-} from './nmf_actions_labs_and_cards.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_actions_labs_and_cards.js?v=2.0.0-beta.13-my98wj3l';
 
 const EXCLUSIVE_ASYNC_CLICK_ACTS = new Set([
     'save-translation-to-vault',
@@ -223,6 +224,15 @@ export function bindWindowDelegation(win) {
             e.preventDefault();
             win.querySelector('[data-act="save-style-profile-draft"]')?.click();
         }
+        if (e.key === 'Enter' && tgt?.dataset?.nmfSiModelIn) {
+            e.preventDefault();
+            win.querySelector('[data-act="save-si-manual-model"]')?.click();
+        }
+        if (e.key === 'Escape' && tgt?.dataset?.nmfSiModelIn) {
+            e.preventDefault();
+            e.stopPropagation();
+            win.querySelector('[data-act="cancel-si-manual-model"]')?.click();
+        }
     });
 
     win.addEventListener('input', (e) => {
@@ -236,6 +246,10 @@ export function bindWindowDelegation(win) {
             syncAutoGrowTextarea(el);
         }
 
+        if (el.dataset.nmfSiModelIn) {
+            state.siModelManualDraft = el.value;
+            return;
+        }
         if (el.dataset.styleProfDraft === 'name') {
             state.styleProfileDraftName = el.value;
             return;
@@ -369,7 +383,7 @@ export function bindWindowDelegation(win) {
                     if (sess.intake.greetingPov === 'second_gm') sess.intake.greetingPov = 'third';
                 }
             }
-            if (['settingEra', 'customGenres', 'tropesWanted', 'hardBans'].includes(k)) {
+            if (['settingEra', 'customGenres', 'appearanceWanted', 'tropesWanted', 'hardBans'].includes(k)) {
                 refreshLiveTagAssistBoxInDom(win, `intake_${k}`, el.value, sess, getSettings());
             }
             syncLiveIntakeIndicatorsInDom(win, sess);
@@ -1047,9 +1061,25 @@ export function bindWindowDelegation(win) {
             renderWindow();
             return;
         }
+        if (el.dataset.nmfSiModel && el.tagName === 'SELECT') {
+            const nextModel = String(el.value || '').trim();
+            if (nextModel) {
+                const res = setSillyImagesProfileModel(nextModel, cfg.imageSource, cfg.imageProfileId);
+                if (res.ok) {
+                    const nextAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+                    cfg.imageAspectRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', nextAspectInfo.supportedIds);
+                    saveSettings();
+                } else {
+                    notifyToast(res.reason || 'Failed to update model.', true);
+                }
+            }
+            renderWindow();
+            return;
+        }
         if (el.dataset.cfgLive && el.tagName === 'SELECT') {
             cfg[el.dataset.cfgLive] = el.value;
             if (el.dataset.cfgLive === 'imageProfileId' || el.dataset.cfgLive === 'imageSource') {
+                state.siModelManualOpen = false;
                 const nextAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
                 cfg.imageAspectRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', nextAspectInfo.supportedIds);
             }
@@ -1213,6 +1243,7 @@ export function bindWindowDelegation(win) {
                 cfg.imageStyleId = '';
             }
             if (el.dataset.cfg === 'imageSource' || el.dataset.cfg === 'imageProfileId') {
+                state.siModelManualOpen = false;
                 const nextAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
                 cfg.imageAspectRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', nextAspectInfo.supportedIds);
             }

@@ -519,6 +519,7 @@ const OPTION_LABELS_EN = Object.freeze({
         world_rpg: 'Miniature World / RPG Scenario',
     },
     greetingStyle: {
+        inherit: 'Unconstrained Prose (No Style Override)',
         fanfic: 'Book Prose ("Dialogue" & clean paragraphs)',
         classic_rp: 'Classic RP (*actions in asterisks* & speech)',
         manhwa: 'Dynamic Manhwa / Paced Scene Beats',

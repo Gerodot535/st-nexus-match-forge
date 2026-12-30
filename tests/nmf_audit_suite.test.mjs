@@ -51,7 +51,7 @@ import {
     clearIntakeLorebookCatalogCache,
     syncIntakeLorebookDefaultSelection,
     maybeAutoAttachIntakeLorebookToCard,
-} from '../modules/nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
+} from '../modules/nmf_templates_and_prompts.js?v=2.0.0-beta.13-my98wj3l';
 
 import {
     setTestTavernContext,
@@ -85,7 +85,7 @@ import {
     buildPresetAlignedMessages,
     runLlmGeneration,
     detectPocketCodex,
-} from '../modules/nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from '../modules/nmf_card_io_and_art.js?v=2.0.0-beta.13-my98wj3l';
 
 import {
     saveMediaDataUrl,
@@ -102,15 +102,15 @@ import {
     clearMemoryVaultForTests,
     exportServerMediaUrlMap,
     importServerMediaUrlMap,
-} from '../modules/nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
+} from '../modules/nmf_media_vault.js?v=2.0.0-beta.13-my98wj3l';
 
 import {
     detachHeavyCollectionsFromSettingsJson,
-} from '../modules/nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
+} from '../modules/nmf_core_state.js?v=2.0.0-beta.13-my98wj3l';
 
 import {
     syncLiveIntakeLorebookDom,
-} from '../modules/nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from '../modules/nmf_view_home_and_art.js?v=2.0.0-beta.13-my98wj3l';
 
 import {
     REVEAL_ASSET_URLS,
@@ -6092,3 +6092,99 @@ test('v2.0.0-beta.5: Safe {{random}} / {{pick}} / {{roll}} expansion, Cross-Sess
         tMod.setActivePromptVaultConfig(true, []);
     }
 });
+
+test('v2.0.0-beta.12: Two-way SillyImages profile & model sync (2A) in Art Mechanism', async () => {
+    const artMod = await import('../modules/nmf_art_engine.js');
+    artMod.__clearProfileModelsCacheForTests();
+    let savedCalls = 0;
+    const mockIig = {
+        enabled: true,
+        apiType: 'openai',
+        endpoint: 'https://proxy-a.example.com/v1',
+        apiKey: 'KEY_A',
+        model: 'gpt-image-1', // Unsaved live model on top-level
+        activeConnectionProfileId: 'prof_a',
+        connectionProfiles: [
+            { id: 'prof_a', name: 'Main Proxy', apiType: 'openai', endpoint: 'https://proxy-a.example.com/v1', apiKey: 'KEY_A', model: 'gemini-2.5-flash-image' },
+            { id: 'prof_b', name: 'Alt Proxy', apiType: 'openai', endpoint: 'https://proxy-b.example.com/v1', apiKey: 'KEY_B', model: 'flux-dev' },
+        ],
+    };
+    setTestTavernContext({
+        extensionSettings: { inline_image_gen: mockIig },
+        saveSettingsDebounced: () => { savedCalls += 1; },
+    });
+    artMod.__setLiveSillyImagesBridgeForTests({
+        getProviderById: (id) => (id === 'openai' ? {
+            id: 'openai',
+            fetchModels: async (s) => (s.apiKey === 'KEY_B' ? ['flux-dev', 'flux-pro'] : ['gpt-image-1', 'gemini-nano-banana-3']),
+        } : null),
+    });
+    try {
+        assert.equal(artMod.resolveIsolatedImageConfig(mockIig, 'prof_a').model, 'gpt-image-1');
+        assert.equal(artMod.resolveIsolatedImageConfig(mockIig, 'prof_b').apiKey, 'KEY_B');
+        const fetched = await artMod.fetchImageModelsForProfile('auto', 'prof_b');
+        assert.equal(fetched.ok, true);
+        assert.deepEqual(fetched.models.map((m) => m.id), ['flux-dev', 'flux-pro']);
+
+        const wActive = artMod.setSillyImagesProfileModel('gemini-nano-banana-3', 'auto', 'prof_a');
+        assert.equal(wActive.ok, true);
+        assert.equal(mockIig.model, 'gemini-nano-banana-3');
+        assert.equal(mockIig.connectionProfiles[0].model, 'gemini-nano-banana-3');
+
+        const wOther = artMod.setSillyImagesProfileModel('flux-pro', 'auto', 'prof_b');
+        assert.equal(wOther.ok, true);
+        assert.equal(mockIig.connectionProfiles[1].model, 'flux-pro');
+        assert.equal(mockIig.model, 'gemini-nano-banana-3');
+        assert.equal(savedCalls, 2);
+    } finally {
+        artMod.__clearProfileModelsCacheForTests();
+        artMod.__setLiveSillyImagesBridgeForTests(null);
+        setTestTavernContext(null);
+    }
+});
+
+test('v2.0.0-beta.13: Decoupled Appearance field in Story & Gacha, OC reference rule, autonomous worldview & preset-word-free style handling', async () => {
+    const tMod = await import('../modules/nmf_templates_and_prompts.js');
+    const tagsMod = await import('../modules/nmf_tags_and_presets.js');
+    const sess = tMod.createDefaultSession(1);
+
+    assert.equal(sess.intake.appearanceWanted, '');
+    assert.equal(sess.gacha.wishPrefs.appearanceWanted, '');
+
+    // 1. Appearance in Story Questionnaire is decoupled from occupation/lifestyle & isolated from Gacha
+    sess.intake.appearanceWanted = 'Мускулистый, крупный';
+    const storyBlock = tMod.summarizeIntakeBlock(sess, { modeContext: 'swipe', purpose: 'preview' });
+    assert.ok(storyBlock.includes('Physical Appearance & Build: Мускулистый, крупный'));
+    assert.ok(storyBlock.includes('without letting them dictate occupation, hobbies, lifestyle'));
+    assert.ok(storyBlock.includes('OC Mode: if any known franchise, media title, or existing character name is mentioned'));
+
+    const blankGacha = tMod.summarizeGachaWishPrefsBlock(sess, { purpose: 'preview' });
+    assert.equal(blankGacha.includes('Мускулистый'), false, 'Main appearanceWanted must not leak into Gacha');
+    assert.ok(blankGacha.includes('High-Randomization Mode'));
+
+    // 2. Gacha appearanceWanted disables blank randomization & stays isolated from Story Questionnaire
+    sess.intake.appearanceWanted = '';
+    sess.gacha.wishPrefs.appearanceWanted = 'Высокий рост, пепельные волосы';
+    const gachaWithLooks = tMod.summarizeGachaWishPrefsBlock(sess, { purpose: 'preview' });
+    assert.ok(gachaWithLooks.includes('Physical Appearance & Build: Высокий рост, пепельные волосы'));
+    assert.equal(gachaWithLooks.includes('High-Randomization Mode'), false);
+    assert.equal(tMod.summarizeIntakeBlock(sess, { modeContext: 'swipe' }).includes('пепельные волосы'), false);
+
+    // 3. Appearance tag suggestions return purely physical traits without crash
+    const appTags = tagsMod.getSessionRotatingTagSuggestions({ seed: 5, category: 'appearance', lang: 'ru', limit: 6 });
+    assert.equal(appTags.length, 6);
+
+    // 4. Inherit writing style injects zero style override & correction prompt contains zero 'preset' word
+    sess.intake.greetingStyle = 'inherit';
+    const styleDir = tMod.buildGreetingStyleDirective(sess.intake);
+    assert.equal(styleDir.includes('FIRST MESSAGE FORMATTING'), false);
+    assert.equal(tMod.buildCompactStyleDirectiveForGachaAndBlitz(sess.intake), '');
+    assert.equal(/\bpreset\b/i.test(tMod.DEFAULT_PRESET_CORRECTION_PROMPT), false, 'Correction prompt must never contain the word preset');
+    assert.equal(/\b(?:kind|good|evil|flaw|flaws)\b/i.test(tMod.TAG_VIBE_AND_ORIGINALITY_LAW), false, 'Worldview rule must contain zero evaluative poles or forced flaws');
+
+    // Legacy correction prompt V2 migrates automatically
+    const migRes = tMod.normalizeAndMigrateSettings({ presetCorrectionPrompt: tMod.LEGACY_PRESET_CORRECTION_PROMPT_V2 });
+    const migrated = migRes?.settings || migRes;
+    assert.equal(migrated.presetCorrectionPrompt, tMod.DEFAULT_PRESET_CORRECTION_PROMPT);
+});
+

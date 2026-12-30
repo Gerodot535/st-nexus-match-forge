@@ -7,14 +7,14 @@ import {
     applyChosenTagToInputValue,
     populateSessionFromPresetTemplate,
     syncPresetSessionsToUiLanguage,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.13-my98wj3l';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemedSacrificeFailMessage,
-} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_i18n.js?v=2.0.0-beta.13-my98wj3l';
 import {
     MAX_SAVED_VAULT,
     MAX_PROMPT_VAULT_ITEMS,
@@ -62,7 +62,7 @@ import {
     resolveSelectedIntakeLorebookEntries,
     syncIntakeLorebookDefaultSelection,
     getIntakeLorebookCatalog,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.13-my98wj3l';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -80,11 +80,15 @@ import {
     listSillyImagesReferenceCatalog,
     listSillyImagesReferenceFolders,
     resolveAutoImageSourceSummary,
+    getAvailableModelsForImageProfile,
+    fetchImageModelsForProfile,
+    setSillyImagesProfileModel,
+    syncActiveSillyImagesToSavedProfile,
     computeLosslessCropGeometry,
     cropImageDataUrlLossless,
     runLlmGeneration,
     lastRequestDiagnostics,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.13-my98wj3l';
 import {
     base64ToBytes,
     resolveEntityAvatarUrl,
@@ -96,7 +100,7 @@ import {
     hydrateSessionsMedia,
     pruneOrphanedMedia,
     getCardBackupById,
-} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_media_vault.js?v=2.0.0-beta.13-my98wj3l';
 import {
     state,
     reconcileGachaWalletFromLocalStorage,
@@ -129,7 +133,7 @@ import {
     syncExtSettingsPanel,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_core_state.js?v=2.0.0-beta.13-my98wj3l';
 import {
     humanizeImageSourceLabel,
     syncLiveIntakeIndicatorsInDom,
@@ -137,10 +141,10 @@ import {
     getStoryModeTargetContainer,
     formatDiagnosticReportText,
     renderNmfPickedReferencesTrayHtml,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.13-my98wj3l';
 import {
     openArtCropperForTarget,
-} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_view_editor_and_collection.js?v=2.0.0-beta.13-my98wj3l';
 import {
     clearDanglingCandidateRefs,
     generateImmediateArtForEntity,
@@ -156,7 +160,7 @@ import {
     clearActiveProfileSlotNow,
     executeOverwriteFlow,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_runtime_actions.js?v=2.0.0-beta.13-my98wj3l';
 
 export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'close-modal') return closeForgeDialog();
@@ -188,6 +192,7 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             return renderWindow();
         }
         if (act === 'refresh-sillyimages-sync') {
+            syncActiveSillyImagesToSavedProfile(cfg.imageSource);
             await ensureLiveSillyImagesBridge({ forceReload: true });
             const nextAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
             const nextSummary = resolveAutoImageSourceSummary(cfg.imageSource, cfg.imageProfileId);
@@ -195,7 +200,59 @@ export async function handleStudioAndGachaClick({ e, win, btn, act, cfg, sess })
             saveSettings();
             notifySuccessToast(nextSummary.mode === 'st_sd'
                 ? tx('Статус, провайдер и размеры перечитаны из родного Image Generation (SD) Таверны!', 'Status, provider, and dimensions reloaded from native Tavern Image Generation (SD)!')
-                : tx('Профили, стили, пропорции модели и референсы перечитаны из SillyImages!', 'Profiles, styles, model aspect ratios, and references reloaded from SillyImages!'));
+                : tx('Профили, модели, стили, пропорции и референсы синхронизированы с SillyImages!', 'Profiles, models, styles, aspect ratios, and references synced with SillyImages!'));
+            return renderWindow();
+        }
+        if (act === 'fetch-si-models') {
+            if (state.siModelsFetching) return true;
+            state.siModelsFetching = true;
+            renderWindow();
+            try {
+                const res = await fetchImageModelsForProfile(cfg.imageSource, cfg.imageProfileId);
+                if (!res.ok) {
+                    notifyToast(res.reason || tx('Не удалось загрузить модели.', 'Failed to fetch models.'), Boolean(!res.rawEndpoint));
+                } else {
+                    notifySuccessToast(tx(`Загружено моделей: ${res.count}`, `Loaded models: ${res.count}`));
+                }
+            } catch (err) {
+                notifyToast(tx(`Ошибка загрузки моделей: ${err?.message || err}`, `Failed to load models: ${err?.message || err}`), true);
+            } finally {
+                state.siModelsFetching = false;
+                renderWindow();
+            }
+            return true;
+        }
+        if (act === 'open-si-manual-model') {
+            const curInfo = getAvailableModelsForImageProfile(cfg.imageSource, cfg.imageProfileId);
+            state.siModelManualOpen = true;
+            state.siModelManualDraft = curInfo.currentModel || '';
+            renderWindow();
+            const win = typeof document !== 'undefined' ? document.getElementById('nmf-window') : null;
+            win?.querySelector?.('[data-nmf-si-model-in]')?.focus?.();
+            return true;
+        }
+        if (act === 'cancel-si-manual-model') {
+            state.siModelManualOpen = false;
+            return renderWindow();
+        }
+        if (act === 'save-si-manual-model') {
+            const win = typeof document !== 'undefined' ? document.getElementById('nmf-window') : null;
+            const domVal = win?.querySelector?.('[data-nmf-si-model-in]')?.value;
+            const nextModel = String(domVal ?? state.siModelManualDraft ?? '').trim();
+            if (!nextModel) {
+                notifyToast(tx('Введите название модели.', 'Enter model ID.'), true);
+                return true;
+            }
+            const res = setSillyImagesProfileModel(nextModel, cfg.imageSource, cfg.imageProfileId);
+            if (!res.ok) {
+                notifyToast(res.reason || tx('Не удалось сохранить модель.', 'Failed to save model.'), true);
+                return true;
+            }
+            state.siModelManualOpen = false;
+            const nextAspectInfo = getSupportedAspectRatiosForImageConfig(cfg.imageSource, cfg.imageProfileId);
+            cfg.imageAspectRatio = coerceAspectToSupported(cfg.imageAspectRatio || 'native', nextAspectInfo.supportedIds);
+            saveSettings();
+            notifySuccessToast(tx(`Модель «${nextModel}» сохранена в профиль SillyImages!`, `Model "${nextModel}" saved to SillyImages profile!`));
             return renderWindow();
         }
         const syncLiveNmfPickedRefsDom = (curList, fullCat) => {

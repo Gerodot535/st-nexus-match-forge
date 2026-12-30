@@ -102,6 +102,18 @@ export function applySimpleLangScenario(intake, scenarioId) {
 
 export const BUILTIN_SEMANTIC_TAG_CLUSTERS = Object.freeze([
     {
+        id: "appearance_build",
+        category: "appearance",
+        ru: ["высокий рост","невысокий рост","средний рост","крупное телосложение","мускулистое телосложение","широкие плечи","плотное сложение","подтянутый силуэт","стройное телосложение","худощавое сложение","мягкие формы","хрупкое сложение","статная осанка","расслабленная пластика","крупные ладони","длинные пальцы","изящные кисти рук","выраженный рельеф мышц","тяжёлый шаг","плавные движения"],
+        en: ["tall stature","short stature","average height","large build","muscular build","broad shoulders","solid frame","toned silhouette","slender build","lean frame","soft curves","delicate frame","upright posture","relaxed body language","large hands","long fingers","graceful hands","defined physique","heavy stride","fluid movements"],
+    },
+    {
+        id: "appearance_features",
+        category: "appearance",
+        ru: ["выразительные скулы","мягкие черты лица","резкий профиль","прямой нос","родинка у губ","родинка под глазом","веснушки","тёмные круги под глазами","шрам на брови","шрам на переносице","длинные волосы","короткая стрижка","волнистые волосы","кудрявые волосы","собранные в хвост волосы","растрёпанные пряди","тёмные волосы","светлые волосы","пепельные волосы","рыжие волосы","лёгкая щетина","гладко выбритое лицо","очки в тонкой оправе","серьга в ухе","татуировки на предплечьях","бледная кожа","смуглая кожа","тёплый оттенок кожи","прищуренный взгляд","спокойный прямой взгляд"],
+        en: ["sharp cheekbones","soft facial features","striking profile","straight nose","beauty mark near lips","beauty mark under eye","freckles","faint dark circles under eyes","eyebrow scar","scar across nose bridge","long hair","short haircut","wavy hair","curly hair","hair tied back","tousled hair","dark hair","blonde hair","ash-silver hair","auburn hair","light stubble","clean-shaven","thin-rimmed glasses","single earring","forearm tattoos","pale skin","tan skin","warm skin tone","narrowed gaze","steady calm gaze"],
+    },
+    {
         id: "close_bonds",
         category: "vibe",
         ru: ["старший брат","младший брат","сводный брат","лучший друг брата","старшая сестра","сводная сестра","друг детства","подруга детства","сосед по комнате","сосед по квартире","сосед напротив","живут под одной крышей","опекун","приёмный отец","наставник","учитель и ученик","телохранитель","верный защитник","бывший возлюбленный","бывший муж","бывшая девушка","первая любовь","давний знакомый","напарник","боевой товарищ","коллега по работе","начальник и подчинённый","семейная тайна","гиперопека","кровное родство","названый брат","должник семьи","наследник клана","друг семьи","жених по договору","невеста по расчёту","давняя клятва","сосед по парте","однокурсник","враг детства","тайный покровитель","крёстный отец","личный водитель","личный секретарь","домашний врач"],
@@ -604,8 +616,8 @@ export function getSessionRotatingTagSuggestions({
         result.push({ tag: clean, fromLibrary });
     };
 
-    // 1. Mix up to 2 rotated personal saved tags from the user's library (for 'vibe' fields)
-    if (category === 'vibe' && Array.isArray(userLibrary) && userLibrary.length > 0) {
+    // 1. Mix up to 2 rotated personal saved tags from the user's library (for 'vibe' / 'appearance' fields)
+    if ((category === 'vibe' || category === 'appearance') && Array.isArray(userLibrary) && userLibrary.length > 0) {
         const cleanLib = userLibrary.filter((ut) => isShortReusableTagCandidate(ut));
         const shuffledUser = seededShuffle(cleanLib, seed + 17);
         for (const ut of shuffledUser.slice(0, 2)) {
@@ -617,10 +629,11 @@ export function getSessionRotatingTagSuggestions({
     const clusters = BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => {
         if (category === 'ban') return c.category === 'ban';
         if (category === 'setting') return c.category === 'setting';
+        if (category === 'appearance') return c.category === 'appearance';
         return c.category === 'vibe';
     });
     const pool = clusters.flatMap((c) => (isEnLang ? c.en : c.ru));
-    const catSalt = category === 'ban' ? 99 : (category === 'setting' ? 53 : 7);
+    const catSalt = category === 'ban' ? 99 : (category === 'setting' ? 53 : (category === 'appearance' ? 31 : 7));
     const shuffledPool = seededShuffle(pool, seed * 31 + catSalt);
     for (const bt of shuffledPool) {
         if (result.length >= limit) break;
@@ -672,12 +685,14 @@ export function getLiveSimilarTagSuggestions({
     // 2. Search builtin bilingual clusters + collect semantic neighbor tags from any matched cluster!
     const orderedClusters = category === 'ban'
         ? BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category === 'ban')
-        : (category === 'setting'
-            ? [
-                ...BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category === 'setting'),
-                ...BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category === 'vibe'),
-            ]
-            : BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category !== 'ban'));
+        : (category === 'appearance'
+            ? BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category === 'appearance')
+            : (category === 'setting'
+                ? [
+                    ...BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category === 'setting'),
+                    ...BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category === 'vibe'),
+                ]
+                : BUILTIN_SEMANTIC_TAG_CLUSTERS.filter((c) => c.category !== 'ban')));
     const matchedClusters = [];
     for (const cluster of orderedClusters) {
         const targetList = isEnLang ? cluster.en : cluster.ru;
@@ -923,7 +938,7 @@ export function syncPresetSessionsToUiLanguage(sessions = [], targetUiLang = 'ru
             changed = true;
         }
         if (sess.intake) {
-            for (const field of ['customGenres', 'settingEra', 'favFandomHero', 'userRoleAndDesire', 'tropesWanted', 'hardBans']) {
+            for (const field of ['customGenres', 'settingEra', 'appearanceWanted', 'favFandomHero', 'userRoleAndDesire', 'tropesWanted', 'hardBans']) {
                 const updated = swapIfMatchesTemplate(sess.intake[field], prevLoc[field], nextLoc[field]);
                 if (updated !== sess.intake[field]) {
                     sess.intake[field] = updated;

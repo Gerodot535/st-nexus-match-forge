@@ -2,21 +2,21 @@ import {
     NMF_THEMES,
     NMF_ICONS,
     NMF_FULL_CSS,
-} from './nmf_themes_and_icons.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_themes_and_icons.js?v=2.0.0-beta.13-my98wj3l';
 import {
     harvestTagsIntoLibrary,
     getSessionRotatingTagSuggestions,
     getLiveSimilarTagSuggestions,
     extractActiveTypingTagFragment,
     isShortReusableTagCandidate,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.13-my98wj3l';
 import {
     getUiLang,
     setUiLang,
     isEn,
     tx,
     getThemeUnpackCopy,
-} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_i18n.js?v=2.0.0-beta.13-my98wj3l';
 import {
     CARD_SLOT_DEFS,
     LANGUAGE_PRESET_OPTIONS,
@@ -37,13 +37,13 @@ import {
     getIntakeLorebookCatalog,
     syncIntakeLorebookDefaultSelection,
     clearIntakeLorebookCatalogCache,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.13-my98wj3l';
 import {
     parseAspectRatioNumber,
     fetchTavernRosterAndWorlds,
     fetchTavernLorebookCatalog,
     getTavernContext,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.13-my98wj3l';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -56,7 +56,7 @@ import {
     importServerMediaUrlMap,
     setOnServerMediaMapChanged,
     syncLocalMediaCacheToServer,
-} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_media_vault.js?v=2.0.0-beta.13-my98wj3l';
 
 export const EXT_KEY = 'st_nexus_match_forge';
 export const NMF_EXTERNAL_VAULT_FILENAME = 'nexus_match_forge_vault_v1.json';
@@ -102,6 +102,9 @@ export const state = {
     },
     greetingStyleInspectorOpen: false,
     openArtMenuKey: '',
+    siModelsFetching: false,
+    siModelManualOpen: false,
+    siModelManualDraft: '',
     profileOpenCards: {
         description: false,
         first_mes: false,
@@ -1329,9 +1332,11 @@ export function recordSessionTagsIntoUserLibrary(sess, cfg) {
     const sources = [
         sess.intake?.settingEra,
         sess.intake?.customGenres,
+        sess.intake?.appearanceWanted,
         sess.intake?.tropesWanted,
         sess.tinder?.promptHint,
         sess.gacha?.tagsInput,
+        sess.gacha?.wishPrefs?.appearanceWanted,
         sess.gacha?.wishPrefs?.wishesNote,
     ].filter(Boolean);
     for (const src of sources) {
@@ -1479,6 +1484,7 @@ export function buildTagSuggestionInnerHtml({
 
     const catTitleMap = {
         setting: tx('Идеи сеттингов и эпох:', 'Setting & era ideas:'),
+        appearance: tx('Детали внешности и облика:', 'Appearance & build ideas:'),
         ban: tx('Идеи стоп-слов:', 'Ban tag ideas:'),
         vibe: tx('Идеи черт и тропов:', 'Trait & trope ideas:'),
     };
@@ -1523,10 +1529,14 @@ export function renderTagAssistBoxHtml({
     const isOpen = Boolean(state.openTagSpoilers?.[targetKey]);
     const defRu = category === 'setting'
         ? 'Подборка сеттингов, эпох и жанров'
-        : (category === 'ban' ? 'Подборка частых стоп-слов' : 'Подборка черт, типажей и тропов');
+        : (category === 'appearance'
+            ? 'Подборка деталей внешности и телосложения'
+            : (category === 'ban' ? 'Подборка частых стоп-слов' : 'Подборка черт, типажей и тропов'));
     const defEn = category === 'setting'
         ? 'Setting, Era & Genre Ideas'
-        : (category === 'ban' ? 'Common Ban Ideas' : 'Trait, Archetype & Trope Ideas');
+        : (category === 'appearance'
+            ? 'Appearance & Build Ideas'
+            : (category === 'ban' ? 'Common Ban Ideas' : 'Trait, Archetype & Trope Ideas'));
     return `
     <details class="nmf-spoiler" data-tag-spoiler="${esc(targetKey)}" style="margin-top:5px" ${isOpen ? 'open' : ''}>
         <summary style="padding:6px 10px;font-size:11.5px">

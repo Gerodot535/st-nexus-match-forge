@@ -3,10 +3,10 @@ import {
     togglePhraseInCommaField,
     appendPhrasesToCommaField,
     splitCommaFieldItems,
-} from './nmf_tags_and_presets.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_tags_and_presets.js?v=2.0.0-beta.13-my98wj3l';
 import {
     tx,
-} from './nmf_i18n.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_i18n.js?v=2.0.0-beta.13-my98wj3l';
 import {
     MAX_LIKED_CANDIDATES,
     setActiveBuiltinPromptOverrides,
@@ -48,7 +48,7 @@ import {
     buildSceneIllustPromptFromGreetingRequest,
     parseSceneIllustPromptResponse,
     maybeAutoAttachIntakeLorebookToCard,
-} from './nmf_templates_and_prompts.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_templates_and_prompts.js?v=2.0.0-beta.13-my98wj3l';
 import {
     markCardFieldDirty,
     createCardStateFromTavernChar,
@@ -72,7 +72,7 @@ import {
     runLlmGeneration,
     uploadImageDataUrlToTavernDisk,
     buildSillyImagesPersistedImgTag,
-} from './nmf_card_io_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_card_io_and_art.js?v=2.0.0-beta.13-my98wj3l';
 import {
     resolveEntityAvatarUrl,
     resolveEntityDisplayUrl,
@@ -80,7 +80,7 @@ import {
     deleteMediaById,
     assignEntityMediaWithFallback,
     pruneOrphanedMedia,
-} from './nmf_media_vault.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_media_vault.js?v=2.0.0-beta.13-my98wj3l';
 import {
     state,
     getSettings,
@@ -98,11 +98,11 @@ import {
     resolveConceptVisionImageUrls,
     renderWindow,
     closeForgeDialog,
-} from './nmf_core_state.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_core_state.js?v=2.0.0-beta.13-my98wj3l';
 import {
     syncLiveIntakeIndicatorsInDom,
     syncUnifiedVisualizerDom,
-} from './nmf_view_home_and_art.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_view_home_and_art.js?v=2.0.0-beta.13-my98wj3l';
 import {
     buildPortraitRefOptions,
     upsertConceptVaultEntry,
@@ -124,7 +124,7 @@ import {
     cancelPreBuildCardModal,
     executePreBuildCardModal,
     expandCandidateIntoFullCard,
-} from './nmf_runtime_actions.js?v=2.0.0-beta.11-my8r7jkx';
+} from './nmf_runtime_actions.js?v=2.0.0-beta.13-my98wj3l';
 
 export async function handleLabsAndCardsClick({ e, win, btn, act, cfg, sess }) {
         if (act === 'prebuild-cancel') {
